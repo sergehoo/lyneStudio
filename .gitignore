@@ -1,0 +1,28 @@
+# Compilation
+/build/
+CMakeUserPresets.json
+compile_commands.json
+
+# Sorties des autotests et rapports locaux
+/out/
+
+# Environnements
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+
+# Systèmes et éditeurs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.user
+*.autosave
+
+# Ne jamais versionner de secrets ni de clés de diffusion
+*.key
+*.pem
+secrets.*
