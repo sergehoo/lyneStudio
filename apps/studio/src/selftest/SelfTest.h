@@ -10,6 +10,7 @@ class QQuickWindow;
 
 namespace lyne {
 
+class CloudSync;
 class Library;
 class LiveSession;
 class LocalControlServer;
@@ -35,7 +36,8 @@ class StudioController;
 //   all     — tout le scénario dans un seul processus ;
 //   prepare — crée le service, passe à l'antenne, puis quitte ;
 //   reopen  — nouveau processus sur la même bibliothèque : le service doit
-//             revenir à l'identique et la reprise être proposée.
+//             revenir à l'identique et la reprise être proposée ;
+//   cloud   — seulement Lyne Admin, contre une API d'essai (tools/sync-e2e.sh).
 class SelfTest : public QObject
 {
     Q_OBJECT
@@ -50,6 +52,8 @@ public:
         int hotplugSeconds = 0;
         int obsPort = 0;
         QString obsPassword;
+        QString apiUrl;             // API Lyne Admin d'essai (facultative)
+        QString apiEmail;           // son compte ; le mot de passe vient de LYNE_E2E_PASSWORD
     };
 
     struct Context {
@@ -69,6 +73,7 @@ public:
         SerialPortScanner *serialPorts = nullptr;
         LocalControlServer *control = nullptr;
         ObsWebSocketAdapter *obs = nullptr;
+        CloudSync *cloud = nullptr;
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -108,6 +113,7 @@ private:
     void stepShowPackage();
     void stepControlServer();
     void stepRemotePage();
+    void stepCloud();
     void stepObs();
     void stepHotplug();
     void stepPrepareForRestart();

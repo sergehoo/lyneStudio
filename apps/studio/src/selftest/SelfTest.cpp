@@ -1,6 +1,7 @@
 #include "selftest/SelfTest.h"
 
 #include "app/StudioController.h"
+#include "cloud/CloudSync.h"
 #include "control/LocalControlServer.h"
 #include "core/EcdsaP256.h"
 #include "core/Journal.h"
@@ -253,6 +254,11 @@ void SelfTest::run()
         finish();
         return;
     }
+    if (m_options.phase == QLatin1String("cloud")) {
+        stepCloud();
+        finish();
+        return;
+    }
 
     stepCloseAndReopenInProcess();
     stepScreenConfiguration();
@@ -268,6 +274,7 @@ void SelfTest::run()
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
+    stepCloud();
     stepObs();
     stepHotplug();
     finish();
@@ -334,7 +341,13 @@ void SelfTest::stepEnvironment()
         { QStringLiteral("schemaVersion"), m_ctx.library->database().schemaVersion() },
         { QStringLiteral("screens"), screens },
         { QStringLiteral("mediaCapabilities"), m_ctx.capabilities->toJson() },
+        { QStringLiteral("mainDisplayAsleep"), native::isMainDisplayAsleep() },
     });
+    if (native::isMainDisplayAsleep()) {
+        // Constaté : écran en veille, le système ne livre aucune image vidéo, et les essais vidéo échouent à tort.
+        out() << "[ATTENTION] L'écran principal est en veille : les essais qui décodent de la vidéo vont échouer. "
+                 "Rallumez l'écran (les scripts d'essai le font avec « caffeinate »), puis relancez.\n" << Qt::flush;
+    }
 }
 
 void SelfTest::stepEmptyWindow()
@@ -1227,6 +1240,120 @@ void SelfTest::stepControlServer()
 }
 
 // --- Lyne Remote : la page est servie par le poste, le QR code mène au jumelage -----------------
+
+// --- Lyne Admin --------------------------------------------------------------------------------
+
+void SelfTest::stepCloud()
+{
+    CloudSync *cloud = m_ctx.cloud;
+    QObject *dialog = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("cloudDialog"));
+    if (dialog)
+        QMetaObject::invokeMethod(dialog, "open");
+    pump(500);
+
+    // --- Par défaut : le poste n'est relié à rien et ne parle à aucun serveur -----------------
+    QJsonObject offline;
+    const bool unlinked = !cloud->isLinked() && cloud->status() == QLatin1String("unlinked") && cloud->services().isEmpty();
+    cloud->signIn(QStringLiteral("http://admin.exemple.org"), QStringLiteral("personne@exemple.org"), QStringLiteral("x"));
+    pump(300);
+    const bool clearRefused = cloud->enrollError().contains(QStringLiteral("https://")) && !cloud->isSigningIn() && !cloud->isSignedIn();
+    capture(m_ctx.mainWindow, QStringLiteral("22-regie-lyne-admin-non-relie.png"), &offline);
+    offline.insert(QStringLiteral("available"), cloud->isAvailable());
+    offline.insert(QStringLiteral("keyLocation"), cloud->keyLocation());
+    offline.insert(QStringLiteral("dialog"), dialog != nullptr);
+    offline.insert(QStringLiteral("clearTextAddressRefused"), clearRefused);
+    cloud->cancelSignIn();
+    record(QStringLiteral("Lyne Admin : poste non relié par défaut, adresse en clair refusée"),
+           dialog && unlinked && clearRefused, offline);
+
+    // --- Contre une vraie API d'essai : inscription, publication, révision, retrait ------------
+    const QString name = QStringLiteral("Lyne Admin : inscription (clé dans un trousseau), publication et révision contre la vraie API, retrait");
+    const QString password = qEnvironmentVariable("LYNE_E2E_PASSWORD");
+    if (m_options.apiUrl.isEmpty() || m_options.apiEmail.isEmpty() || password.isEmpty()) {
+        if (dialog)
+            QMetaObject::invokeMethod(dialog, "close");
+        skip(name, QStringLiteral("aucune API d'essai fournie (tools/sync-e2e.sh la prépare)"));
+        return;
+    }
+    if (!cloud->isAvailable()) {
+        if (dialog)
+            QMetaObject::invokeMethod(dialog, "close");
+        skip(name, cloud->unavailableReason());
+        return;
+    }
+
+    QJsonObject details;
+    cloud->signIn(m_options.apiUrl, m_options.apiEmail, password);
+    waitUntil([&] { return cloud->isSignedIn() || (!cloud->isSigningIn() && !cloud->enrollError().isEmpty()); }, 15000);
+    QString organizationId;
+    for (const QVariant &entry : cloud->organizations()) {
+        if (organizationId.isEmpty() && entry.toMap().value(QStringLiteral("canEnroll")).toBool())
+            organizationId = entry.toMap().value(QStringLiteral("organizationId")).toString();
+    }
+    const bool signedIn = cloud->isSignedIn() && !organizationId.isEmpty();
+    pump(300);
+    capture(m_ctx.mainWindow, QStringLiteral("23-regie-lyne-admin-organisations.png"), &details);
+    if (signedIn)
+        cloud->enroll(organizationId, QStringLiteral("Poste de l'autotest"));
+    waitUntil([&] { return cloud->isLinked() || (!cloud->isSigningIn() && !cloud->enrollError().isEmpty()); }, 15000);
+    const bool linked = cloud->isLinked();
+    details.insert(QStringLiteral("signedIn"), signedIn);
+    details.insert(QStringLiteral("linked"), linked);
+    details.insert(QStringLiteral("enrollError"), cloud->enrollError());
+    if (!linked) {
+        record(name, false, details);
+        return;
+    }
+    waitUntil([&] { return !cloud->isBusy(); }, 15000);
+
+    // Le service ouvert par l'autotest est publié, puis modifié, puis republié.
+    const QString serviceId = m_ctx.document->service().id;
+    const bool wasLocal = cloud->serviceStateOf(serviceId) == QLatin1String("local");
+    const bool queued = cloud->publish(serviceId).value(QStringLiteral("ok")).toBool();
+    const bool published = waitUntil([&] { return cloud->serviceStateOf(serviceId) == QLatin1String("synced"); }, 20000);
+    m_ctx.document->setNotes(QStringLiteral("Note ajoutée par l'autotest après la première publication."));
+    pump(200);
+    const bool modified = cloud->serviceStateOf(serviceId) == QLatin1String("modified");
+    const bool requeued = cloud->publish(serviceId).value(QStringLiteral("ok")).toBool();
+    const bool republished = waitUntil([&] { return cloud->serviceStateOf(serviceId) == QLatin1String("synced"); }, 20000);
+    QString label;
+    for (const QVariant &entry : cloud->services()) {
+        if (entry.toMap().value(QStringLiteral("serviceId")).toString() == serviceId)
+            label = entry.toMap().value(QStringLiteral("stateLabel")).toString();
+    }
+    pump(400);
+    capture(m_ctx.mainWindow, QStringLiteral("24-regie-lyne-admin-publie.png"), &details);
+
+    // Rien de secret dans le journal technique.
+    bool leaked = false;
+    if (auto *journal = Journal::instance()) {
+        for (const Journal::Entry &entry : journal->entries())
+            leaked = leaked || entry.message.contains(password);
+    }
+
+    // Délier : le lien est oublié, la clé détruite, le service reste.
+    const QString keyLabel = cloud->link().keyLabel;
+    const bool unlinkedAgain = cloud->unlink().value(QStringLiteral("ok")).toBool() && !cloud->isLinked();
+    const bool serviceKept = m_ctx.library->hasService(serviceId);
+    pump(200);
+    if (dialog)
+        QMetaObject::invokeMethod(dialog, "close");
+    pump(200);
+
+    details.insert(QStringLiteral("wasLocal"), wasLocal);
+    details.insert(QStringLiteral("published"), queued && published);
+    details.insert(QStringLiteral("modifiedSeen"), modified);
+    details.insert(QStringLiteral("republished"), requeued && republished);
+    details.insert(QStringLiteral("stateLabel"), label);
+    details.insert(QStringLiteral("passwordInJournal"), leaked);
+    details.insert(QStringLiteral("unlinked"), unlinkedAgain);
+    details.insert(QStringLiteral("serviceKept"), serviceKept);
+    details.insert(QStringLiteral("keyLabelWasSet"), !keyLabel.isEmpty());
+    record(name,
+           wasLocal && queued && published && modified && requeued && republished && label.contains(QStringLiteral("révision 2")) && !leaked
+               && unlinkedAgain && serviceKept,
+           details);
+}
 
 void SelfTest::stepRemotePage()
 {

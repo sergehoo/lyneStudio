@@ -1,4 +1,7 @@
 #include "app/StudioController.h"
+#include "cloud/CloudSync.h"
+#include "cloud/HttpCloudBackend.h"
+#include "cloud/InstallationKey.h"
 #include "control/LocalControlServer.h"
 #include "control/QrImageProvider.h"
 #include "control/RemoteHttpServer.h"
@@ -32,6 +35,8 @@
 #include <QSysInfo>
 #include <QTextStream>
 #include <QTimer>
+
+#include <memory>
 
 #ifndef LYNE_VERSION
 #define LYNE_VERSION "0.0.0"
@@ -74,11 +79,17 @@ int main(int argc, char *argv[])
     const QCommandLineOption obsPasswordOption(QStringLiteral("selftest-obs-password"),
         QStringLiteral("Autotest : mot de passe OBS WebSocket (jamais journalisé)."), QStringLiteral("mot-de-passe"));
     const QCommandLineOption phaseOption(QStringLiteral("selftest-phase"),
-        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte) ou « reopen » (rouvre et vérifie)."),
+        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte), « reopen » (rouvre et vérifie) "
+                       "ou « cloud » (Lyne Admin seulement)."),
         QStringLiteral("phase"), QStringLiteral("all"));
+    const QCommandLineOption apiUrlOption(QStringLiteral("selftest-api-url"),
+        QStringLiteral("Autotest : adresse d'une API Lyne Admin d'essai. Le mot de passe du compte est lu dans LYNE_E2E_PASSWORD."),
+        QStringLiteral("adresse"));
+    const QCommandLineOption apiEmailOption(QStringLiteral("selftest-api-email"),
+        QStringLiteral("Autotest : adresse e-mail du compte d'essai de l'API."), QStringLiteral("e-mail"));
 
     parser.addOptions({ dataDirOption, capabilitiesOption, probeOption, selftestOption, screenOption, stageScreenOption, samplesOption,
-                        hotplugOption, obsPortOption, obsPasswordOption, phaseOption });
+                        hotplugOption, obsPortOption, obsPasswordOption, phaseOption, apiUrlOption, apiEmailOption });
     parser.process(app);
 
     // --- Modes ligne de commande, sans interface ----------------------------------
@@ -139,6 +150,21 @@ int main(int argc, char *argv[])
     RemoteHttpServer remoteHttp;
     remoteHttp.setRootDirectory(RemoteHttpServer::bundledDirectory());
     LocalControlServer control(&live, &library);
+
+    // Synchronisation avec Lyne Admin : facultative, jamais sur le chemin du direct.
+    // La clé du poste vit dans le Trousseau de la session ; l'autotest, lui, n'y
+    // touche jamais et travaille dans un trousseau à part.
+    std::unique_ptr<InstallationKeyStore> keyStore;
+    if (selfTesting) {
+        keyStore = InstallationKeyStore::temporaryKeychain(parser.value(selftestOption) + QStringLiteral("/essai.keychain"));
+        if (!keyStore)
+            keyStore = InstallationKeyStore::memory();
+    } else {
+        keyStore = InstallationKeyStore::system();
+    }
+    HttpCloudBackend cloudBackend(keyStore.get());
+    CloudSync cloud(&library, &document, &cloudBackend, keyStore.get());
+    cloud.setOnAirProbe([&live] { return live.isOnAir(); });
     control.setMediaEngine(&media);
     control.setHttpServer(&remoteHttp);
     ObsWebSocketAdapter obs;
@@ -172,6 +198,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
     qmlRegisterSingletonInstance(uri, 1, 0, "ControlServer", &control);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Cloud", &cloud);
     qmlRegisterSingletonInstance(uri, 1, 0, "ObsAdapter", &obs);
     qmlRegisterSingletonInstance(uri, 1, 0, "SystemMonitor", &monitor);
 
@@ -197,8 +224,10 @@ int main(int argc, char *argv[])
         // passe par ce même chemin, comme un vrai redémarrage.
         if (!selfTesting || selfTestPhase == QLatin1String("reopen"))
             studio.reopenLastService();
-        if (!selfTesting)
+        if (!selfTesting) {
             QTimer::singleShot(600, &screenConfig, &ScreenConfig::restoreAtStartup);
+            cloud.start();   // reprend la file d'envoi laissée à l'arrêt, s'il y en a une
+        }
     }
 
     // --- Autotest ----------------------------------------------------------------------
@@ -212,6 +241,8 @@ int main(int argc, char *argv[])
         options.obsPort = parser.value(obsPortOption).toInt();
         options.obsPassword = parser.value(obsPasswordOption);
         options.phase = selfTestPhase;
+        options.apiUrl = parser.value(apiUrlOption);
+        options.apiEmail = parser.value(apiEmailOption);
 
         SelfTest::Context context;
         context.mainWindow = mainWindow;
@@ -229,6 +260,7 @@ int main(int argc, char *argv[])
         context.capabilities = &capabilities;
         context.serialPorts = &serialPorts;
         context.control = &control;
+        context.cloud = &cloud;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

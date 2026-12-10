@@ -68,6 +68,23 @@ STATUS=0
 QT_QPA_PLATFORM=offscreen "$TEST" "$@" > "$OUT/essai.log" 2>&1 || STATUS=$?
 grep -E "^(PASS|FAIL|SKIP|XFAIL|Totals|QINFO|QWARN)|Loc:|Actual|Expected" "$OUT/essai.log" || true
 
+# La vraie application, par son écran « Lyne Admin » : inscription, publication, révision, retrait.
+# Écran allumé pendant l'essai : écran en veille, macOS ne livre aucune image
+# vidéo décodée et les essais vidéo échouent à tort (constaté le 10 décembre
+# 2026). « caffeinate » rallume l'écran, puis l'empêche de s'éteindre tant que
+# ce script tourne ; il ne déverrouille rien.
+if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -u -t 3 >/dev/null 2>&1 || true
+    caffeinate -d -w $$ >/dev/null 2>&1 &
+fi
+APP="$BUILD/apps/studio/lyne-studio.app/Contents/MacOS/lyne-studio"
+if [ -x "$APP" ] && [ "$STATUS" = 0 ] && [ "${LYNE_E2E_SKIP_APP:-0}" != 1 ]; then
+    rm -rf "$OUT/application"
+    "$APP" --selftest "$OUT/application" --selftest-samples "$ROOT/samples" --selftest-phase cloud \
+        --selftest-api-url "$LYNE_E2E_API_URL" --selftest-api-email "$LYNE_E2E_EMAIL" > "$OUT/application.log" 2>&1 || STATUS=$?
+    grep -E "^\[(OK|ÉCHEC|NON ESSAYÉ)\]|essais, " "$OUT/application.log" || true
+fi
+
 # Aucune erreur interne ne doit avoir eu lieu côté serveur pendant l'essai.
 if grep -q "Internal Server Error\|Traceback" "$OUT/serveur.log"; then
     echo "ÉCHEC : le serveur a rencontré une erreur interne pendant l'essai (voir $OUT/serveur.log)." >&2

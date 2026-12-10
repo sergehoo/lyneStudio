@@ -62,7 +62,7 @@ public:
 
     QString description() const override
     {
-        return m_keychain ? tr("trousseau d'essai (fichier à part)") : tr("Trousseau macOS de la session");
+        return m_keychain ? tr("trousseau d'essai, dans un fichier à part") : tr("Trousseau macOS de la session");
     }
 
     bool create(const QString &label, QString *error) override

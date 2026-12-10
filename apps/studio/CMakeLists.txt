@@ -136,6 +136,7 @@ set(LYNE_QML_FILES
     qml/AvDialog.qml
     qml/BoundArea.qml
     qml/BoundField.qml
+    qml/CloudPanel.qml
     qml/CommandBar.qml
     qml/ConfirmDialog.qml
     qml/ControlPanel.qml

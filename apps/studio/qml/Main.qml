@@ -35,6 +35,15 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Cloud
+        function onNotice(level, text) {
+            window.noticeLevel = level
+            window.noticeText = text
+            noticeTimer.restart()
+        }
+    }
+
     Timer {
         id: noticeTimer
         interval: 9000
@@ -195,6 +204,7 @@ ApplicationWindow {
         Menu {
             title: qsTr("Outils")
             MenuItem { text: qsTr("Télécommande…"); onTriggered: remoteDialog.open() }
+            MenuItem { text: qsTr("Lyne Admin…"); onTriggered: cloudDialog.open() }
             MenuItem { text: qsTr("Journal technique"); onTriggered: window.showJournal = true }
             MenuItem { text: qsTr("Assistant IA — Phase 3"); enabled: false }
         }
@@ -272,6 +282,16 @@ ApplicationWindow {
     }
 
     LDialog {
+        id: cloudDialog
+        objectName: "cloudDialog"
+        title: qsTr("Lyne Admin — synchronisation")
+        width: 680
+        height: Math.min(820, window.height - 60)
+        CloudPanel { anchors.fill: parent }
+        actions: [ LButton { text: qsTr("Fermer"); onClicked: cloudDialog.close() } ]
+    }
+
+    LDialog {
         id: aboutDialog
         title: qsTr("À propos de Lyne Studio")
         width: 480
@@ -300,6 +320,7 @@ ApplicationWindow {
             onRenameRequested: renameDialog.ask(Live.serviceName)
             onScreensRequested: screenDialog.open()
             onRemoteRequested: remoteDialog.open()
+            onCloudRequested: cloudDialog.open()
             onAvRequested: avDialog.open()
             onHelpRequested: shortcutsDialog.open()
         }

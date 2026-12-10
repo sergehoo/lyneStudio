@@ -16,4 +16,9 @@ long windowLevel(QWindow *)
     return -1;
 }
 
+bool isMainDisplayAsleep()
+{
+    return false;
+}
+
 } // namespace lyne::native

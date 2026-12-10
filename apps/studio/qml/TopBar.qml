@@ -12,6 +12,7 @@ RowLayout {
     signal renameRequested()
     signal screensRequested()
     signal remoteRequested()
+    signal cloudRequested()
     signal avRequested()
     signal helpRequested()
 
@@ -133,7 +134,7 @@ RowLayout {
         Chip {
             label: ControlServer.listening
                    ? (ControlServer.secure ? qsTr("Réseau local chiffré") : qsTr("Contrôle : ce poste"))
-                   : qsTr("Hors ligne")
+                   : qsTr("Télécommande arrêtée")
             tone: ControlServer.listening ? Theme.ok : Theme.textDim
         }
 
@@ -156,6 +157,16 @@ RowLayout {
             active: ControlServer.listening
             accent: Theme.ok
             onClicked: root.remoteRequested()
+        }
+
+        LButton {
+            objectName: "cloudButton"
+            text: Cloud.attentionCount > 0 ? qsTr("Lyne Admin (%1)").arg(Cloud.attentionCount) : qsTr("Lyne Admin")
+            hint: Cloud.chipText
+            active: Cloud.linked
+            accent: Cloud.attentionCount > 0 || Cloud.status === "revoked" || Cloud.status === "error" ? Theme.error
+                  : (Cloud.status === "offline" || Cloud.pendingCount > 0 ? Theme.warn : Theme.ok)
+            onClicked: root.cloudRequested()
         }
 
         LButton {

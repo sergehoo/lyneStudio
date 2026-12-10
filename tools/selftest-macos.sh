@@ -66,6 +66,15 @@ start_audience_display
 STAGE_PID=$!
 sleep 4   # le système installe les écrans virtuels
 
+# Écran allumé pendant l'essai : écran en veille, macOS ne livre aucune image
+# vidéo décodée et les essais vidéo échouent à tort (constaté le 10 décembre
+# 2026). « caffeinate » rallume l'écran, puis l'empêche de s'éteindre tant que
+# ce script tourne ; il ne déverrouille rien.
+if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -u -t 3 >/dev/null 2>&1 || true
+    caffeinate -d -w $$ >/dev/null 2>&1 &
+fi
+
 # --- Scénario principal ---------------------------------------------------------
 "$APP" --selftest "$OUT" --selftest-samples "$SAMPLES" \
     --selftest-screen "$AUDIENCE_SCREEN" --selftest-stage-screen "$STAGE_SCREEN" \

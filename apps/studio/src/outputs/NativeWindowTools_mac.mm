@@ -41,4 +41,9 @@ long windowLevel(QWindow *window)
     return nsWindow ? long(nsWindow.level) : -1;
 }
 
+bool isMainDisplayAsleep()
+{
+    return CGDisplayIsAsleep(CGMainDisplayID());
+}
+
 } // namespace lyne::native
