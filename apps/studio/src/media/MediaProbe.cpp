@@ -1,6 +1,7 @@
 #include "media/MediaProbe.h"
 
 #include "media/NativeMediaInspector.h"
+#include "outputs/NativeWindowTools.h"
 
 #include <QAudioBuffer>
 #include <QAudioDecoder>
@@ -216,7 +217,11 @@ void MediaProbe::probeMedia(const QUrl &source)
             if (m_result.framesDecoded > 0)
                 finish(true);
             else if (m_result.hasVideo)
-                finish(false, tr("Aucune image n'a pu être décodée."));
+                // Écran en veille, le système ne livre aucune image : le fichier n'y est pour rien.
+                finish(false, native::isMainDisplayAsleep()
+                           ? tr("Aucune image n'a pu être décodée : l'écran de ce poste est en veille, et le système ne livre alors "
+                                "aucune image vidéo. Rallumez l'écran, puis réessayez.")
+                           : tr("Aucune image n'a pu être décodée."));
             break;
         default:
             break;

@@ -4,7 +4,9 @@
 #include "cloud/CloudSync.h"
 #include "control/LocalControlServer.h"
 #include "core/EcdsaP256.h"
+#include "core/DisplayAwake.h"
 #include "core/Journal.h"
+#include "core/PowerAssertion.h"
 #include "core/ShortcutSettings.h"
 #include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
@@ -27,6 +29,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QScreen>
@@ -245,9 +248,23 @@ void SelfTest::run()
         return;
     }
 
+    // L'autotest garde lui-même l'écran allumé du début à la fin : écran en veille, le système ne livre
+    // aucune image vidéo. Cette demande porte un autre nom que celle de l'application, vérifiée plus loin.
+    native::wakeDisplays(QStringLiteral("Lyne Studio : autotest"));
+    m_selfTestAwake = native::inhibitDisplaySleep(QStringLiteral("Lyne Studio : autotest"));
+    waitUntil([] { return !native::isMainDisplayAsleep(); }, 8000);
+
     stepEnvironment();
     stepEmptyWindow();
     stepBuildService();
+
+    if (!m_serviceBuilt && m_options.phase != QLatin1String("cloud")) {
+        // Sans le service d'essai complet, la suite ne prouverait rien : on s'arrête ici, rapport écrit.
+        skip(QStringLiteral("Suite du scénario"),
+             QStringLiteral("le service d'essai n'a pas pu être construit en entier (voir l'essai précédent)"));
+        finish();
+        return;
+    }
 
     if (m_options.phase == QLatin1String("prepare")) {
         stepPrepareForRestart();
@@ -263,6 +280,7 @@ void SelfTest::run()
     stepCloseAndReopenInProcess();
     stepScreenConfiguration();
     stepPreviewAndLive();
+    stepDisplayAwake();
     stepBlackAndSafety();
     stepStageDisplay();
     stepVideo();
@@ -282,6 +300,8 @@ void SelfTest::run()
 
 void SelfTest::finish()
 {
+    native::releaseDisplaySleep(m_selfTestAwake);
+    m_selfTestAwake = 0;
     m_ctx.audienceOutput->close();
     m_ctx.stageOutput->close();
     pump(400);
@@ -357,6 +377,43 @@ void SelfTest::stepEmptyWindow()
     const QImage image = capture(m_ctx.mainWindow, QStringLiteral("00-regie-vide.png"), &details);
     record(QStringLiteral("Fenêtre de régie chargée, sans service"),
            !image.isNull() && brightest(image) > kContentThreshold && !m_ctx.live->isServiceOpen(), details);
+    m_awakeAtRest = m_ctx.displayAwake->isActive() || m_ctx.displayAwake->isNeeded();
+}
+
+// --- Veille des écrans ---------------------------------------------------------------------------
+
+void SelfTest::stepDisplayAwake()
+{
+    const QString name = QStringLiteral("Veille des écrans empêchée pendant le direct, permise au repos");
+    if (!m_ctx.displayAwake->isSupported()) {
+        skip(name, QStringLiteral("aucune implémentation sur cette plateforme ; l'application l'annonce à l'opérateur"));
+        return;
+    }
+    // Ce que le système lui-même déclare : la demande de CE programme figure-t-elle parmi les demandes en cours ?
+    const auto systemSeesIt = [] {
+        QProcess pmset;
+        pmset.start(QStringLiteral("/usr/bin/pmset"), { QStringLiteral("-g"), QStringLiteral("assertions") });
+        if (!pmset.waitForFinished(5000))
+            return false;
+        const QString needle = QStringLiteral("pid %1(").arg(QCoreApplication::applicationPid());
+        const QStringList lines = QString::fromUtf8(pmset.readAllStandardOutput()).split(QLatin1Char('\n'));
+        for (const QString &line : lines) {
+            if (line.contains(needle) && line.contains(QStringLiteral("PreventUserIdleDisplaySleep"))
+                && line.contains(DisplayAwake::assertionName()))
+                return true;
+        }
+        return false;
+    };
+    const bool onAir = m_ctx.live->isOnAir();
+    const bool held = m_ctx.displayAwake->isActive();
+    const bool seen = systemSeesIt();
+    record(name, !m_awakeAtRest && onAir && held && seen, {
+        { QStringLiteral("heldBeforeAnyOutput"), m_awakeAtRest },
+        { QStringLiteral("onAir"), onAir },
+        { QStringLiteral("held"), held },
+        { QStringLiteral("seenBySystem"), seen },
+        { QStringLiteral("statusText"), m_ctx.displayAwake->statusText() },
+    });
 }
 
 // --- Critères 1 et 2 : créer un service et son déroulé ---------------------------------
@@ -421,6 +478,7 @@ void SelfTest::stepBuildService()
     capture(m_ctx.mainWindow, QStringLiteral("01-regie-service.png"), &details);
 
     record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce et compte à rebours"), ok, details);
+    m_serviceBuilt = ok;
 }
 
 void SelfTest::stepCloseAndReopenInProcess()

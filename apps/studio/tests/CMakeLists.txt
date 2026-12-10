@@ -33,6 +33,7 @@ lyne_add_test(tst_installation_key)
 lyne_add_test(tst_sync_store)
 lyne_add_test(tst_cloud_sync)
 lyne_add_test(tst_cloud_http)
+lyne_add_test(tst_display_awake)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

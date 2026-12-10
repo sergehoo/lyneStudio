@@ -11,6 +11,7 @@ class QQuickWindow;
 namespace lyne {
 
 class CloudSync;
+class DisplayAwake;
 class Library;
 class LiveSession;
 class LocalControlServer;
@@ -74,6 +75,7 @@ public:
         LocalControlServer *control = nullptr;
         ObsWebSocketAdapter *obs = nullptr;
         CloudSync *cloud = nullptr;
+        DisplayAwake *displayAwake = nullptr;
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -101,6 +103,7 @@ private:
     void stepCloseAndReopenInProcess();
     void stepScreenConfiguration();
     void stepPreviewAndLive();
+    void stepDisplayAwake();
     void stepBlackAndSafety();
     void stepStageDisplay();
     void stepVideo();
@@ -127,6 +130,9 @@ private:
     QString m_imageId;
     QString m_videoId;
     int m_failures = 0;
+    bool m_awakeAtRest = false;   // une demande de maintien des écrans était-elle tenue avant tout direct ?
+    bool m_serviceBuilt = false;
+    quint32 m_selfTestAwake = 0;  // demande propre à l'autotest, tenue pendant tout le scénario
 };
 
 } // namespace lyne

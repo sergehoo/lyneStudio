@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.4 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4 et synchronisation de Lyne Studio).**
+**Version de la matrice : 0.5 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4, synchronisation de Lyne Studio, veille des écrans).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -25,7 +25,7 @@ Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du c
 
 | Système | Statut | Détail |
 | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1, des étapes 2.1 à 2.4 et de la synchronisation | 229 cas de tests (18 suites) et 29 essais de bout en bout sur la vraie application (28 réussis, 1 réservé au script de synchronisation, qui le réussit) ; compilation « publication » depuis zéro vérifiée |
+| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1, des étapes 2.1 à 2.4 et de la synchronisation | 233 cas de tests (19 suites) et 30 essais de bout en bout sur la vraie application (29 réussis, 1 réservé au script de synchronisation, qui le réussit) ; compilation « publication » depuis zéro vérifiée |
 | macOS sur Intel, versions antérieures de macOS | Non essayé | — |
 | Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible. La vérification des signatures d'appareils et le magasin de la clé du poste n'y sont pas écrits : la télécommande et la synchronisation y resteraient fermées. Repli : aucun |
 
@@ -114,7 +114,16 @@ QR code de jumelage : généré par Lyne Studio et relu dans les tests par le d�
 | Clé du poste dans un trousseau macOS (fichier à part, Security.framework de macOS 27.2.1) | Création non exportable, signature acceptée par le serveur, relecture après redémarrage, destruction | **Validé** dans un trousseau d'essai |
 | Clé du poste dans le Trousseau de la session d'un utilisateur | — | **Non essayé** : les essais n'écrivent pas dans votre Trousseau. Même code, autre trousseau |
 | Serveur hébergé, HTTPS avec certificat public, mandataire TLS, latence réelle | — | **Non essayé** |
-| Mise en veille de l'écran du Mac | Constat : écran éteint, aucune image vidéo n'est livrée, l'import d'une vidéo échoue | **Limite connue** : Lyne Studio n'empêche pas encore la veille |
+
+## Veille des écrans
+
+| Environnement | Fonctions essayées | Statut |
+| --- | --- | --- |
+| Écran intégré du MacBook Air M4, macOS 27.2.1, délai de veille de 2 minutes | Demande de maintien vue par le système (`pmset`) seulement quand une sortie est ouverte ou un service à l'antenne ; écran du MacBook en veille au départ, rallumé à la demande (confirmé par le journal d'alimentation du système), puis resté allumé cinq minutes sans aucun geste, alors que son délai de veille est de deux minutes ; le même jour, sans la demande, l'écran s'est éteint plusieurs fois après deux à trois minutes d'inactivité | **Validé** sur ce poste |
+| Écran externe réel (HDMI, DisplayPort, USB-C), processeur LED | — | **Non essayé** : aucun écran externe disponible |
+| Économiseur d'écran, verrouillage de session, capot fermé, alimentation sur batterie, direct de plusieurs heures | — | **Non essayé** |
+| Import d'une vidéo écran en veille, au repos | Échec constaté (aucune image livrée par le système) ; le message en donne désormais la raison | **Limite connue** |
+| Windows, Linux | — | **Non pris en charge** : rien n'est écrit ; l'application l'annonce par un bandeau dès qu'une sortie s'ouvre. Repli : régler la veille de l'écran sur « Jamais » |
 
 ## Consoles audio, caméras, commutateurs vidéo
 
@@ -135,3 +144,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | 0.2 | 2026-12-10 | Fin de Phase 1 : retour scène sur un second écran virtuel, conversion hors direct par ffmpeg, télécommande Lyne Remote |
 | 0.3 | 2026-12-10 | Phase 2, étapes 2.1 à 2.4 : télécommande en protocole 2, liaison chiffrée essayée avec une autorité de test, API Lyne Admin sur PostgreSQL |
 | 0.4 | 2026-12-10 | Synchronisation de Lyne Studio avec Lyne Admin, essayée contre la vraie API sur ce poste ; constat sur la veille de l'écran |
+| 0.5 | 2026-12-10 | Écrans gardés allumés pendant les sorties et le direct, mesuré sur l'écran intégré |

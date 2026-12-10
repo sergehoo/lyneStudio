@@ -68,11 +68,14 @@ sleep 4   # le système installe les écrans virtuels
 
 # Écran allumé pendant l'essai : écran en veille, macOS ne livre aucune image
 # vidéo décodée et les essais vidéo échouent à tort (constaté le 10 décembre
-# 2026). « caffeinate » rallume l'écran, puis l'empêche de s'éteindre tant que
-# ce script tourne ; il ne déverrouille rien.
+# 2026). « caffeinate » empêche l'écran de s'éteindre tant que ce script tourne
+# et le rallume ; il ne déverrouille rien. L'autotest fait de même de son côté.
 if command -v caffeinate >/dev/null 2>&1; then
-    caffeinate -u -t 3 >/dev/null 2>&1 || true
+    # D'abord le maintien, ensuite le rallumage : dans l'ordre inverse, l'écran se
+    # rendort dans l'intervalle (constaté).
     caffeinate -d -w $$ >/dev/null 2>&1 &
+    sleep 1
+    caffeinate -u -t 5 >/dev/null 2>&1 || true
 fi
 
 # --- Scénario principal ---------------------------------------------------------

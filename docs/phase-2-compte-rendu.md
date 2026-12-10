@@ -11,7 +11,7 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 - l'**API Lyne Admin v1** (Django, PostgreSQL) est livrée avec son contrat OpenAPI : comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes inscrits, synchronisation, audit ;
 - **Lyne Studio se synchronise avec cette API** (ajouté ensuite, à votre demande) : poste inscrit par sa propre clé, publication à la demande avec file hors ligne, réception, conflits sans écrasement.
 
-**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les fichiers médias ne sont pas synchronisés, et Windows n'a toujours pas été compilé. Un constat fait en chemin concerne le direct : Lyne Studio n'empêche pas encore la mise en veille des écrans.
+**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les fichiers médias ne sont pas synchronisés, et Windows n'a toujours pas été compilé. Un constat fait en chemin concernait le direct — Lyne Studio n'empêchait pas la mise en veille des écrans — et a été corrigé ensuite (voir plus bas).
 
 ## Ce qui a été réalisé
 
@@ -74,9 +74,10 @@ Toutes sur le poste de développement, le 10 décembre 2026.
 
 | Vérification | Résultat |
 | --- | --- |
-| Tests de Lyne Studio, compilation de mise au point | 18 suites, 229 cas, tous réussis, plus un garde-fou sur le code source (58 s) |
-| Tests de Lyne Studio, compilation de publication **depuis zéro** | 18 suites et le garde-fou réussis |
-| Autotest complet sur la vraie application (deux écrans virtuels, simulateur OBS, débranchement, arrêt et relance du programme) | 29 essais, 0 échec, 1 non essayé (la synchronisation contre une vraie API, faite par le script ci-dessous), aucune erreur QML |
+| Tests de Lyne Studio, compilation de mise au point | 19 suites, 233 cas, tous réussis, plus un garde-fou sur le code source (62 s) |
+| Tests de Lyne Studio, compilation de publication **depuis zéro** | 19 suites et le garde-fou réussis |
+| Autotest complet sur la vraie application (deux écrans virtuels, simulateur OBS, débranchement, arrêt et relance du programme) | 30 essais, 0 échec, 1 non essayé (la synchronisation contre une vraie API, faite par le script ci-dessous), aucune erreur QML ; réussi aussi en partant d'un écran en veille |
+| Veille des écrans : mesure de cinq minutes sur l'écran intégré (`--check-display-awake 300`) | Écran en veille au départ, rallumé à la demande, resté allumé 300 s sans aucun geste (délai de veille : 2 minutes) |
 | Synchronisation de bout en bout : deux postes du vrai moteur contre la **vraie API** sur ce poste (`tools/sync-e2e.sh`) | 11 scénarios réussis, sur les deux compilations ; aucune erreur interne côté serveur |
 | Synchronisation par la vraie application, écran « Lyne Admin », contre la même API | 5 essais, 0 échec : inscription, publication, révision 2, retrait |
 | Lyne Remote : vérification de types et compilation | Sans erreur |
@@ -124,7 +125,7 @@ Deux précisions sur la portée de ces essais :
 
 - l'interface Lyne Admin et Lyne Audience ;
 - la synchronisation des fichiers médias, des chants, des traductions et des thèmes (seul le contenu des services est synchronisé) ;
-- la **prévention de la mise en veille des écrans pendant le direct** (voir le constat plus bas) ;
+- le maintien des écrans allumés sous Windows (fait pour macOS, voir plus bas) ;
 - le magasin de la clé du poste pour Windows ;
 - l'import de la clé TLS dans le Trousseau (seul le chemin du fichier est retenu ; le poste avertit si le fichier est lisible par d'autres comptes) ;
 - la purge configurable du journal de contrôle ;
@@ -156,7 +157,17 @@ Deux précisions sur la portée de ces essais :
 
 Pendant ces essais, l'import de la vidéo d'exemple a échoué trois fois de suite (« aucune image n'a pu être décodée »), puis est repassé sans changement de code. Le journal d'alimentation du Mac montre que **l'écran était éteint** pendant ces essais, et rallumé ensuite : écran en veille, macOS ne livre plus les images vidéo décodées.
 
-Les scripts d'essai rallument et maintiennent désormais l'écran. Mais le constat dépasse les essais : **Lyne Studio ne demande pas au système de garder les écrans allumés pendant un direct.** Je n'ai pas vérifié ce qui arrive à une sortie Assemblée après le délai de veille (deux minutes sur ce Mac) ; tant que ce n'est pas traité, réglez la veille de l'écran sur « Jamais » sur le Mac de régie.
+Le constat dépassait les essais : Lyne Studio ne demandait pas au système de garder les écrans allumés pendant un direct. **C'est corrigé** :
+
+- tant qu'une sortie (Assemblée, retour scène, écran de test) est ouverte ou qu'un service est à l'antenne, Lyne demande à macOS de ne pas éteindre les écrans, et rend cette demande dès que ce n'est plus le cas ;
+- si les écrans sont déjà en veille à ce moment-là (direct lancé depuis une télécommande, par exemple), ils sont rallumés ;
+- la barre d'état l'indique (« veille empêchée ») ; si le système refuse, ou sur une plateforme où rien n'est écrit, un bandeau le dit au lieu de laisser croire que la veille est empêchée.
+
+**Mesuré sur ce Mac** avec `lyne-studio --check-display-awake 300` : écran du MacBook en veille au départ, rallumé à la demande (confirmé par le journal d'alimentation du système), puis resté allumé cinq minutes sans aucun geste, alors que son délai de veille est de deux minutes. La première mesure avait donné l'inverse : l'écran s'était éteint 33 secondes avant son début, et la demande de maintien ne rallume pas un écran déjà éteint. C'est ce qui a fait ajouter le rallumage, et corriger le diagnostic, qui rendait alors un verdict trompeur.
+
+Deux autres défauts ont été trouvés au passage : mon script d'essai rallumait l'écran *avant* de demander son maintien, et l'écran se rendormait dans l'intervalle ; et l'autotest s'arrêtait brutalement, sans rapport, quand le service d'essai n'avait pas pu être construit. Les deux sont corrigés ; l'autotest garde désormais lui-même l'écran allumé. Un rapport d'arrêt brutal de cet autotest a été écrit par macOS dans `~/Library/Logs/DiagnosticReports/`.
+
+**Non vérifié** : un écran externe réel, l'économiseur d'écran, le verrouillage de session, le capot fermé, un direct de plusieurs heures. Par prudence, la veille de l'écran reste à régler sur « Jamais » sur un Mac de régie.
 
 ## Ce qui a été installé ou créé sur ce poste
 
@@ -213,6 +224,6 @@ tools/dev-postgres.sh stop
 
 1. **Vos essais sur téléphones**, avec un vrai nom de domaine et un certificat public, en suivant le [protocole d'essai](phase-2/essai-telephones.md) ; puis la décision 0001.
 2. Votre validation des modèles et des rôles de l'API.
-3. Empêcher la mise en veille des écrans pendant le direct, et vérifier sur un vrai écran ce qui se passe sans cela.
+3. Vérifier le maintien des écrans sur un vrai écran externe, pendant la durée d'un culte.
 4. Un premier essai de la synchronisation contre une API hébergée en HTTPS, avec la clé dans le Trousseau de votre session.
 5. Ensuite : l'interface Lyne Admin, puis la synchronisation des médias.

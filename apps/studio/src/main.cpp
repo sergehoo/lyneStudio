@@ -6,6 +6,8 @@
 #include "control/QrImageProvider.h"
 #include "control/RemoteHttpServer.h"
 #include "core/AppInfo.h"
+#include "core/DisplayAwake.h"
+#include "core/PowerAssertion.h"
 #include "core/Journal.h"
 #include "core/ShortcutSettings.h"
 #include "core/SystemMonitor.h"
@@ -17,6 +19,7 @@
 #include "media/MediaEngine.h"
 #include "media/MediaLab.h"
 #include "media/MediaProbe.h"
+#include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
 #include "outputs/ScreenConfig.h"
 #include "outputs/ScreenManager.h"
@@ -26,14 +29,19 @@
 #include "selftest/SelfTest.h"
 
 #include <QCommandLineParser>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 
 #include <memory>
@@ -88,8 +96,13 @@ int main(int argc, char *argv[])
     const QCommandLineOption apiEmailOption(QStringLiteral("selftest-api-email"),
         QStringLiteral("Autotest : adresse e-mail du compte d'essai de l'API."), QStringLiteral("e-mail"));
 
+    const QCommandLineOption awakeOption(QStringLiteral("check-display-awake"),
+        QStringLiteral("Diagnostic : garde les écrans allumés pendant <secondes>, comme pendant un direct, puis dit en JSON si l'écran "
+                       "est resté allumé au-delà de son délai de veille. Ne touchez ni au clavier ni à la souris pendant la mesure."),
+        QStringLiteral("secondes"));
+
     parser.addOptions({ dataDirOption, capabilitiesOption, probeOption, selftestOption, screenOption, stageScreenOption, samplesOption,
-                        hotplugOption, obsPortOption, obsPasswordOption, phaseOption, apiUrlOption, apiEmailOption });
+                        hotplugOption, obsPortOption, obsPasswordOption, phaseOption, apiUrlOption, apiEmailOption, awakeOption });
     parser.process(app);
 
     // --- Modes ligne de commande, sans interface ----------------------------------
@@ -97,6 +110,80 @@ int main(int argc, char *argv[])
         const MediaCapabilities capabilities;
         QTextStream(stdout) << QJsonDocument(capabilities.toJson()).toJson(QJsonDocument::Indented);
         return 0;
+    }
+    if (parser.isSet(awakeOption)) {
+        const int seconds = qBound(10, parser.value(awakeOption).toInt(), 3600);
+        // Délai de veille de l'écran réglé sur ce poste, en minutes (0 : jamais).
+        int sleepMinutes = -1;
+        {
+            QProcess pmset;
+            pmset.start(QStringLiteral("/usr/bin/pmset"), { QStringLiteral("-g") });
+            if (pmset.waitForFinished(5000)) {
+                const auto match = QRegularExpression(QStringLiteral("displaysleep\\s+(\\d+)")).match(QString::fromUtf8(pmset.readAllStandardOutput()));
+                if (match.hasMatch())
+                    sleepMinutes = match.captured(1).toInt();
+            }
+        }
+        const bool asleepAtStart = native::isMainDisplayAsleep();
+        const double idleAtStart = native::secondsSinceUserInput();
+        DisplayAwake awake;
+        awake.setNeeded(true);   // comme à l'ouverture d'une sortie : maintien demandé, écrans rallumés au besoin
+        // Laisse au système le temps de rallumer l'écran s'il était en veille.
+        bool awakeAfterRequest = !native::isMainDisplayAsleep();
+        for (int i = 0; i < 20 && !awakeAfterRequest; ++i) {
+            QThread::msleep(500);
+            QCoreApplication::processEvents();
+            awakeAfterRequest = !native::isMainDisplayAsleep();
+        }
+        double longestIdle = 0;
+        double idleWhenItSlept = -1;
+        bool slept = false;
+        QElapsedTimer clock;
+        clock.start();
+        while (awakeAfterRequest && clock.elapsed() < qint64(seconds) * 1000) {
+            QThread::msleep(1000);
+            QCoreApplication::processEvents();
+            const double idle = native::secondsSinceUserInput();
+            if (native::isMainDisplayAsleep()) {
+                if (!slept)
+                    idleWhenItSlept = idle;
+                slept = true;
+            } else {
+                longestIdle = qMax(longestIdle, idle);
+            }
+        }
+        const bool held = awake.isActive();
+        // Probant seulement si l'inactivité a réellement dépassé le délai de veille pendant la mesure.
+        const bool outlasted = sleepMinutes > 0 && longestIdle > sleepMinutes * 60 + 20;
+        const bool conclusive = !held || !awakeAfterRequest || slept || outlasted;
+        QString verdict;
+        if (!held)
+            verdict = QStringLiteral("La demande n'a pas été acceptée par le système : la veille n'est pas empêchée.");
+        else if (!awakeAfterRequest)
+            verdict = QStringLiteral("L'écran était en veille et ne s'est pas rallumé à la demande.");
+        else if (slept)
+            verdict = QStringLiteral("L'écran s'est éteint pendant la mesure, malgré la demande.");
+        else if (outlasted)
+            verdict = asleepAtStart ? QStringLiteral("L'écran, en veille au départ, s'est rallumé puis est resté allumé au-delà de son délai de veille.")
+                                    : QStringLiteral("L'écran est resté allumé au-delà de son délai de veille.");
+        else
+            verdict = QStringLiteral("Non probant : l'inactivité n'a pas dépassé le délai de veille pendant la mesure.");
+        const QJsonObject report {
+            { QStringLiteral("supported"), awake.isSupported() },
+            { QStringLiteral("assertionHeld"), held },
+            { QStringLiteral("measuredSeconds"), seconds },
+            { QStringLiteral("displaySleepMinutes"), sleepMinutes },
+            { QStringLiteral("displayAsleepAtStart"), asleepAtStart },
+            { QStringLiteral("idleSecondsAtStart"), qRound(idleAtStart) },
+            { QStringLiteral("displayOnAfterRequest"), awakeAfterRequest },
+            { QStringLiteral("longestIdleSecondsWithDisplayOn"), qRound(longestIdle) },
+            { QStringLiteral("displayWentToSleepDuringMeasure"), slept },
+            { QStringLiteral("idleSecondsWhenItSlept"), qRound(idleWhenItSlept) },
+            { QStringLiteral("conclusive"), conclusive },
+            { QStringLiteral("verdict"), verdict },
+        };
+        QTextStream(stdout) << QJsonDocument(report).toJson(QJsonDocument::Indented);
+        return held && awakeAfterRequest && !slept ? 0 : 1;
     }
     if (parser.isSet(probeOption)) {
         const MediaProbeResult result = MediaProbe::probeBlocking(MediaLab::toUrl(parser.value(probeOption)));
@@ -179,6 +266,17 @@ int main(int argc, char *argv[])
                                 QObject::tr("Écran de test"));
     ScreenConfig screenConfig(&screens, &audienceOutput, &stageOutput, &testOutput, &library);
 
+    // Écrans gardés allumés tant qu'une sortie est ouverte ou qu'un service est à l'antenne ;
+    // au repos, le poste retrouve sa mise en veille habituelle.
+    DisplayAwake displayAwake;
+    const auto updateDisplayAwake = [&] {
+        displayAwake.setNeeded(audienceOutput.isActive() || stageOutput.isActive() || testOutput.isActive() || live.isOnAir());
+    };
+    QObject::connect(&audienceOutput, &OutputController::stateChanged, &displayAwake, updateDisplayAwake);
+    QObject::connect(&stageOutput, &OutputController::stateChanged, &displayAwake, updateDisplayAwake);
+    QObject::connect(&testOutput, &OutputController::stateChanged, &displayAwake, updateDisplayAwake);
+    QObject::connect(&live, &LiveSession::changed, &displayAwake, updateDisplayAwake);
+
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);  // le moteur en devient propriétaire
 
     const char *uri = "Lyne.Backend";
@@ -199,6 +297,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
     qmlRegisterSingletonInstance(uri, 1, 0, "ControlServer", &control);
     qmlRegisterSingletonInstance(uri, 1, 0, "Cloud", &cloud);
+    qmlRegisterSingletonInstance(uri, 1, 0, "DisplayAwake", &displayAwake);
     qmlRegisterSingletonInstance(uri, 1, 0, "ObsAdapter", &obs);
     qmlRegisterSingletonInstance(uri, 1, 0, "SystemMonitor", &monitor);
 
@@ -261,6 +360,7 @@ int main(int argc, char *argv[])
         context.serialPorts = &serialPorts;
         context.control = &control;
         context.cloud = &cloud;
+        context.displayAwake = &displayAwake;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

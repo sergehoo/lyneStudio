@@ -16,6 +16,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Éditeur simple (inspecteur), thèmes, raccourcis personnalisables | Fait, vérifié par l'autotest ; les gestes à la souris n'ont pas été essayés à la main |
 | Sortie Assemblée, retour scène distinct, noir, sécurité, mode répétition | Fait, vérifié sur écrans **virtuels** — à refaire sur écrans réels |
 | Débranchement / rebranchement d'un écran | Fait, vérifié avec un écran virtuel |
+| Écrans gardés allumés tant qu'une sortie est ouverte ou qu'un service est à l'antenne | Fait, mesuré sur l'écran intégré du Mac — écran externe réel et économiseur d'écran non essayés ; rien d'écrit pour Windows |
 | Export / import `.lyne-show`, sauvegarde de la base | Fait, vérifié |
 | Télécommande Lyne Remote, protocole 2 : clé par appareil, approbation sur le poste, appareils conservés et révocables, capacités, commandes confirmées et jamais appliquées deux fois | Fait, vérifié sur ce poste (navigateur de bureau et client de bout en bout) — **aucun téléphone réel essayé** |
 | Liaison de la télécommande sur le réseau local | Uniquement en WSS/HTTPS avec un certificat valide fourni par l'organisation ; vérifié avec une **autorité de test** — aucun certificat public, aucun vrai réseau essayé. Sans certificat : indisponible, avec le motif |
@@ -57,13 +58,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (18 suites, 229 cas, environ une minute) :
+Tests de Lyne Studio (19 suites, 233 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (29 essais, environ deux minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (30 essais, environ deux minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

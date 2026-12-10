@@ -64,12 +64,13 @@ Options utiles :
 | `--capabilities` | Affiche en JSON ce que le backend multimédia du poste déclare décoder |
 | `--probe <fichier>` | Teste réellement le décodage d'un fichier et affiche le résultat en JSON |
 | `--selftest <dossier>` | Lance l'autotest de bout en bout (voir plus bas) |
+| `--check-display-awake <secondes>` | Garde les écrans allumés comme pendant un direct, puis dit en JSON si l'écran est resté allumé au-delà de son délai de veille. À lancer sans toucher au clavier ni à la souris, pendant plus longtemps que ce délai |
 
 Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 18 suites, 229 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 19 suites, 233 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -99,7 +100,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest (29 essais, dont un « non essayé » sans API d'essai) dure environ deux minutes, rallume l'écran s'il est en veille, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (30 essais, dont un « non essayé » sans API d'essai) dure environ deux minutes, rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 
@@ -124,7 +125,13 @@ Contenus d'exemple à importer : `samples/chants/chant-exemple.txt`, `samples/bi
 - **Avertissements à l'édition de liens** (« building for macOS-26.4, but linking with dylib … built for newer version 27.0 ») : le SDK de Xcode 26.4 est plus ancien que le système 27.2 pour lequel Homebrew a compilé Qt. Sans effet constaté à l'exécution. Disparaît avec un Xcode à jour ou avec les binaires officiels de Qt.
 - **Backend multimédia** : le Qt de Homebrew ne livre que le backend AVFoundation (`libdarwinmediaplugin`), pas le backend FFmpeg des binaires officiels de Qt. Les formats lisibles sont donc ceux du système (pas de WebM/VP9, par exemple). Voir la [matrice de compatibilité](compatibilite/matrice.md).
 - **Tests de décodage** : ils ont besoin de la plateforme graphique réelle (AVFoundation ne fonctionne pas avec `QT_QPA_PLATFORM=offscreen`). `ctest` s'en charge ; sur une machine sans session graphique (intégration continue sans écran), `tst_media_probe` échouera.
-- **Écran en veille** : constaté le 10 décembre 2026 — écran du Mac éteint, le système ne livre plus aucune image vidéo décodée, et l'import d'une vidéo échoue (« aucune image n'a pu être décodée ») sans que le fichier soit en cause. Les scripts d'essai rallument l'écran et le maintiennent allumé avec `caffeinate`. **Lyne Studio n'empêche pas encore la mise en veille des écrans pendant un direct** : d'ici là, réglez la veille de l'écran sur « Jamais » dans les réglages du Mac de régie.
+- **Veille de l'écran** : constaté le 10 décembre 2026 — écran du Mac éteint, le système ne livre plus aucune image vidéo décodée. Depuis, **Lyne Studio garde les écrans allumés tant qu'une sortie est ouverte ou qu'un service est à l'antenne**, et les rallume s'ils étaient en veille à ce moment-là. Mesuré sur le poste de référence : écran du MacBook en veille au départ, rallumé à la demande (confirmé par le journal d'alimentation du système), puis resté allumé cinq minutes sans aucun geste, alors que son délai de veille est de deux minutes. Pour refaire la mesure sur un autre Mac, sans toucher au clavier ni à la souris pendant ce temps :
+
+```bash
+build/macos-debug/apps/studio/lyne-studio.app/Contents/MacOS/lyne-studio --check-display-awake 300
+```
+
+  Au repos (aucune sortie, aucun direct), le Mac garde sa veille habituelle : importer une vidéo écran éteint échoue encore, mais le message le dit. Non vérifié : un écran externe réel, l'économiseur d'écran, le verrouillage de session, le capot fermé, un direct de plusieurs heures. Par prudence, réglez tout de même la veille de l'écran sur « Jamais » sur un Mac de régie. L'autotest et les scripts d'essai gardent eux aussi l'écran allumé.
 - **Clé du poste et Trousseau** : relié à Lyne Admin, le poste garde sa clé dans le Trousseau de la session. L'application n'étant pas signée, macOS peut redemander l'accès à cette clé après chaque recompilation. Les tests et l'autotest n'écrivent jamais dans ce Trousseau : ils utilisent un trousseau à part, dans un dossier temporaire.
 - **Données du poste** : `~/Library/Application Support/Lyne Presenter/Lyne Studio/` — `bibliotheque/` (base `lyne-studio.sqlite` et dossier `medias/`) et `journaux/`.
 - **Télécommande sur le réseau local** : elle exige un certificat TLS valide pour le nom DNS du poste, émis par une autorité que les téléphones reconnaissent ; Lyne refuse un certificat auto-signé. Marche à suivre et inconnues : [protocole d'essai sur téléphones](phase-2/essai-telephones.md) et [décision 0001](decisions/0001-transport-liaison-locale.md). Au premier démarrage du serveur ouvert au réseau, macOS peut demander d'autoriser les connexions entrantes pour Lyne Studio ; cette étape n'a pas été rencontrée, tous les essais ayant été faits sur le poste lui-même.

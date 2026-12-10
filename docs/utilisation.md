@@ -127,6 +127,7 @@ Les fichiers médias, les chants et les traductions bibliques ne sont pas synchr
 
 - **Affichage › Journal technique** : tout ce qui s'est passé, horodaté ; **Exporter…** l'écrit dans un fichier. Aucun mot de passe, jeton ou clé n'y est inscrit.
 - La barre supérieure affiche la charge du processeur, la mémoire utilisée par Lyne et l'espace disque libre (en rouge quand il devient faible).
+- **Veille des écrans** : tant qu'une sortie est ouverte ou qu'un service est à l'antenne, Lyne demande au Mac de garder ses écrans allumés ; la barre d'état en bas l'indique (« veille empêchée »). Dès qu'il n'y a plus ni sortie ni direct, le Mac retrouve sa mise en veille habituelle. Si le système refuse, ou sur une plateforme où Lyne ne sait pas le faire, un bandeau le dit : réglez alors la veille de l'écran sur « Jamais » le temps du direct. Fermer le capot ou demander la veille à la main reste possible : Lyne ne l'empêche pas.
 - **Régie AV** : ports série détectés et connexion OBS en lecture seule (état du flux, scènes). Démarrer ou arrêter un flux viendra dans la suite de la Phase 2.
 
 ## Où sont les données

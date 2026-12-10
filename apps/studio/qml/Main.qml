@@ -341,6 +341,12 @@ ApplicationWindow {
         }
 
         Banner {
+            objectName: "displaySleepBanner"
+            visible: DisplayAwake.needed && !DisplayAwake.active
+            message: DisplayAwake.statusText
+        }
+
+        Banner {
             visible: AudienceOutput.lastError.length > 0 && !AudienceOutput.active
             tone: Theme.error
             message: AudienceOutput.lastError
@@ -490,7 +496,7 @@ ApplicationWindow {
             elide: Text.ElideRight
             color: Journal.lastLevel === "erreur" ? Theme.error : Theme.textDim
             font.pixelSize: Theme.fontSmall
-            text: qsTr("Écrans : %1  ·  %2  ·  %3  ·  Média : %4  ·  Télécommandes : %5  ·  %6  ·  %7")
+            text: qsTr("Écrans : %1%8  ·  %2  ·  %3  ·  Média : %4  ·  Télécommandes : %5  ·  %6  ·  %7")
                       .arg(ScreenManager.count)
                       .arg(AudienceOutput.statusText)
                       .arg(StageOutput.statusText)
@@ -498,6 +504,7 @@ ApplicationWindow {
                       .arg(ControlServer.sessionCount)
                       .arg(SystemMonitor.storageFreeText)
                       .arg(Journal.lastMessage)
+                      .arg(DisplayAwake.active ? qsTr(" (veille empêchée)") : "")
         }
     }
 }

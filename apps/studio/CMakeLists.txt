@@ -22,6 +22,9 @@ set(LYNE_CORE_SOURCES
     src/core/EcdsaP256.cpp
     src/core/CanonicalJson.h
     src/core/CanonicalJson.cpp
+    src/core/PowerAssertion.h
+    src/core/DisplayAwake.h
+    src/core/DisplayAwake.cpp
     src/cloud/InstallationKey.h
     src/cloud/InstallationKey.cpp
     src/cloud/CloudBackend.h
@@ -100,14 +103,16 @@ if(APPLE)
         src/outputs/NativeWindowTools_mac.mm
         src/media/NativeMediaInspector_mac.mm
         src/core/EcdsaP256_mac.mm
-        src/cloud/InstallationKey_mac.mm)
+        src/cloud/InstallationKey_mac.mm
+        src/core/PowerAssertion_mac.mm)
     set_source_files_properties(${LYNE_NATIVE_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_generic.cpp
         src/media/NativeMediaInspector_generic.cpp
         src/core/EcdsaP256_generic.cpp
-        src/cloud/InstallationKey_generic.cpp)
+        src/cloud/InstallationKey_generic.cpp
+        src/core/PowerAssertion_generic.cpp)
 endif()
 list(APPEND LYNE_CORE_SOURCES ${LYNE_NATIVE_SOURCES})
 
@@ -119,7 +124,7 @@ target_link_libraries(lyne_studio_core PUBLIC
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
         "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox"
-        "-framework Security")
+        "-framework Security" "-framework IOKit" "-framework ApplicationServices")
 endif()
 if(NOT MSVC)
     target_compile_options(lyne_studio_core PRIVATE -Wall -Wextra)

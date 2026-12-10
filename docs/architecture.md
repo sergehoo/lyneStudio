@@ -82,6 +82,10 @@ Une diapositive stockée décrit un contenu, pas une image. `SlideResolver` la c
 
 Sur macOS, la sortie publique est une fenêtre sans bordure aux dimensions de l'écran, élevée au niveau « économiseur d'écran » : c'est le seul mode qui s'est placé correctement à chaque essai. Le plein écran du système a choisi le mauvais écran une fois sur trois pendant la Phase 0.
 
+### Veille des écrans
+
+`DisplayAwake` demande au système de garder les écrans allumés tant qu'une sortie (Assemblée, retour scène, écran de test) est ouverte ou qu'un service est à l'antenne, et rend cette demande dès que ce n'est plus le cas. Sur macOS, c'est une assertion d'alimentation « PreventUserIdleDisplaySleep » ; ailleurs, rien n'est écrit et l'application l'annonce par un bandeau au lieu de laisser croire que la veille est empêchée. `lyne-studio --check-display-awake <secondes>` mesure sur un poste donné si l'écran reste allumé au-delà de son délai de veille.
+
 ### Média
 
 - `MediaProbe` teste réellement un fichier avant qu'il soit proposé au direct. Absent, vide, corrompu ou non pris en charge : refus avec motif.
@@ -118,7 +122,7 @@ Voir [synchronisation.md](synchronisation.md). Facultative, asynchrone, jamais s
 
 ### Enveloppes natives
 
-Deux fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie, veille de l'écran), `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel), `EcdsaP256_mac.mm` (signatures d'appareils) et `InstallationKey_mac.mm` (clé du poste dans le Trousseau).
+Quelques fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie, veille de l'écran), `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel), `EcdsaP256_mac.mm` (signatures d'appareils), `InstallationKey_mac.mm` (clé du poste dans le Trousseau) et `PowerAssertion_mac.mm` (écrans gardés allumés).
 
 ## Lyne Remote
 
@@ -161,7 +165,6 @@ Détails : [services/api/README.md](../services/api/README.md).
 | Adaptateurs console audio, caméra/commutateur, commandes de diffusion OBS | 2 | Selon les modèles pilotes |
 | Interface Lyne Admin, Lyne Audience | 2 | React + TypeScript |
 | Synchronisation des médias ; magasin de clés pour Windows | 2 | Stockage objet derrière l'API ; DPAPI ou magasin de certificats |
-| Empêcher la mise en veille des écrans pendant le direct | à décider | Assertion d'alimentation du système |
 | Transport de la télécommande sur téléphones réels | 2 | Décision 0001 en attente d'essais |
 | Transcription, suggestions, sous-titres | 3 | Service Python séparé, fournisseurs interchangeables |
 | Portage Windows | À planifier | Mêmes sources ; enveloppes natives à écrire |
