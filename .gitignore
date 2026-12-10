@@ -26,3 +26,6 @@ Thumbs.db
 *.key
 *.pem
 secrets.*
+
+# Configuration locale de l assistant de développement
+.claude/
