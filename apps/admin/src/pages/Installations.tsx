@@ -49,7 +49,7 @@ export function InstallationsPage({ api, orgId, membership }: { api: AdminApi; o
                     {installation.revoked ? null : (
                       <ConfirmButton label="Révoquer" confirmLabel="Révoquer ce poste"
                         message={`Révoquer « ${installation.name} » ? Il ne pourra plus se synchroniser, dès sa prochaine requête. Son direct n'est pas concerné, et il garde ses services. Pour le relier de nouveau, il faudra l'inscrire à nouveau.`}
-                        disabled={!mayRevoke || action.busy} reason={whyNot(membership, 'révoquer un poste')}
+                        disabled={!mayRevoke || action.busy} reason={whyNot(membership, 'de révoquer un poste')}
                         onConfirm={() => void action.run(async () => {
                           await api.revokeInstallation(orgId, installation.id);
                           installations.reload();

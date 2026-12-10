@@ -5,6 +5,8 @@
 #   tools/dev-admin.sh          base de développement « lyne », telle qu'elle est
 #   tools/dev-admin.sh --demo   base jetable « lyne_demo », recréée à chaque lancement
 #                               avec des données de démonstration
+#   … --compilee                sert la version compilée de l'interface (celle qui serait
+#                               déployée) au lieu du serveur de développement
 #
 # Avec --demo, les comptes de démonstration et leur mot de passe (tiré au
 # hasard à chaque lancement) sont écrits dans build/demo-comptes.txt, lisible
@@ -18,7 +20,14 @@ ADMIN="$ROOT/apps/admin"
 API_PORT=${LYNE_API_PORT:-8010}
 ADMIN_PORT=${LYNE_ADMIN_PORT:-5174}
 DEMO=0
-[ "${1:-}" = "--demo" ] && DEMO=1
+BUILT=0
+for argument in "$@"; do
+    case "$argument" in
+        --demo) DEMO=1 ;;
+        --compilee) BUILT=1 ;;
+        *) echo "Option inconnue : $argument" >&2; exit 2 ;;
+    esac
+done
 
 [ -x "$PYTHON" ] || { echo "Environnement Python de l'API absent : voir services/api/README.md" >&2; exit 2; }
 [ -d "$ADMIN/node_modules" ] || { echo "Dépendances de l'interface absentes : cd apps/admin && pnpm install" >&2; exit 2; }
@@ -83,4 +92,10 @@ done
 
 echo "API : http://127.0.0.1:$API_PORT — interface : http://127.0.0.1:$ADMIN_PORT"
 cd "$ADMIN"
-LYNE_API_PROXY="http://127.0.0.1:$API_PORT" LYNE_ADMIN_PORT="$ADMIN_PORT" pnpm -s dev
+export LYNE_API_PROXY="http://127.0.0.1:$API_PORT" LYNE_ADMIN_PORT="$ADMIN_PORT"
+if [ "$BUILT" = 1 ]; then
+    pnpm -s build
+    pnpm -s preview
+else
+    pnpm -s dev
+fi

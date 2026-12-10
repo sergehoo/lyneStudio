@@ -1,6 +1,6 @@
 # Installation et développement
 
-Trois composants existent aujourd'hui : **Lyne Studio** (régie native), **Lyne Remote** (télécommande web, servie par Lyne Studio) et l'**API Lyne Admin** (service Django, facultatif : il n'est pas nécessaire pour projeter). L'interface Lyne Admin, Lyne Audience et le service IA ne sont pas commencés.
+Quatre composants existent aujourd'hui : **Lyne Studio** (régie native), **Lyne Remote** (télécommande web, servie par Lyne Studio), l'**API Lyne Admin** (service Django) et son **interface web**. Les deux derniers sont facultatifs : ils ne sont pas nécessaires pour projeter. Lyne Audience et le service IA ne sont pas commencés.
 
 ## macOS — procédure vérifiée
 
@@ -153,7 +153,7 @@ Base de développement privée au dépôt (`build/pg/`, sans écoute réseau, sa
 tools/dev-postgres.sh start
 ```
 
-Essais de l'API (65 cas) :
+Essais de l'API (69 cas) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
@@ -164,6 +164,32 @@ tools/dev-postgres.sh stop
 ```
 
 Migrations, création d'un compte, serveur de développement et réglages de production : [services/api/README.md](../services/api/README.md).
+
+### Interface Lyne Admin
+
+Mêmes outils que Lyne Remote (Node et pnpm) :
+
+```bash
+cd apps/admin && pnpm install
+```
+
+Tout lancer sur ce poste — base de développement, API et interface — avec des données de démonstration (base jetable ; comptes fictifs et mot de passe aléatoire écrits dans `build/demo-comptes.txt`) :
+
+```bash
+tools/dev-admin.sh --demo
+```
+
+Puis ouvrir `http://127.0.0.1:5174`. Essais (17 cas, sans serveur), puis bout en bout contre la vraie API (10 parcours) :
+
+```bash
+cd apps/admin && pnpm test
+```
+
+```bash
+tools/admin-e2e.sh
+```
+
+Détails et limites : [apps/admin/README.md](../apps/admin/README.md).
 
 ## Windows — non vérifié
 
@@ -197,6 +223,7 @@ Le portage n'a été fait ni pendant la Phase 1 ni pendant la Phase 2 (aucun pos
 - **Qt** : la version utilisée ici est l'édition libre, sous LGPL-3.0 ou GPL selon les modules (à vérifier module par module ; cette vérification n'a toujours pas été faite). Un produit commercial fermé doit soit respecter les obligations de la LGPL pour chaque module livré (liaison dynamique, possibilité de remplacer Qt, mentions) et n'embarquer aucun module GPL, soit acquérir une licence commerciale Qt. Décision à prendre avant toute distribution.
 - **FFmpeg** (si le backend FFmpeg de Qt est retenu) : vérifier la configuration de compilation (LGPL ou GPL) et les brevets de codecs.
 - **Dépendances de Lyne Remote** (React, Vite, TypeScript et leurs dépendances) : licences permissives pour les principales, mais l'inventaire complet des licences de `pnpm-lock.yaml` n'a pas été fait.
+- **Dépendances de Lyne Admin (interface)** : les mêmes que Lyne Remote, rien de plus.
 - **Dépendances de l'API** : Django, Django REST Framework et drf-spectacular sont sous licence BSD, `cryptography` sous Apache-2.0 ou BSD ; **psycopg est sous LGPL-3.0**, à examiner selon le mode de diffusion du service. L'inventaire complet de `requirements.lock` n'a pas été fait.
 - **OpenSSL** (liaison chiffrée, par l'intermédiaire de Qt) : licence Apache-2.0 ; à mentionner dans les notices.
 - **SDK constructeurs** (NDI, cartes de capture, processeurs LED) : conditions de licence et de distribution à vérifier avant intégration, comme l'exige le cahier des charges.

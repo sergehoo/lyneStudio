@@ -6,7 +6,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 
 **Phase 1 — MVP régie : terminée et vérifiée sur macOS** ([compte rendu](docs/phase-1-compte-rendu.md)).
 
-**Phase 2 — étapes 2.1 à 2.4 construites et essayées sur le poste de développement** : télécommande à clé d'appareil, jumelage persistant, commandes fiables, liaison réseau uniquement chiffrée, API Lyne Admin v1, puis synchronisation de Lyne Studio avec cette API. **Le jalon n'est pas atteint en entier** : aucun téléphone réel n'a été essayé et la [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) attend ces essais. Ce qui a été réellement vérifié, et ce qui ne l'a pas été, est détaillé dans le [compte rendu de la Phase 2](docs/phase-2-compte-rendu.md).
+**Phase 2 — étapes 2.1 à 2.4 construites et essayées sur le poste de développement** : télécommande à clé d'appareil, jumelage persistant, commandes fiables, liaison réseau uniquement chiffrée, API Lyne Admin v1, puis synchronisation de Lyne Studio avec cette API et interface web Lyne Admin. **Le jalon n'est pas atteint en entier** : aucun téléphone réel n'a été essayé et la [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) attend ces essais. Ce qui a été réellement vérifié, et ce qui ne l'a pas été, est détaillé dans le [compte rendu de la Phase 2](docs/phase-2-compte-rendu.md).
 
 | Brique | État |
 | --- | --- |
@@ -20,9 +20,10 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Export / import `.lyne-show`, sauvegarde de la base | Fait, vérifié |
 | Télécommande Lyne Remote, protocole 2 : clé par appareil, approbation sur le poste, appareils conservés et révocables, capacités, commandes confirmées et jamais appliquées deux fois | Fait, vérifié sur ce poste (navigateur de bureau et client de bout en bout) — **aucun téléphone réel essayé** |
 | Liaison de la télécommande sur le réseau local | Uniquement en WSS/HTTPS avec un certificat valide fourni par l'organisation ; vérifié avec une **autorité de test** — aucun certificat public, aucun vrai réseau essayé. Sans certificat : indisponible, avec le motif |
-| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 65 essais sur PostgreSQL — **jamais déployée** |
+| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 69 essais sur PostgreSQL — **jamais déployée** |
 | Synchronisation de Lyne Studio avec Lyne Admin : poste inscrit par sa clé (Trousseau), publication à la demande avec file hors ligne, réception, conflits sans écrasement | Fait, vérifié contre la vraie API **sur ce poste** — jamais contre un serveur hébergé ; médias non synchronisés |
-| Interface Lyne Admin, Lyne Audience | Pas commencés |
+| Interface web Lyne Admin : services et historique, médias, membres et rôles, postes, journal, réglages | Fait, vérifié dans **un** navigateur de bureau contre l'API de ce poste — jamais déployée ; services en lecture seule |
+| Lyne Audience | Pas commencé |
 | Connexion OBS WebSocket (lecture d'état) | Fait contre un **simulateur** — non certifié avec un vrai OBS |
 | Windows | Code portable, **jamais compilé ni exécuté sur Windows** |
 | Consoles audio, caméras, commandes de diffusion | Pas commencés |
@@ -70,7 +71,11 @@ Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et
 tools/selftest-macos.sh
 ```
 
-L'API Lyne Admin est facultative et n'est pas nécessaire pour projeter : sa mise en route est décrite dans [services/api/README.md](services/api/README.md).
+L'API Lyne Admin et son interface web sont facultatives et ne sont pas nécessaires pour projeter. Pour les essayer sur ce poste avec des données de démonstration (après installation de l'[API](services/api/README.md) et de l'[interface](apps/admin/README.md)) :
+
+```bash
+tools/dev-admin.sh --demo
+```
 
 Pour une première prise en main, importez les exemples de `samples/` (un chant, une « traduction » au texte fictif, des médias synthétiques) et suivez le [guide de régie](docs/utilisation.md).
 
@@ -93,13 +98,14 @@ apps/
     qml/             interface Qt Quick
     tests/           tests Qt Test
   remote/          Lyne Remote — télécommande web (PWA React + TypeScript)
-  admin/ audience/ surfaces web — pas commencées
+  admin/           Lyne Admin — interface web de gestion (React + TypeScript)
+  audience/        surface web — pas commencée
 services/
   api/             API Lyne Admin — Django 5.2 + DRF, PostgreSQL
   ai/              transcription et suggestions — Phase 3
 tools/
   simulators/      simulateur OBS, écran virtuel macOS
-  selftest-macos.sh, sync-e2e.sh, dev-postgres.sh, check-source.sh, make-samples.sh, make-bible-sample.py, make-remote-icons.py
+  selftest-macos.sh, sync-e2e.sh, admin-e2e.sh, dev-admin.sh, dev-postgres.sh, check-source.sh, make-samples.sh, make-bible-sample.py, make-remote-icons.py
 samples/           chant, « traduction » fictive et médias d'essai, sans contenu protégé
 docs/              guides, architecture, formats, protocole, contrat de l'API, décisions, compatibilité, comptes rendus
 ```
@@ -113,7 +119,7 @@ docs/              guides, architecture, formats, protocole, contrat de l'API, d
 - [Architecture](docs/architecture.md)
 - Formats : [service et diapositives](docs/formats/diapositive.md) · [paquet .lyne-show](docs/formats/lyne-show.md) · [chants](docs/formats/chant-texte.md) · [traductions bibliques](docs/formats/bible-json.md)
 - [Protocole de contrôle local](docs/protocole-controle-local.md) · [Lyne Remote](apps/remote/README.md)
-- [API Lyne Admin](services/api/README.md) · [contrat OpenAPI](docs/api/openapi.yaml) · [synchronisation de Lyne Studio](docs/synchronisation.md)
+- [API Lyne Admin](services/api/README.md) · [contrat OpenAPI](docs/api/openapi.yaml) · [interface Lyne Admin](apps/admin/README.md) · [synchronisation de Lyne Studio](docs/synchronisation.md)
 - [Matrice de compatibilité](docs/compatibilite/matrice.md)
 
 ## Principes non négociables

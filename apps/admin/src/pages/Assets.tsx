@@ -70,7 +70,7 @@ export function AssetsPage({ api, orgId, membership }: { api: AdminApi; orgId: s
 
       <form className="card stack" onSubmit={submit}>
         <h2>Ajouter un média</h2>
-        <fieldset disabled={!mayUpload || upload.busy} title={mayUpload ? undefined : whyNot(membership, 'ajouter des médias')}>
+        <fieldset disabled={!mayUpload || upload.busy} title={mayUpload ? undefined : whyNot(membership, 'd\'ajouter des médias')}>
           <label>
             Fichier
             <input type="file" ref={fileInput} required onChange={(event) => setChosenSize(event.target.files?.[0]?.size ?? null)} />
@@ -98,7 +98,7 @@ export function AssetsPage({ api, orgId, membership }: { api: AdminApi; orgId: s
             </button>
           </div>
         </fieldset>
-        {!mayUpload ? <p className="muted small">{whyNot(membership, 'ajouter des médias')}</p> : null}
+        {!mayUpload ? <p className="muted small">{whyNot(membership, 'd\'ajouter des médias')}</p> : null}
         {tooLarge ? (
           <Notice failed text={`Ce fichier pèse ${formatBytes(chosenSize ?? 0)}. Depuis le navigateur, la limite est de ${formatBytes(MAX_BROWSER_UPLOAD)} : le fichier y est lu en entier pour calculer son empreinte.`} />
         ) : null}

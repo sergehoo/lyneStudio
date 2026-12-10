@@ -112,6 +112,8 @@ Bouton **Lyne Admin** : partager les services de l'organisation entre ses postes
 
 Les fichiers médias, les chants et les traductions bibliques ne sont pas synchronisés : pour emporter un service complet, utilisez l'export `.lyne-show`.
 
+Côté organisation, l'[interface web Lyne Admin](../apps/admin/README.md) permet de relire les services publiés et leur historique, de gérer les membres et leurs rôles, et de **révoquer un poste**. Elle ne pilote jamais le direct.
+
 ## Reprise après un arrêt
 
 - Au lancement, le dernier service se rouvre.

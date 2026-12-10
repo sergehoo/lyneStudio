@@ -1,16 +1,10 @@
 import { useEffect, useState } from 'react';
 
 import type { AdminApi } from '../api.ts';
-import { actionLabel, actorLabel, formatDateTime, outcomeLabel } from '../format.ts';
+import { actionLabel, actorLabel, auditDetails, formatDateTime, outcomeLabel } from '../format.ts';
 import { messageOf, useLoad } from '../hooks.ts';
 import type { AuditEvent } from '../types.ts';
 import { Empty, LoadState, Notice } from '../ui.tsx';
-
-function detailsOf(event: AuditEvent): string {
-  const parts = Object.entries(event.metadata).map(([key, value]) => `${key} : ${String(value)}`);
-  if (event.resource_type) parts.unshift(`${event.resource_type} ${event.resource_id.slice(0, 8)}`);
-  return parts.join(' · ');
-}
 
 export function AuditPage({ api, orgId }: { api: AdminApi; orgId: string }) {
   const [events, setEvents] = useState<AuditEvent[]>([]);
@@ -62,7 +56,7 @@ export function AuditPage({ api, orgId }: { api: AdminApi; orgId: string }) {
                   <td>{actorLabel(event.actor)}</td>
                   <td>{actionLabel(event.action)}</td>
                   <td><span className={event.outcome === 'ok' ? 'tag ok' : 'tag warn'}>{outcomeLabel(event.outcome)}</span></td>
-                  <td className="muted small">{detailsOf(event)}</td>
+                  <td className="muted small">{auditDetails(event.resource_type, event.resource_id, event.metadata)}</td>
                 </tr>
               ))}
             </tbody>

@@ -31,7 +31,7 @@ h2 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 
 p { margin: 0 0 10px; }
 a { color: var(--selection); text-decoration: none; }
 a:hover { text-decoration: underline; }
-code { font-family: Menlo, Consolas, monospace; font-size: 12px; }
+code { font-family: Menlo, Consolas, monospace; font-size: 12px; white-space: nowrap; }
 
 .muted { color: var(--dim); }
 .small { font-size: 12px; }

@@ -13,7 +13,7 @@ Contrat complet, généré depuis le code : [docs/api/openapi.yaml](../../docs/a
 | Session | `GET auth/csrf`, `POST auth/login`, `POST auth/logout`, `GET me` |
 | Organisations | `GET, POST organizations` · `GET, PATCH organizations/{org_id}` |
 | Membres | `GET, POST organizations/{org_id}/members` · `PATCH, DELETE …/members/{member_id}` · `POST invitations/{id}/accept` |
-| Services | `GET, POST …/shows` · `GET …/shows/{show_id}` · `POST …/shows/{show_id}/revisions` |
+| Services | `GET, POST …/shows` · `GET …/shows/{show_id}` · `GET, POST …/shows/{show_id}/revisions` · `GET …/shows/{show_id}/revisions/{numéro}` |
 | Médias | `GET …/assets` · `POST …/assets/uploads` · `PUT uploads/{id}?signature=…` · `POST …/assets/{asset_id}/complete` |
 | Synchronisation | `GET …/sync/changes?cursor=` · `POST …/sync/operations` (requêtes signées par le poste) |
 | Postes | `GET, POST …/installations` · `DELETE …/installations/{id}` |
@@ -56,7 +56,7 @@ tools/dev-postgres.sh start
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py migrate
 ```
 
-Essais (65 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
+Essais (69 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
@@ -72,6 +72,12 @@ Serveur de développement, sur ce poste uniquement :
 
 ```bash
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py runserver 127.0.0.1:8000
+```
+
+Données de démonstration (organisation fictive, un compte par rôle, services au contenu original, postes, média) — **refusées hors développement** ; le mot de passe commun est lu dans une variable d'environnement. Le plus simple est de passer par `tools/dev-admin.sh --demo`, qui prépare une base jetable et lance l'interface :
+
+```bash
+tools/dev-admin.sh --demo
 ```
 
 Regénérer le contrat OpenAPI après une modification :
@@ -118,7 +124,7 @@ Hors médias, un corps de requête de plus de 4 Mio est refusé (`413 request_to
 ## Limites connues
 
 - **Jamais déployée.** Vérifiée par ses essais sur le PostgreSQL 16.13 du poste de développement. Aucun hébergement, aucun certificat, aucun mandataire TLS n'ont été essayés.
-- **Pas d'interface Lyne Admin** : elle viendra après validation des modèles et des parcours de rôle, comme le prévoit la préparation technique.
+- **Interface Lyne Admin** : elle existe ([apps/admin](../../apps/admin/README.md)) et a été vérifiée contre cette API sur ce poste ; elle n'a jamais été déployée.
 - **Synchronisation essayée sur ce poste seulement.** Le client de Lyne Studio existe ([docs/synchronisation.md](../../docs/synchronisation.md)) et `tools/sync-e2e.sh` le fait tourner contre cette API, lancée par le serveur de développement de Django sur `127.0.0.1`. Aucun essai contre un serveur hébergé.
 - **Médias** : stockage sur disque local seulement (le stockage objet compatible S3 est prévu derrière la même interface) ; pas de téléchargement d'un média par les postes ; le type de contenu n'est contrôlé que par l'en-tête annoncé, sans inspection du fichier.
 - **Invitations sans e-mail** : aucune messagerie n'est branchée. La personne invitée voit l'invitation dans `GET /me` une fois connectée.

@@ -1,4 +1,4 @@
-# Compte rendu de la Phase 2 — étapes 2.1 à 2.4 et synchronisation de Lyne Studio
+# Compte rendu de la Phase 2 — étapes 2.1 à 2.4, synchronisation de Lyne Studio, interface Lyne Admin
 
 **Date : 10 décembre 2026.** Poste d'essai : MacBook Air M4, macOS 27.2.1, Qt 6.12.1, PostgreSQL 16.13 (détails dans la [matrice de compatibilité](compatibilite/matrice.md)). Ordre de travail suivi : la [préparation technique de la Phase 2](phase-2/preparation-technique.md).
 
@@ -9,7 +9,8 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 - la télécommande parle le **protocole 2** : chaque appareil a sa propre clé, est approuvé sur le poste, reste jumelé après un redémarrage, peut être révoqué à tout moment, et ses commandes sont limitées par des capacités, confirmées après application et jamais appliquées deux fois ;
 - sur le réseau, la liaison n'existe **qu'en WSS/HTTPS avec un certificat valide** ; sans lui, elle est indisponible et l'interface dit pourquoi ;
 - l'**API Lyne Admin v1** (Django, PostgreSQL) est livrée avec son contrat OpenAPI : comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes inscrits, synchronisation, audit ;
-- **Lyne Studio se synchronise avec cette API** (ajouté ensuite, à votre demande) : poste inscrit par sa propre clé, publication à la demande avec file hors ligne, réception, conflits sans écrasement.
+- **Lyne Studio se synchronise avec cette API** (ajouté ensuite, à votre demande) : poste inscrit par sa propre clé, publication à la demande avec file hors ligne, réception, conflits sans écrasement ;
+- **l'interface web Lyne Admin** existe (commencée après votre validation des modèles) : services et historique, médias, membres et rôles, postes, journal, réglages.
 
 **Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les fichiers médias ne sont pas synchronisés, et Windows n'a toujours pas été compilé. Un constat fait en chemin concernait le direct — Lyne Studio n'empêchait pas la mise en veille des écrans — et a été corrigé ensuite (voir plus bas).
 
@@ -55,6 +56,17 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 
 Conformément à la préparation technique, l'interface Lyne Admin n'est pas commencée : elle viendra après validation des modèles.
 
+### Interface Lyne Admin (après validation des modèles)
+
+Détails : [apps/admin/README.md](../apps/admin/README.md).
+
+- Application web React + TypeScript, avec les mêmes outils que Lyne Remote : **aucun paquet nouveau, aucun téléchargement** (installation depuis le magasin local).
+- Rubriques : services publiés avec déroulé et **historique des révisions**, médias avec téléversement vérifié par le serveur, membres et rôles, postes Lyne Studio et révocation, journal, réglages.
+- L'interface ne montre que ce que le rôle permet et grise le reste avec son motif ; l'API reste seule juge de chaque requête.
+- Rien n'est gardé dans le stockage du navigateur ; les refus du serveur sont affichés tels quels ; les actions qui ne se rattrapent pas demandent confirmation.
+- L'API a reçu deux lectures pour l'historique des révisions, et une commande de données de démonstration refusée hors développement.
+- Les services y sont en **lecture seule** : ils se préparent dans Lyne Studio.
+
 ### Synchronisation de Lyne Studio (après les quatre étapes)
 
 Détails : [synchronisation.md](synchronisation.md).
@@ -84,7 +96,10 @@ Toutes sur le poste de développement, le 10 décembre 2026.
 | Lyne Remote : client du protocole | 33 essais réussis (vraies clés WebCrypto, signatures vérifiées) |
 | Lyne Remote de bout en bout contre le vrai serveur | 2 parcours réussis : sur ce poste, puis en WSS avec une autorité de test et vérification complète |
 | Lyne Remote dans un navigateur de bureau, sur ce poste, largeur 375 px | Jumelage par l'adresse du QR code, secret retiré de l'adresse, clé non exportable, commandes appliquées, reconnexion par signature, révocation |
-| API : essais sur PostgreSQL 16.13 | 65 essais réussis, dont 4 avec de vraies transactions simultanées |
+| API : essais sur PostgreSQL 16.13 | 69 essais réussis, dont 4 avec de vraies transactions simultanées |
+| Lyne Admin : client et règles d'affichage | 17 essais réussis (faux serveur) |
+| Lyne Admin de bout en bout contre la vraie API (`tools/admin-e2e.sh`) | 10 parcours réussis, rôle par rôle ; aucune erreur interne côté serveur |
+| Lyne Admin dans un navigateur de bureau, serveur de développement puis version compilée | Connexion, services et historique, invitation, refus du dernier propriétaire, révocation, téléversement, version périmée refusée, vue d'un lecteur et d'un éditeur, largeur de 375 px ; aucune erreur de script |
 | API : contrat OpenAPI | Généré et validé sans avertissement |
 | API : migrations | Appliquées sur une base neuve et sur la base de développement existante |
 
@@ -119,11 +134,13 @@ Deux précisions sur la portée de ces essais :
 - Windows : jamais compilé. La vérification des signatures n'existe que pour macOS ; ailleurs, la télécommande est fermée plutôt que mal protégée ;
 - l'API hors du poste de développement : aucun hébergement, aucun mandataire TLS, aucune mesure de charge ; la synchronisation n'a donc jamais traversé un vrai réseau ;
 - la clé du poste dans le Trousseau de **votre session** (les essais utilisent un trousseau à part), et le comportement du Trousseau après recompilation d'une application non signée ;
-- l'écran « Lyne Admin » manipulé à la souris par un opérateur.
+- l'écran « Lyne Admin » de Lyne Studio manipulé à la souris par un opérateur ;
+- l'interface web Lyne Admin dans un autre navigateur que celui de l'outil de développement (Safari, Firefox, mobiles), et son déploiement réel.
 
 **Pas encore écrit :**
 
-- l'interface Lyne Admin et Lyne Audience ;
+- Lyne Audience ;
+- dans Lyne Admin : l'édition des services, l'aperçu et le téléchargement des médias, le changement de mot de passe, l'envoi des invitations par e-mail ;
 - la synchronisation des fichiers médias, des chants, des traductions et des thèmes (seul le contenu des services est synchronisé) ;
 - le maintien des écrans allumés sous Windows (fait pour macOS, voir plus bas) ;
 - le magasin de la clé du poste pour Windows ;
@@ -152,6 +169,7 @@ Deux précisions sur la portée de ces essais :
 - Moteur : le garde-fou « le serveur n'a statué sur rien » se déclenchait à tort quand une seconde publication entrait dans la file pendant le traitement de la première.
 - Trousseau : l'attribut « non exportable » placé au mauvais niveau est ignoré sans erreur par macOS ; la clé restait exportable. Trouvé par une sonde, corrigé, et contrôlé après chaque création.
 - Script de bout en bout : il échouait avec un dossier de sortie relatif.
+- Lyne Admin : une élision fautive dans les motifs de refus (« de ajouter »), des libellés techniques en anglais dans le journal, et un essai de bout en bout qui se heurtait à la limite de connexions du serveur — laquelle fonctionne donc bien, et a désormais son propre essai.
 
 ### Constat sur la veille de l'écran
 
@@ -226,4 +244,5 @@ tools/dev-postgres.sh stop
 2. Votre validation des modèles et des rôles de l'API.
 3. Vérifier le maintien des écrans sur un vrai écran externe, pendant la durée d'un culte.
 4. Un premier essai de la synchronisation contre une API hébergée en HTTPS, avec la clé dans le Trousseau de votre session.
-5. Ensuite : l'interface Lyne Admin, puis la synchronisation des médias.
+5. Essayer l'interface Lyne Admin dans les navigateurs de votre équipe, puis décider de sa forme de déploiement.
+6. Ensuite : la synchronisation des médias, puis l'édition des services dans Lyne Admin.

@@ -5,7 +5,7 @@ import type { AdminApi } from '../api.ts';
 import { fieldErrors } from '../api.ts';
 import { formatDateTime, MEMBER_STATUS_LABELS } from '../format.ts';
 import { useAction, useLoad } from '../hooks.ts';
-import { assignableRoles, can, canManageMember, ROLE_HELP, ROLE_LABELS, whyNot } from '../permissions.ts';
+import { assignableRoles, can, canManageMember, ROLE_HELP, ROLE_LABELS, ROLES, whyNot } from '../permissions.ts';
 import type { Member, MembershipSummary, Role } from '../types.ts';
 import { ConfirmButton, LoadState, Notice } from '../ui.tsx';
 
@@ -51,7 +51,7 @@ export function MembersPage({ api, orgId, membership, ownEmail }: { api: AdminAp
 
       <form className="card stack" onSubmit={submit}>
         <h2>Inviter une personne</h2>
-        <fieldset disabled={!mayInvite || invite.busy} title={mayInvite ? undefined : whyNot(membership, 'inviter des membres')}>
+        <fieldset disabled={!mayInvite || invite.busy} title={mayInvite ? undefined : whyNot(membership, 'd\'inviter des membres')}>
           <div className="grid">
             <label>
               Adresse e-mail
@@ -67,7 +67,7 @@ export function MembersPage({ api, orgId, membership, ownEmail }: { api: AdminAp
           <p className="muted small">{ROLE_LABELS[role]} : {ROLE_HELP[role]}</p>
           <div><button type="submit" className="primary">{invite.busy ? 'Enregistrement…' : 'Inviter'}</button></div>
         </fieldset>
-        {!mayInvite ? <p className="muted small">{whyNot(membership, 'inviter des membres')}</p> : null}
+        {!mayInvite ? <p className="muted small">{whyNot(membership, 'd\'inviter des membres')}</p> : null}
         <Notice text={invite.message} failed={invite.failed} />
         {details.length > 0 ? <ul className="notice notice-error">{details.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       </form>
@@ -84,7 +84,7 @@ export function MembersPage({ api, orgId, membership, ownEmail }: { api: AdminAp
                 const manageable = canManageMember(membership, member.role);
                 const reason = member.role === 'owner' && can(membership, 'members.manage')
                   ? 'Seul un propriétaire peut modifier un propriétaire.'
-                  : whyNot(membership, 'gérer les membres');
+                  : whyNot(membership, 'de gérer les membres');
                 const self = member.email === ownEmail && member.status !== 'invited';
                 return (
                   <tr key={member.id}>
@@ -97,8 +97,8 @@ export function MembersPage({ api, orgId, membership, ownEmail }: { api: AdminAp
                         aria-label={`Rôle de ${member.email}`}
                         onChange={(event) => change(member, { role: event.target.value as Role },
                           `${member.email} est maintenant ${ROLE_LABELS[event.target.value as Role]}.`)}>
-                        {/* Le rôle actuel reste affiché même s'il n'est pas attribuable par ce compte. */}
-                        {Array.from(new Set<Role>([member.role, ...roles])).map((entry) => <option key={entry} value={entry}>{ROLE_LABELS[entry]}</option>)}
+                        {/* Toujours dans le même ordre ; le rôle actuel reste affiché même s'il n'est pas attribuable par ce compte. */}
+                        {ROLES.filter((entry) => entry === member.role || roles.includes(entry)).map((entry) => <option key={entry} value={entry}>{ROLE_LABELS[entry]}</option>)}
                       </select>
                     </td>
                     <td>{MEMBER_STATUS_LABELS[member.status]}</td>

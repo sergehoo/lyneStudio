@@ -95,6 +95,45 @@ export function outcomeLabel(outcome: string): string {
   return OUTCOME_LABELS[outcome] ?? outcome;
 }
 
+const RESOURCE_LABELS: Record<string, string> = {
+  organization: 'organisation',
+  membership: 'membre',
+  show: 'service',
+  asset: 'média',
+  installation: 'poste',
+};
+
+const DETAIL_LABELS: Record<string, string> = {
+  role: 'rôle',
+  revision: 'révision',
+  base_revision: 'révision de départ',
+  current_revision: 'révision courante',
+  name: 'nom',
+  size: 'taille',
+  expected_size: 'taille annoncée',
+  received_size: 'taille reçue',
+  mime: 'type',
+  fields: 'champs modifiés',
+  status: 'état',
+};
+
+const ROLE_WORDS: Record<string, string> = {
+  owner: 'propriétaire', admin: 'administrateur', editor: 'éditeur', operator: 'opérateur', viewer: 'lecteur',
+};
+
+// Détails d'un événement du journal, en clair : ce sur quoi il porte, puis ses précisions.
+export function auditDetails(resourceType: string, resourceId: string, metadata: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (resourceType) parts.push(`${RESOURCE_LABELS[resourceType] ?? resourceType} ${resourceId.slice(0, 8)}`);
+  for (const [key, value] of Object.entries(metadata)) {
+    let shown = String(value);
+    if (key === 'role') shown = ROLE_WORDS[shown] ?? shown;
+    if (key.endsWith('size') && typeof value === 'number') shown = formatBytes(value);
+    parts.push(`${DETAIL_LABELS[key] ?? key} : ${shown}`);
+  }
+  return parts.join(' · ');
+}
+
 // « user:alice@exemple.org » ou « installation:Régie principale », tels que le journal les écrit.
 export function actorLabel(actor: string): string {
   if (actor.startsWith('user:')) return actor.slice(5);

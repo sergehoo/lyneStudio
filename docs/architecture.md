@@ -1,6 +1,6 @@
 # Architecture
 
-État après les étapes 2.1 à 2.4 de la Phase 2 et le client de synchronisation de Lyne Studio. Ce document décrit ce qui existe ; ce qui est seulement prévu est signalé comme tel.
+État après les étapes 2.1 à 2.4 de la Phase 2, le client de synchronisation de Lyne Studio et l'interface Lyne Admin. Ce document décrit ce qui existe ; ce qui est seulement prévu est signalé comme tel.
 
 ## Vue d'ensemble
 
@@ -22,8 +22,9 @@
                               Lyne Remote (PWA React/TypeScript, servie par le poste)
 
         API Lyne Admin (Django, PostgreSQL) — hors du chemin du direct ; Lyne Studio s'y synchronise
-        à la demande, par requêtes HTTPS signées          Interface Lyne Admin, Lyne Audience — à venir
-                                                                                 Service IA — Phase 3
+        à la demande, par requêtes HTTPS signées
+        Lyne Admin (interface web React/TypeScript) — au-dessus de l'API, session de membre
+        Lyne Audience — à venir                                                  Service IA — Phase 3
 ```
 
 Règle de base : tout ce qui est nécessaire pour avancer une diapositive vit dans le processus Lyne Studio et sur le disque du poste. Le réseau, la télécommande, le cloud et l'IA sont des périphéries qui peuvent tomber sans toucher à la projection.
@@ -139,6 +140,15 @@ Service Django 5.2 LTS + Django REST Framework sur PostgreSQL (`services/api`), 
 
 Détails : [services/api/README.md](../services/api/README.md).
 
+## Lyne Admin (interface web)
+
+Application React + TypeScript (`apps/admin`), compilée par Vite en fichiers statiques ; mêmes outils que Lyne Remote, aucune autre dépendance. Détails : [apps/admin/README.md](../apps/admin/README.md).
+
+- `api.ts` est le client de l'API, indépendant de React et du navigateur : il s'essaie sous Node avec un faux serveur, puis contre la vraie API (`tools/admin-e2e.sh`).
+- La session est un cookie `HttpOnly` posé par le serveur ; rien n'est gardé dans le stockage du navigateur.
+- L'interface ne montre que ce que le rôle permet (`permissions.ts`), mais c'est l'API qui contrôle chaque requête.
+- Forme de déploiement prévue : une même origine pour l'interface (`/`) et l'API (`/api`). Non déployée à ce jour.
+
 ## Formats
 
 | Format | Document |
@@ -157,13 +167,16 @@ Détails : [services/api/README.md](../services/api/README.md).
 | `lyne-control-testhost` | Vrai serveur de contrôle avec un service d'exemple, pilotable par script | Boucle locale uniquement ; jamais livré |
 | `tools/sync-e2e.sh`, `tst_cloud_e2e` | Deux postes du moteur de synchronisation, puis la vraie application, contre la vraie API sur ce poste | Base jetable, serveur de développement de Django, boucle locale ; ne dit rien d'un serveur hébergé |
 | `tools/check-source.sh` | Garde-fou lancé par ctest : pas de littéral Latin-1 accentué | — |
+| `tools/dev-admin.sh`, `manage.py seed_demo` | Lyne Admin en local, avec des données de démonstration au besoin | Développement seulement ; refusé par l'API hors mode développement |
+| `tools/admin-e2e.sh` | Le client de Lyne Admin contre la vraie API, rôle par rôle | Base jetable, boucle locale |
 
 ## Prévu, pas encore réalisé
 
 | Élément | Phase | Technologie décidée |
 | --- | --- | --- |
 | Adaptateurs console audio, caméra/commutateur, commandes de diffusion OBS | 2 | Selon les modèles pilotes |
-| Interface Lyne Admin, Lyne Audience | 2 | React + TypeScript |
+| Lyne Audience | 2 | React + TypeScript |
+| Lyne Admin : édition des services, aperçu et téléchargement des médias, gestion du compte | 2 | Dans l'interface existante |
 | Synchronisation des médias ; magasin de clés pour Windows | 2 | Stockage objet derrière l'API ; DPAPI ou magasin de certificats |
 | Transport de la télécommande sur téléphones réels | 2 | Décision 0001 en attente d'essais |
 | Transcription, suggestions, sous-titres | 3 | Service Python séparé, fournisseurs interchangeables |

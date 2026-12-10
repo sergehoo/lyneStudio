@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.5 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4, synchronisation de Lyne Studio, veille des écrans).**
+**Version de la matrice : 0.6 — 10 décembre 2026 (Phase 2 : étapes 2.1 à 2.4, synchronisation, veille des écrans, interface Lyne Admin).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -101,9 +101,19 @@ QR code de jumelage : généré par Lyne Studio et relu dans les tests par le d�
 
 | Environnement | Fonctions essayées | Statut |
 | --- | --- | --- |
-| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 65 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
+| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 69 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
 | Autres versions de PostgreSQL, autre système | — | Non essayé |
 | Hébergement réel, mandataire TLS, stockage objet, charge | — | Non essayé : l'API n'a jamais été déployée |
+
+## Lyne Admin (interface web)
+
+| Client | Fonctions essayées | Statut |
+| --- | --- | --- |
+| Navigateur intégré de bureau (moteur Chromium), contre l'API lancée sur ce poste, serveur de développement de Vite | Connexion, organisations et invitation, services, déroulé et historique des révisions, invitation d'un membre, refus du retrait du dernier propriétaire, révocation d'un poste avec confirmation, téléversement d'un fichier vérifié par le serveur, réglages et refus d'une version périmée, journal, vue d'un lecteur (rubriques masquées, actions grisées avec leur motif), largeur de 375 px | **Validé** sur ce navigateur uniquement |
+| Même navigateur, **version compilée** de l'interface | Connexion d'un éditeur, rubriques selon son rôle, actions de gestion grisées | **Validé** sur ce navigateur uniquement |
+| Client de l'interface exécuté par Node 25.9 (même code que les écrans), contre la vraie API | 10 parcours : session, services et historique, membres et dernier propriétaire, réglages, vrai téléversement et contenu altéré, postes et journal, rôles appliqués par le serveur, cloisonnement, invitation et déconnexion, ralentissement des connexions | **Validé** |
+| Safari, Firefox, navigateurs mobiles | — | **Non essayé** |
+| Déploiement réel (HTTPS, serveur web, interface et API sous deux noms) | — | **Non essayé** |
 
 ## Synchronisation de Lyne Studio avec Lyne Admin
 
@@ -145,3 +155,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | 0.3 | 2026-12-10 | Phase 2, étapes 2.1 à 2.4 : télécommande en protocole 2, liaison chiffrée essayée avec une autorité de test, API Lyne Admin sur PostgreSQL |
 | 0.4 | 2026-12-10 | Synchronisation de Lyne Studio avec Lyne Admin, essayée contre la vraie API sur ce poste ; constat sur la veille de l'écran |
 | 0.5 | 2026-12-10 | Écrans gardés allumés pendant les sorties et le direct, mesuré sur l'écran intégré |
+| 0.6 | 2026-12-10 | Interface Lyne Admin, vérifiée dans un navigateur de bureau contre l'API de ce poste |

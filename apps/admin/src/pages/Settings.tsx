@@ -35,7 +35,13 @@ export function SettingsPage({ api, orgId, membership, onRenamed }: { api: Admin
     setDetails([]);
     void save.run(async () => {
       try {
-        const updated = await api.updateOrganization(orgId, read.etag, { name: name.trim(), timezone: timezone.trim(), language });
+        // Seuls les réglages réellement modifiés partent : le journal dit alors exactement ce qui a changé.
+        const changes: { name?: string; timezone?: string; language?: string } = {};
+        if (name.trim() !== read.value.name) changes.name = name.trim();
+        if (timezone.trim() !== read.value.timezone) changes.timezone = timezone.trim();
+        if (language !== read.value.language) changes.language = language;
+        if (Object.keys(changes).length === 0) return 'Rien n\'a changé.';
+        const updated = await api.updateOrganization(orgId, read.etag, changes);
         organization.setData(updated);
         onRenamed();
         return 'Réglages enregistrés.';
@@ -56,7 +62,7 @@ export function SettingsPage({ api, orgId, membership, onRenamed }: { api: Admin
       <LoadState state={organization}>
         {(read) => (
           <form className="card stack" onSubmit={submit}>
-            <fieldset disabled={!mayEdit || save.busy} title={mayEdit ? undefined : whyNot(membership, 'modifier les réglages')}>
+            <fieldset disabled={!mayEdit || save.busy} title={mayEdit ? undefined : whyNot(membership, 'de modifier les réglages')}>
               <label>
                 Nom
                 <input value={name} maxLength={120} required onChange={(event) => setName(event.target.value)} />
@@ -77,7 +83,7 @@ export function SettingsPage({ api, orgId, membership, onRenamed }: { api: Admin
               </div>
               <div><button type="submit" className="primary">{save.busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
             </fieldset>
-            {!mayEdit ? <p className="muted small">{whyNot(membership, 'modifier les réglages')}</p> : null}
+            {!mayEdit ? <p className="muted small">{whyNot(membership, 'de modifier les réglages')}</p> : null}
             <Notice text={save.message} failed={save.failed} />
             {stale ? (
               <p className="notice notice-error">

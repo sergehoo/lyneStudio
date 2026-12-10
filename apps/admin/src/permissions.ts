@@ -37,7 +37,8 @@ export function canManageMember(membership: MembershipSummary | null | undefined
   return targetRole !== 'owner' || can(membership, 'owners.manage');
 }
 
+// `action` est un groupe verbal complet, élision comprise : « d'ajouter des médias », « de gérer les membres ».
 export function whyNot(membership: MembershipSummary | null | undefined, action: string): string {
   const role = membership ? ROLE_LABELS[membership.role] : 'inconnu';
-  return `Votre rôle (${role}) ne permet pas de ${action}.`;
+  return `Votre rôle (${role}) ne permet pas ${action}.`;
 }
