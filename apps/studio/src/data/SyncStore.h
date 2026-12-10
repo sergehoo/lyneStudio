@@ -104,7 +104,9 @@ public:
     int pendingCount() const;
     // Remplace le contenu d'une opération qui n'est jamais partie du poste.
     bool replaceUnsent(const QString &operationId, const QString &title, const QByteArray &manifest, const QString &checksum);
+    // À appeler AVANT l'envoi : une opération comptée comme partie n'est plus remplaçable.
     bool noteAttempt(const QStringList &operationIds, const QDateTime &when, const QString &error);
+    bool noteFailure(const QStringList &operationIds, const QString &error);
     bool removeOperation(const QString &operationId);
     int removeOperationsFor(const QString &serviceId);
 

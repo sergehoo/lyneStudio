@@ -24,6 +24,11 @@ set(LYNE_CORE_SOURCES
     src/core/CanonicalJson.cpp
     src/cloud/InstallationKey.h
     src/cloud/InstallationKey.cpp
+    src/cloud/CloudBackend.h
+    src/cloud/HttpCloudBackend.h
+    src/cloud/HttpCloudBackend.cpp
+    src/cloud/CloudSync.h
+    src/cloud/CloudSync.cpp
     src/data/ShowPackage.h
     src/data/ShowPackage.cpp
     src/data/RemoteDevices.h

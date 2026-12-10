@@ -229,6 +229,23 @@ bool ServiceDocument::setNotes(const QString &notes)
     return commit();
 }
 
+bool ServiceDocument::replaceContent(const Service &incoming, const QString &description)
+{
+    if (!isOpen())
+        return fail(tr("Aucun service ouvert."));
+    if (incoming.id != m_service.id)
+        return fail(tr("Ce contenu appartient à un autre service."));
+    if (incoming.name.trimmed().isEmpty())
+        return fail(tr("Le nom du service est obligatoire."));
+    remember(description);
+    m_service.name = incoming.name.trimmed();
+    m_service.date = incoming.date;
+    m_service.themeId = incoming.themeId;
+    m_service.notes = incoming.notes;
+    m_service.items = incoming.items;
+    return commit();
+}
+
 // --- Déroulé -------------------------------------------------------------------------
 
 int ServiceDocument::addItem(const ServiceItem &item, int position)

@@ -336,6 +336,19 @@ bool SyncStore::noteAttempt(const QStringList &operationIds, const QDateTime &wh
     return true;
 }
 
+bool SyncStore::noteFailure(const QStringList &operationIds, const QString &error)
+{
+    for (const QString &operationId : operationIds) {
+        QSqlQuery query(m_database->handle());
+        query.prepare(QStringLiteral("UPDATE sync_outbox SET last_error = ? WHERE operation_id = ?"));
+        query.addBindValue(text(error));
+        query.addBindValue(operationId);
+        if (!query.exec())
+            return fail(tr("File d'envoi"), query.lastError().text());
+    }
+    return true;
+}
+
 bool SyncStore::removeOperation(const QString &operationId)
 {
     QSqlQuery query(m_database->handle());

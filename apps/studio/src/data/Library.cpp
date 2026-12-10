@@ -618,7 +618,7 @@ QList<ServiceSummary> Library::services() const
 {
     QList<ServiceSummary> list;
     QSqlQuery query(m_database.handle());
-    query.exec(QStringLiteral("SELECT id, name, service_date, status, item_count, updated_at FROM services ORDER BY updated_at DESC"));
+    query.exec(QStringLiteral("SELECT id, name, service_date, status, item_count, updated_at, revision FROM services ORDER BY updated_at DESC"));
     while (query.next()) {
         ServiceSummary summary;
         summary.id = query.value(0).toString();
@@ -627,6 +627,7 @@ QList<ServiceSummary> Library::services() const
         summary.status = query.value(3).toString();
         summary.itemCount = query.value(4).toInt();
         summary.updatedAt = toDateTime(query.value(5));
+        summary.revision = query.value(6).toInt();
         list.append(summary);
     }
     return list;

@@ -164,6 +164,7 @@ struct ServiceSummary {
     QString status;
     int itemCount = 0;
     QDateTime updatedAt;
+    int revision = 0;      // change à chaque enregistrement
 };
 
 QString serviceStatusLabel(const QString &status);

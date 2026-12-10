@@ -37,6 +37,11 @@ public:
     bool setThemeId(const QString &themeId);
     bool setNotes(const QString &notes);
 
+    // Remplace le contenu du service ouvert (nom, date, thème, notes, déroulé)
+    // par celui d'une autre version du MÊME service, reçue de Lyne Admin.
+    // Annulable comme toute autre modification ; l'état du direct est gardé.
+    bool replaceContent(const Service &incoming, const QString &description);
+
     // --- Déroulé -----------------------------------------------------------------
     // position < 0 ou au-delà de la fin : ajout en fin de déroulé. Renvoie l'index, ou -1.
     int addItem(const ServiceItem &item, int position = -1);
