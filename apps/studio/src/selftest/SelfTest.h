@@ -107,6 +107,7 @@ private:
     void stepShortcuts();
     void stepShowPackage();
     void stepControlServer();
+    void stepRemotePage();
     void stepObs();
     void stepHotplug();
     void stepPrepareForRestart();

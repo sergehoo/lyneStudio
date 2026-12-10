@@ -16,6 +16,8 @@ set(LYNE_CORE_SOURCES
     src/core/ShortcutSettings.cpp
     src/core/ZipStore.h
     src/core/ZipStore.cpp
+    src/core/QrCode.h
+    src/core/QrCode.cpp
     src/data/ShowPackage.h
     src/data/ShowPackage.cpp
     src/app/StudioController.h
@@ -64,6 +66,9 @@ set(LYNE_CORE_SOURCES
     src/media/NativeMediaInspector.h
     src/control/LocalControlServer.h
     src/control/LocalControlServer.cpp
+    src/control/RemoteHttpServer.h
+    src/control/RemoteHttpServer.cpp
+    src/control/QrImageProvider.h
     src/hardware/DeviceAdapter.h
     src/hardware/DeviceAdapter.cpp
     src/hardware/SerialPortScanner.h
@@ -176,3 +181,21 @@ set_target_properties(lyne-studio PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     WIN32_EXECUTABLE TRUE
 )
+
+# --- Télécommande Lyne Remote ------------------------------------------------------
+# La PWA compilée (pnpm build dans apps/remote) est recopiée à côté de
+# l'application à chaque compilation ; son absence n'empêche pas de compiler.
+if(APPLE)
+    set(LYNE_REMOTE_DESTINATION "$<TARGET_FILE_DIR:lyne-studio>/../Resources/remote")
+else()
+    set(LYNE_REMOTE_DESTINATION "$<TARGET_FILE_DIR:lyne-studio>/remote")
+endif()
+add_custom_target(lyne-remote-files ALL
+    COMMAND ${CMAKE_COMMAND}
+        -D "SRC=${CMAKE_SOURCE_DIR}/apps/remote/dist"
+        -D "DST=${LYNE_REMOTE_DESTINATION}"
+        -P "${CMAKE_SOURCE_DIR}/tools/cmake/copy-remote.cmake"
+    COMMENT "Lyne Remote : copie de la PWA compilée dans l'application"
+    VERBATIM
+)
+add_dependencies(lyne-remote-files lyne-studio)

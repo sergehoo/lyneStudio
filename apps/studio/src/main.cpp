@@ -1,5 +1,7 @@
 #include "app/StudioController.h"
 #include "control/LocalControlServer.h"
+#include "control/QrImageProvider.h"
+#include "control/RemoteHttpServer.h"
 #include "core/AppInfo.h"
 #include "core/Journal.h"
 #include "core/ShortcutSettings.h"
@@ -134,7 +136,11 @@ int main(int argc, char *argv[])
     StageDisplay stageDisplay(&library);
     ShortcutSettings shortcuts(&library);
     SerialPortScanner serialPorts;
+    RemoteHttpServer remoteHttp;
+    remoteHttp.setRootDirectory(RemoteHttpServer::bundledDirectory());
     LocalControlServer control(&live);
+    control.setMediaEngine(&media);
+    control.setHttpServer(&remoteHttp);
     ObsWebSocketAdapter obs;
     SystemMonitor monitor(dataDir);
 
@@ -146,6 +152,8 @@ int main(int argc, char *argv[])
     OutputController testOutput(&engine, &screens, QStringLiteral("test"), QStringLiteral("TestView"),
                                 QObject::tr("Écran de test"));
     ScreenConfig screenConfig(&screens, &audienceOutput, &stageOutput, &testOutput, &library);
+
+    engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);  // le moteur en devient propriétaire
 
     const char *uri = "Lyne.Backend";
     qmlRegisterAnonymousType<VariantListModel>(uri, 1);

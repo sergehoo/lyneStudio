@@ -16,6 +16,7 @@ endfunction()
 lyne_add_test(tst_output_routing)
 lyne_add_test(tst_session)
 lyne_add_test(tst_control_server)
+lyne_add_test(tst_remote_http)
 lyne_add_test(tst_library)
 lyne_add_test(tst_content)
 lyne_add_test(tst_show_package)
@@ -25,6 +26,20 @@ lyne_add_test(tst_show_package)
 # d'événements : ce test ne tourne donc pas en « offscreen ». Il n'ouvre
 # aucune fenêtre.
 lyne_add_test(tst_media_probe NATIVE_PLATFORM)
+
+# QR codes : sur macOS, les codes générés sont relus par le décodeur du système.
+lyne_add_test(tst_qr_code)
+if(APPLE)
+    target_sources(tst_qr_code PRIVATE support/QrDecode_mac.mm)
+    set_source_files_properties(support/QrDecode_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_compile_definitions(tst_qr_code PRIVATE LYNE_HAVE_SYSTEM_QR_DECODER)
+    target_link_libraries(tst_qr_code PRIVATE "-framework CoreImage" "-framework CoreGraphics")
+endif()
+
+# Hôte d'essai du serveur de contrôle, utilisé par les essais de bout en bout
+# de la télécommande (apps/remote/e2e). Outil de développement, non livré.
+qt_add_executable(lyne-control-testhost support/control_testhost.cpp)
+target_link_libraries(lyne-control-testhost PRIVATE lyne_studio_core)
 
 if(TARGET lyne_sim_obs)
     lyne_add_test(tst_obs_adapter LIBS lyne_sim_obs)

@@ -253,9 +253,10 @@ ApplicationWindow {
 
     LDialog {
         id: remoteDialog
-        title: qsTr("Télécommande")
-        width: 520
-        height: Math.min(640, window.height - 60)
+        objectName: "remoteDialog"
+        title: qsTr("Télécommandes Lyne Remote")
+        width: 600
+        height: Math.min(720, window.height - 60)
         ControlPanel { anchors.fill: parent }
         actions: [ LButton { text: qsTr("Fermer"); onClicked: remoteDialog.close() } ]
     }
@@ -318,6 +319,40 @@ ApplicationWindow {
             visible: Live.programWarnings.length > 0
             tone: Theme.error
             message: qsTr("Média manquant à l'antenne : %1. La diapositive est affichée sans ce média.").arg(Live.programWarnings.join(", "))
+        }
+
+        // Un appareil a donné le bon code : la décision se prend ici, sur le poste.
+        Banner {
+            id: approvalBanner
+            objectName: "approvalBanner"
+
+            readonly property var request: ControlServer.pendingRequests.length > 0 ? ControlServer.pendingRequests[0] : null
+
+            visible: request !== null
+            tone: Theme.warn
+            message: request ? qsTr("Télécommande « %1 » (%2) : autoriser cet appareil ?").arg(request.name).arg(request.address) : ""
+
+            LButton {
+                text: qsTr("Régisseur")
+                hint: qsTr("Toutes les commandes")
+                primary: true
+                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "operator")
+            }
+            LButton {
+                text: qsTr("Assistant")
+                hint: qsTr("Précédent et suivant uniquement")
+                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "assistant")
+            }
+            LButton {
+                text: qsTr("Lecture seule")
+                hint: qsTr("Voit le direct, ne commande rien")
+                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "viewer")
+            }
+            LButton {
+                text: qsTr("Refuser")
+                accent: Theme.error
+                onClicked: ControlServer.refuse(approvalBanner.request.sessionId)
+            }
         }
 
         Banner {

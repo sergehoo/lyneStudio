@@ -1,6 +1,8 @@
 #include "control/LocalControlServer.h"
 
+#include "control/RemoteHttpServer.h"
 #include "core/Journal.h"
+#include "media/MediaEngine.h"
 #include "presentation/LiveSession.h"
 
 #include <QHostInfo>
@@ -18,6 +20,10 @@ const QString kCategory = QStringLiteral("contrôle");
 constexpr int kMaxClients = 16;
 constexpr int kGlobalFailureLimit = 10;
 constexpr int kLockoutSeconds = 60;
+
+const QString kOperator = QStringLiteral("operator");
+const QString kAssistant = QStringLiteral("assistant");
+const QString kViewer = QStringLiteral("viewer");
 
 QString randomDigits(int count)
 {
@@ -58,12 +64,14 @@ QStringList lanAddresses()
     return result;
 }
 
-// Une page web ouverte sur le poste ne doit pas pouvoir piloter la régie :
-// on n'accepte une origine de navigateur que si elle désigne ce poste.
+// Une page web quelconque ouverte sur le poste ne doit pas pouvoir piloter la
+// régie : on n'accepte une origine de navigateur que si elle désigne ce poste.
 bool isAllowedOrigin(const QString &origin)
 {
-    if (origin.isEmpty() || origin == QLatin1String("null"))
-        return origin.isEmpty();
+    if (origin.isEmpty())
+        return true;  // client natif, sans notion d'origine
+    if (origin == QLatin1String("null"))
+        return false;
     const QString host = QUrl(origin).host();
     if (host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1") || host == QLatin1String("::1"))
         return true;
@@ -81,6 +89,7 @@ LocalControlServer::LocalControlServer(LiveSession *live, QObject *parent)
     connect(&m_pairingTimer, &QTimer::timeout, this, [this] {
         if (QDateTime::currentDateTime() >= m_pairingExpiry)
             renewPairingCode();
+        expirePendingRequests();
         emit pairingTick();
     });
 }
@@ -89,6 +98,73 @@ LocalControlServer::~LocalControlServer()
 {
     stop();
 }
+
+void LocalControlServer::setMediaEngine(MediaEngine *media)
+{
+    m_media = media;
+    if (!m_media)
+        return;
+    connect(m_media, &MediaEngine::stateChanged, this, &LocalControlServer::broadcastState);
+    connect(m_media, &MediaEngine::loadedChanged, this, &LocalControlServer::broadcastState);
+}
+
+void LocalControlServer::setHttpServer(RemoteHttpServer *http)
+{
+    m_http = http;
+}
+
+bool LocalControlServer::isRemoteAvailable() const
+{
+    return isListening() && m_http && m_http->isListening();
+}
+
+QString LocalControlServer::remoteUrl() const
+{
+    return isRemoteAvailable() ? QStringLiteral("http://%1:%2/").arg(hostAddress()).arg(m_http->port()) : QString();
+}
+
+QString LocalControlServer::remoteStatus() const
+{
+    if (!m_http || !m_http->hasContent())
+        return tr("La page Lyne Remote n'est pas incluse dans cette installation (voir docs/installation.md). "
+                  "Le serveur de contrôle reste utilisable par un client compatible.");
+    if (isListening() && !m_http->isListening())
+        return m_http->errorText();
+    return {};
+}
+
+// Le code voyage dans le fragment de l'adresse : il n'est ni envoyé au
+// serveur HTTP ni écrit dans un journal de requêtes.
+QString LocalControlServer::pairingUrl() const
+{
+    if (!isRemoteAvailable() || m_pairingCode.isEmpty())
+        return {};
+    return remoteUrl() + QStringLiteral("#c=") + m_pairingCode;
+}
+
+// --- Rôles ------------------------------------------------------------------------
+
+QString LocalControlServer::roleLabel(const QString &role)
+{
+    if (role == kOperator)
+        return tr("Régisseur — toutes les commandes");
+    if (role == kAssistant)
+        return tr("Assistant — précédent et suivant");
+    if (role == kViewer)
+        return tr("Lecture seule");
+    return tr("Rôle inconnu");
+}
+
+bool LocalControlServer::roleAllows(const QString &role, const QString &command)
+{
+    if (command == QLatin1String("state.get"))
+        return role == kOperator || role == kAssistant || role == kViewer;
+    if (command == QLatin1String("slide.next") || command == QLatin1String("slide.previous"))
+        return role == kOperator || role == kAssistant;
+    return role == kOperator;
+}
+
+// --- État du serveur -----------------------------------------------------------------
 
 bool LocalControlServer::isListening() const
 {
@@ -100,17 +176,19 @@ int LocalControlServer::port() const
     return isListening() ? m_server->serverPort() : 0;
 }
 
-QString LocalControlServer::address() const
+QString LocalControlServer::hostAddress() const
 {
-    if (!isListening())
-        return {};
-    QString host = QStringLiteral("127.0.0.1");
     if (m_lan) {
         const QStringList addresses = lanAddresses();
         if (!addresses.isEmpty())
-            host = addresses.constFirst();
+            return addresses.constFirst();
     }
-    return QStringLiteral("ws://%1:%2").arg(host).arg(port());
+    return QStringLiteral("127.0.0.1");
+}
+
+QString LocalControlServer::address() const
+{
+    return isListening() ? QStringLiteral("ws://%1:%2").arg(hostAddress()).arg(port()) : QString();
 }
 
 int LocalControlServer::pairingSecondsLeft() const
@@ -120,17 +198,47 @@ int LocalControlServer::pairingSecondsLeft() const
     return int(qMax<qint64>(0, QDateTime::currentDateTime().secsTo(m_pairingExpiry)));
 }
 
+void LocalControlServer::setApprovalRequired(bool required)
+{
+    if (m_approvalRequired == required)
+        return;
+    m_approvalRequired = required;
+    logWarning(kCategory, required ? tr("Confirmation sur le poste rétablie pour les jumelages.")
+                                   : tr("Confirmation sur le poste désactivée : le code de jumelage suffit."));
+    emit sessionsChanged();
+}
+
+QVariantList LocalControlServer::pendingRequests() const
+{
+    QVariantList list;
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        const Client &client = it.value();
+        if (!client.pending)
+            continue;
+        list.append(QVariantMap {
+            { QStringLiteral("sessionId"), client.sessionId },
+            { QStringLiteral("name"), client.name },
+            { QStringLiteral("address"), it.key()->peerAddress().toString() },
+            { QStringLiteral("since"), client.pendingSince.toString(QStringLiteral("HH:mm:ss")) },
+        });
+    }
+    return list;
+}
+
 QVariantList LocalControlServer::sessions() const
 {
     QVariantList list;
     for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
         const Client &client = it.value();
+        if (!client.authenticated)
+            continue;
         list.append(QVariantMap {
             { QStringLiteral("sessionId"), client.sessionId },
-            { QStringLiteral("name"), client.authenticated ? client.name : tr("Connexion non jumelée") },
+            { QStringLiteral("name"), client.name },
+            { QStringLiteral("role"), client.role },
+            { QStringLiteral("roleLabel"), roleLabel(client.role) },
             { QStringLiteral("address"), it.key()->peerAddress().toString() },
             { QStringLiteral("since"), client.since.toString(QStringLiteral("HH:mm:ss")) },
-            { QStringLiteral("authenticated"), client.authenticated },
         });
     }
     return list;
@@ -166,6 +274,20 @@ bool LocalControlServer::start(int port, bool lan)
         return false;
     }
 
+    // La page de la télécommande est servie sur le port suivant. Son absence
+    // ou son échec n'empêche pas le serveur de contrôle de fonctionner.
+    if (m_http && m_http->hasContent()) {
+        m_http->setConfig({
+            { QStringLiteral("app"), QStringLiteral("lyne-remote") },
+            { QStringLiteral("protocol"), QStringLiteral("lyne-control") },
+            { QStringLiteral("version"), kProtocolVersion },
+            { QStringLiteral("wsPort"), int(m_server->serverPort()) },
+            { QStringLiteral("station"), QHostInfo::localHostName() },
+        });
+        if (!m_http->start(port == 0 ? 0 : port + 1, lan))
+            logWarning(kCategory, tr("Lyne Remote n'est pas servie : %1").arg(m_http->errorText()));
+    }
+
     m_globalPairingFailures = 0;
     renewPairingCode();
     m_pairingTimer.start();
@@ -192,10 +314,13 @@ void LocalControlServer::stop()
     m_clients.clear();
     m_tokens.clear();
     m_pairingCode.clear();
+    m_lastBroadcast = {};
 
     m_server->close();
     m_server->deleteLater();
     m_server = nullptr;
+    if (m_http)
+        m_http->stop();
 
     logInfo(kCategory, tr("Serveur de contrôle arrêté ; toutes les sessions sont révoquées."));
     emit listeningChanged();
@@ -212,19 +337,94 @@ void LocalControlServer::renewPairingCode()
     emit pairingTick();
 }
 
+// --- Confirmation et révocation ----------------------------------------------------------
+
+QWebSocket *LocalControlServer::socketFor(const QString &sessionId) const
+{
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        if (it.value().sessionId == sessionId)
+            return it.key();
+    }
+    return nullptr;
+}
+
+void LocalControlServer::grantSession(QWebSocket *socket, const QString &role)
+{
+    Client &client = m_clients[socket];
+    client.pending = false;
+    client.authenticated = true;
+    client.role = role;
+    client.since = QDateTime::currentDateTime();
+    client.token = randomToken();
+    m_tokens.insert(client.token, { client.name, role });
+
+    send(socket, {
+        { QStringLiteral("type"), QStringLiteral("paired") },
+        { QStringLiteral("sessionId"), client.sessionId },
+        { QStringLiteral("token"), client.token },
+        { QStringLiteral("role"), role },
+        { QStringLiteral("state"), stateSnapshot() },
+    });
+    logInfo(kCategory, tr("Télécommande jumelée : %1 (%2) — %3")
+                           .arg(client.name, socket->peerAddress().toString(), roleLabel(role)));
+    emit sessionsChanged();
+}
+
+bool LocalControlServer::approve(const QString &sessionId, const QString &role)
+{
+    if (role != kOperator && role != kAssistant && role != kViewer)
+        return false;
+    QWebSocket *socket = socketFor(sessionId);
+    if (!socket || !m_clients.value(socket).pending)
+        return false;
+    grantSession(socket, role);
+    return true;
+}
+
+void LocalControlServer::refuse(const QString &sessionId)
+{
+    QWebSocket *socket = socketFor(sessionId);
+    if (!socket || !m_clients.value(socket).pending)
+        return;
+    const QString name = m_clients.value(socket).name;
+    m_clients[socket].pending = false;
+    logWarning(kCategory, tr("Jumelage refusé par l'opérateur : %1").arg(name));
+    sendError(socket, QStringLiteral("pairing_refused"), tr("Le poste de régie a refusé cet appareil."));
+    socket->close(QWebSocketProtocol::CloseCodePolicyViolated, QStringLiteral("refused"));
+    emit sessionsChanged();
+}
+
+void LocalControlServer::expirePendingRequests()
+{
+    const QDateTime limit = QDateTime::currentDateTime().addSecs(-m_approvalTimeoutSeconds);
+    QStringList expired;
+    for (const Client &client : std::as_const(m_clients)) {
+        if (client.pending && client.pendingSince < limit)
+            expired << client.sessionId;
+    }
+    for (const QString &sessionId : std::as_const(expired)) {
+        QWebSocket *socket = socketFor(sessionId);
+        if (!socket)
+            continue;
+        m_clients[socket].pending = false;
+        logWarning(kCategory, tr("Demande de jumelage expirée sans réponse : %1").arg(m_clients.value(socket).name));
+        sendError(socket, QStringLiteral("pairing_expired"), tr("Personne n'a confirmé le jumelage sur le poste de régie."));
+        socket->close(QWebSocketProtocol::CloseCodePolicyViolated, QStringLiteral("expired"));
+    }
+    if (!expired.isEmpty())
+        emit sessionsChanged();
+}
+
 void LocalControlServer::revokeSession(const QString &sessionId)
 {
-    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
-        if (it.value().sessionId != sessionId)
-            continue;
-        QWebSocket *socket = it.key();
-        const QString name = it.value().name;
-        m_tokens.remove(it.value().token);
-        send(socket, { { QStringLiteral("type"), QStringLiteral("revoked") } });
-        socket->close(QWebSocketProtocol::CloseCodePolicyViolated, tr("Session révoquée"));
-        logWarning(kCategory, tr("Session révoquée par l'opérateur : %1").arg(name));
-        return;  // onDisconnected retire l'entrée
-    }
+    QWebSocket *socket = socketFor(sessionId);
+    if (!socket)
+        return;
+    const Client client = m_clients.value(socket);
+    m_tokens.remove(client.token);
+    send(socket, { { QStringLiteral("type"), QStringLiteral("revoked") } });
+    socket->close(QWebSocketProtocol::CloseCodePolicyViolated, tr("Session révoquée"));
+    logWarning(kCategory, tr("Session révoquée par l'opérateur : %1").arg(client.name));
 }
 
 void LocalControlServer::revokeAll()
@@ -238,6 +438,8 @@ void LocalControlServer::revokeAll()
     renewPairingCode();
     logWarning(kCategory, tr("Toutes les sessions de télécommande ont été révoquées."));
 }
+
+// --- Connexions -----------------------------------------------------------------------------
 
 void LocalControlServer::onNewConnection()
 {
@@ -272,8 +474,8 @@ void LocalControlServer::onNewConnection()
             { QStringLiteral("version"), kProtocolVersion },
             { QStringLiteral("station"), QHostInfo::localHostName() },
             { QStringLiteral("pairingRequired"), true },
+            { QStringLiteral("approvalRequired"), m_approvalRequired },
         });
-        emit sessionsChanged();
     }
 }
 
@@ -369,7 +571,10 @@ void LocalControlServer::handlePair(QWebSocket *socket, const QJsonObject &messa
         sendError(socket, QStringLiteral("already_paired"), tr("Cette connexion est déjà jumelée."));
         return;
     }
-
+    if (client.pending) {
+        send(socket, { { QStringLiteral("type"), QStringLiteral("pairing_pending") } });
+        return;
+    }
     if (m_pairingCode.isEmpty()) {
         sendError(socket, QStringLiteral("pairing_locked"), tr("Jumelage momentanément suspendu. Réessayez dans un instant."));
         return;
@@ -383,23 +588,26 @@ void LocalControlServer::handlePair(QWebSocket *socket, const QJsonObject &messa
         return;
     }
 
-    client.authenticated = true;
     client.name = sanitizeName(message.value(QStringLiteral("name")).toString());
-    client.token = randomToken();
-    m_tokens.insert(client.token, client.name);
 
-    send(socket, {
-        { QStringLiteral("type"), QStringLiteral("paired") },
-        { QStringLiteral("sessionId"), client.sessionId },
-        { QStringLiteral("token"), client.token },
-        { QStringLiteral("state"), m_live->snapshot() },
-    });
-
-    logInfo(kCategory, tr("Télécommande jumelée : %1 (%2)").arg(client.name, socket->peerAddress().toString()));
-
-    // Un code ne sert qu'une fois.
+    // Un code ne sert qu'une fois, que le jumelage aboutisse ou non.
     renewPairingCode();
+
+    if (!m_approvalRequired) {
+        grantSession(socket, kOperator);
+        return;
+    }
+
+    // Le bon code ne suffit pas : l'opérateur confirme sur le poste et choisit le rôle.
+    client.pending = true;
+    client.pendingSince = QDateTime::currentDateTime();
+    const QString sessionId = client.sessionId;
+    const QString name = client.name;
+    const QString peer = socket->peerAddress().toString();
+    send(socket, { { QStringLiteral("type"), QStringLiteral("pairing_pending") } });
+    logInfo(kCategory, tr("Demande de jumelage de « %1 » (%2) : à confirmer sur le poste.").arg(name, peer));
     emit sessionsChanged();
+    emit approvalRequested(sessionId, name, peer);
 }
 
 void LocalControlServer::handleAuth(QWebSocket *socket, const QJsonObject &message)
@@ -414,13 +622,17 @@ void LocalControlServer::handleAuth(QWebSocket *socket, const QJsonObject &messa
     }
 
     client.authenticated = true;
+    client.pending = false;
     client.token = token;
-    client.name = it.value();
+    client.name = it.value().name;
+    client.role = it.value().role;
+    client.since = QDateTime::currentDateTime();
 
     send(socket, {
         { QStringLiteral("type"), QStringLiteral("authenticated") },
         { QStringLiteral("sessionId"), client.sessionId },
-        { QStringLiteral("state"), m_live->snapshot() },
+        { QStringLiteral("role"), client.role },
+        { QStringLiteral("state"), stateSnapshot() },
     });
     logInfo(kCategory, tr("Télécommande reconnectée : %1").arg(client.name));
     emit sessionsChanged();
@@ -428,13 +640,20 @@ void LocalControlServer::handleAuth(QWebSocket *socket, const QJsonObject &messa
 
 void LocalControlServer::handleCommand(QWebSocket *socket, const QJsonObject &message)
 {
-    const Client &client = m_clients[socket];
-    const QString id = message.value(QStringLiteral("id")).toVariant().toString();
+    const Client client = m_clients.value(socket);
+    QString id = message.value(QStringLiteral("id")).toVariant().toString();
+    if (id.isEmpty())
+        id = QStringLiteral("?");
     const QString name = message.value(QStringLiteral("name")).toString();
 
     if (!client.authenticated) {
-        sendError(socket, QStringLiteral("not_paired"), tr("Jumelage requis avant toute commande."), id.isEmpty() ? QStringLiteral("?") : id);
+        sendError(socket, QStringLiteral("not_paired"), tr("Jumelage requis avant toute commande."), id);
         logWarning(kCategory, tr("Commande « %1 » refusée : connexion non jumelée.").arg(name));
+        return;
+    }
+    if (!roleAllows(client.role, name)) {
+        sendError(socket, QStringLiteral("forbidden"), tr("Cette commande n'est pas permise au rôle de cet appareil."), id);
+        logWarning(kCategory, tr("Télécommande « %1 » : %2 → refusée (rôle : %3).").arg(client.name, name, roleLabel(client.role)));
         return;
     }
 
@@ -452,11 +671,11 @@ void LocalControlServer::handleCommand(QWebSocket *socket, const QJsonObject &me
             { QStringLiteral("type"), QStringLiteral("result") },
             { QStringLiteral("id"), id },
             { QStringLiteral("ok"), true },
-            { QStringLiteral("state"), m_live->snapshot() },
+            { QStringLiteral("state"), stateSnapshot() },
         });
     } else {
         logWarning(kCategory, tr("Télécommande « %1 » : %2 → refusée (%3).").arg(client.name, name, errorMessage));
-        sendError(socket, errorCode, errorMessage, id.isEmpty() ? QStringLiteral("?") : id);
+        sendError(socket, errorCode, errorMessage, id);
     }
 }
 
@@ -476,6 +695,22 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
 
     if (name == QLatin1String("state.get"))
         return true;
+
+    if (name.startsWith(QLatin1String("media."))) {
+        if (!m_media || !m_media->isLoaded())
+            return fail("no_media", tr("aucun média à l'antenne"));
+        if (name == QLatin1String("media.play"))
+            return m_media->play() ? true : fail("no_media", tr("le média ne peut pas être lu"));
+        if (name == QLatin1String("media.pause")) {
+            m_media->pause();
+            return true;
+        }
+        if (name == QLatin1String("media.stop")) {
+            m_media->stop();
+            return true;
+        }
+        return fail("unknown_command", tr("commande inconnue"));
+    }
 
     if (!m_live->isServiceOpen())
         return fail("no_service", tr("aucun service ouvert sur le poste de régie"));
@@ -527,6 +762,20 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
     return fail("unknown_command", tr("commande inconnue"));
 }
 
+// --- État diffusé ------------------------------------------------------------------------------
+
+QJsonObject LocalControlServer::stateSnapshot() const
+{
+    QJsonObject state = m_live->snapshot();
+    QJsonObject media {
+        { QStringLiteral("loaded"), m_media && m_media->isLoaded() },
+        { QStringLiteral("state"), m_media ? m_media->stateName() : QStringLiteral("stopped") },
+        { QStringLiteral("name"), m_media ? m_media->sourceName() : QString() },
+    };
+    state.insert(QStringLiteral("media"), media);
+    return state;
+}
+
 void LocalControlServer::broadcastState()
 {
     if (m_clients.isEmpty())
@@ -535,7 +784,7 @@ void LocalControlServer::broadcastState()
     // La session signale aussi les changements de sélection de l'opérateur,
     // qui ne concernent pas les télécommandes : on ne diffuse que si l'état
     // publié a réellement changé.
-    const QJsonObject state = m_live->snapshot();
+    const QJsonObject state = stateSnapshot();
     if (state == m_lastBroadcast)
         return;
     m_lastBroadcast = state;

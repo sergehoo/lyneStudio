@@ -1,4 +1,5 @@
-// Serveur de contrôle local : jumelage, refus, commandes, révocation.
+// Serveur de contrôle local : jumelage, confirmation sur le poste, rôles,
+// refus, commandes, révocation.
 
 #include "content/SlideBuilder.h"
 #include "control/LocalControlServer.h"
@@ -8,6 +9,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWebSocket>
 #include <QtTest>
@@ -63,6 +65,24 @@ public:
     {
         return request({ { "type", "command" }, { "id", QString::number(++m_nextId) }, { "name", name }, { "args", args } });
     }
+
+    // Premier message d'un type donné reçu à partir d'une position.
+    QJsonObject waitFor(const QString &type, qsizetype from = 0)
+    {
+        QJsonObject found;
+        (void)QTest::qWaitFor([&] {
+            for (qsizetype i = from; i < m_messages.size(); ++i) {
+                if (m_messages.at(i).value("type").toString() == type) {
+                    found = m_messages.at(i);
+                    return true;
+                }
+            }
+            return false;
+        }, 4000);
+        return found;
+    }
+
+    qsizetype messageCount() const { return m_messages.size(); }
 
     int stateBroadcasts() const
     {
@@ -171,8 +191,9 @@ private slots:
         const QString code = m_server->pairingCode();
         Client first(m_server->address());
         QVERIFY(first.waitHello());
-        const QJsonObject paired = first.pair(code, "Tablette régie");
+        const QJsonObject paired = pairAs(first, "operator", "Tablette régie");
         QCOMPARE(paired.value("type").toString(), QString("paired"));
+        QCOMPARE(paired.value("role").toString(), QString("operator"));
         QVERIFY(paired.value("token").toString().size() >= 32);
         QCOMPARE(paired.value("state").toObject().value("slideIndex").toInt(), 0);
         QCOMPARE(m_server->sessionCount(), 1);
@@ -185,14 +206,160 @@ private slots:
         QCOMPARE(m_server->sessionCount(), 1);
     }
 
+    void pairingWaitsForApprovalOnTheStation()
+    {
+        QSignalSpy requested(m_server, &LocalControlServer::approvalRequested);
+        Client phone(m_server->address());
+        QVERIFY(phone.waitHello());
+
+        // Le bon code ne suffit pas : l'appareil attend la décision de l'opérateur.
+        const qsizetype from = phone.messageCount();
+        QCOMPARE(phone.pair(m_server->pairingCode(), "Téléphone de Marc").value("type").toString(), QString("pairing_pending"));
+        QCOMPARE(m_server->sessionCount(), 0);
+        QCOMPARE(requested.count(), 1);
+        const QVariantList pending = m_server->pendingRequests();
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(pending.constFirst().toMap().value("name").toString(), QString("Téléphone de Marc"));
+        const QString sessionId = pending.constFirst().toMap().value("sessionId").toString();
+        QCOMPARE(requested.constFirst().at(0).toString(), sessionId);
+
+        // En attente, aucune commande ne passe.
+        QCOMPARE(errorCode(phone.command("slide.next")), QString("not_paired"));
+        QCOMPARE(m_live->liveSlide(), 0);
+
+        QVERIFY(!m_server->approve(sessionId, "administrateur"));  // rôle inconnu : rien n'est accordé
+        QVERIFY(!m_server->approve("session-inconnue", "operator"));
+        QCOMPARE(m_server->sessionCount(), 0);
+
+        QVERIFY(m_server->approve(sessionId, "assistant"));
+        const QJsonObject paired = phone.waitFor("paired", from);
+        QCOMPARE(paired.value("role").toString(), QString("assistant"));
+        QVERIFY(paired.value("token").toString().size() >= 32);
+        QCOMPARE(m_server->sessionCount(), 1);
+        QVERIFY(m_server->pendingRequests().isEmpty());
+        QCOMPARE(m_server->sessions().constFirst().toMap().value("role").toString(), QString("assistant"));
+        QVERIFY(!m_server->approve(sessionId, "operator"));  // une demande ne se confirme qu'une fois
+        QCOMPARE(m_server->sessions().constFirst().toMap().value("role").toString(), QString("assistant"));
+    }
+
+    void refusedDeviceIsDisconnected()
+    {
+        Client stranger(m_server->address());
+        QVERIFY(stranger.waitHello());
+        const qsizetype from = stranger.messageCount();
+        QCOMPARE(stranger.pair(m_server->pairingCode(), "Inconnu").value("type").toString(), QString("pairing_pending"));
+        m_server->refuse(m_server->pendingRequests().constFirst().toMap().value("sessionId").toString());
+
+        QCOMPARE(errorCode(stranger.waitFor("error", from)), QString("pairing_refused"));
+        QVERIFY(stranger.waitClosed());
+        QCOMPARE(m_server->sessionCount(), 0);
+        QVERIFY(m_server->pendingRequests().isEmpty());
+    }
+
+    void unansweredRequestExpires()
+    {
+        m_server->setApprovalTimeout(1);
+        Client phone(m_server->address());
+        QVERIFY(phone.waitHello());
+        const qsizetype from = phone.messageCount();
+        QCOMPARE(phone.pair(m_server->pairingCode()).value("type").toString(), QString("pairing_pending"));
+
+        QCOMPARE(errorCode(phone.waitFor("error", from)), QString("pairing_expired"));
+        QVERIFY(phone.waitClosed());
+        QCOMPARE(m_server->sessionCount(), 0);
+    }
+
+    void rolesLimitCommands()
+    {
+        Client assistant(m_server->address());
+        Client viewer(m_server->address());
+        QVERIFY(assistant.waitHello() && viewer.waitHello());
+        const QString assistantToken = pairAs(assistant, "assistant").value("token").toString();
+        QVERIFY(!assistantToken.isEmpty());
+        QCOMPARE(pairAs(viewer, "viewer").value("role").toString(), QString("viewer"));
+
+        // Assistant : avancer et reculer, rien d'autre.
+        QVERIFY(assistant.command("slide.next").value("ok").toBool());
+        QCOMPARE(m_live->liveSlide(), 1);
+        QVERIFY(assistant.command("slide.previous").value("ok").toBool());
+        QCOMPARE(m_live->liveSlide(), 0);
+        for (const char *name : { "output.black", "output.safety", "output.clearText", "output.clearMedia", "output.clearAll",
+                                  "service.start", "media.play", "media.stop" })
+            QCOMPARE(errorCode(assistant.command(name)), QString("forbidden"));
+        QCOMPARE(errorCode(assistant.command("slide.goto", { { "item", 0 }, { "slide", 2 } })), QString("forbidden"));
+        QVERIFY(!m_live->isBlack() && !m_live->isSafety() && !m_live->isTextCleared());
+        QCOMPARE(m_live->liveSlide(), 0);
+
+        // Lecture seule : l'état, et rien qui change l'affichage.
+        QVERIFY(viewer.command("state.get").value("ok").toBool());
+        QCOMPARE(errorCode(viewer.command("slide.next")), QString("forbidden"));
+        QCOMPARE(errorCode(viewer.command("output.black")), QString("forbidden"));
+        QCOMPARE(m_live->liveSlide(), 0);
+        QVERIFY(m_server->lastCommand().isEmpty() || !m_server->lastCommand().contains("output.black"));
+
+        // Le rôle reste attaché au jeton : une reconnexion ne l'élargit pas.
+        Client again(m_server->address());
+        QVERIFY(again.waitHello());
+        const QJsonObject auth = again.request({ { "type", "auth" }, { "token", assistantToken } });
+        QCOMPARE(auth.value("type").toString(), QString("authenticated"));
+        QCOMPARE(auth.value("role").toString(), QString("assistant"));
+        QCOMPARE(errorCode(again.command("output.black")), QString("forbidden"));
+        QVERIFY(again.command("slide.next").value("ok").toBool());
+    }
+
+    void approvalCanBeDisabledByTheOperator()
+    {
+        QVERIFY(m_server->isApprovalRequired());  // confirmation exigée par défaut
+        m_server->setApprovalRequired(false);
+        Client remote(m_server->address());
+        QVERIFY(remote.waitHello());
+        const QJsonObject paired = remote.pair(m_server->pairingCode());
+        QCOMPARE(paired.value("type").toString(), QString("paired"));
+        QCOMPARE(paired.value("role").toString(), QString("operator"));
+        QVERIFY(remote.command("output.black", { { "on", true } }).value("ok").toBool());
+        QVERIFY(m_live->isBlack());
+    }
+
+    void mediaCommandsWithoutMediaAreRefused()
+    {
+        Client remote(m_server->address());
+        QVERIFY(remote.waitHello());
+        const QJsonObject paired = pairAs(remote, "operator");
+        QCOMPARE(paired.value("state").toObject().value("media").toObject().value("loaded").toBool(true), false);
+
+        // Aucun média à l'antenne : la télécommande reçoit un refus, pas un faux succès.
+        for (const char *name : { "media.play", "media.pause", "media.stop" })
+            QCOMPARE(errorCode(remote.command(name)), QString("no_media"));
+    }
+
+    void revokesASingleSession()
+    {
+        Client first(m_server->address());
+        Client second(m_server->address());
+        QVERIFY(first.waitHello() && second.waitHello());
+        const QJsonObject firstPaired = pairAs(first, "operator", "Premier");
+        QCOMPARE(pairAs(second, "operator", "Second").value("type").toString(), QString("paired"));
+        QCOMPARE(m_server->sessionCount(), 2);
+
+        m_server->revokeSession(firstPaired.value("sessionId").toString());
+        QVERIFY(first.waitClosed());
+        QTRY_COMPARE(m_server->sessionCount(), 1);
+        QVERIFY(second.command("slide.next").value("ok").toBool());  // l'autre session continue
+
+        Client back(m_server->address());
+        QVERIFY(back.waitHello());
+        QCOMPARE(errorCode(back.request({ { "type", "auth" }, { "token", firstPaired.value("token").toString() } })),
+                 QString("auth_failed"));
+    }
+
     void executesCommandsAndBroadcastsState()
     {
         Client remote(m_server->address());
         Client observer(m_server->address());
         QVERIFY(remote.waitHello());
         QVERIFY(observer.waitHello());
-        QCOMPARE(remote.pair(m_server->pairingCode()).value("type").toString(), QString("paired"));
-        QCOMPARE(observer.pair(m_server->pairingCode()).value("type").toString(), QString("paired"));
+        QCOMPARE(pairAs(remote, "operator").value("type").toString(), QString("paired"));
+        QCOMPARE(pairAs(observer, "viewer").value("type").toString(), QString("paired"));
 
         const QJsonObject next = remote.command("slide.next");
         QVERIFY(next.value("ok").toBool());
@@ -222,7 +389,7 @@ private slots:
     {
         Client remote(m_server->address());
         QVERIFY(remote.waitHello());
-        remote.pair(m_server->pairingCode());
+        QCOMPARE(pairAs(remote, "operator").value("type").toString(), QString("paired"));
 
         QJsonObject reply = remote.command("slide.previous");
         QCOMPARE(reply.value("ok").toBool(true), false);
@@ -251,7 +418,7 @@ private slots:
         {
             Client first(m_server->address());
             QVERIFY(first.waitHello());
-            token = first.pair(m_server->pairingCode(), "Téléphone").value("token").toString();
+            token = pairAs(first, "operator", "Téléphone").value("token").toString();
             QVERIFY(!token.isEmpty());
         }
         QTRY_COMPARE(m_server->sessionCount(), 0);  // la première connexion est fermée
@@ -313,7 +480,7 @@ private slots:
     {
         Client remote(m_server->address());
         QVERIFY(remote.waitHello());
-        remote.pair(m_server->pairingCode());
+        QCOMPARE(pairAs(remote, "operator").value("type").toString(), QString("paired"));
         QCOMPARE(m_server->sessionCount(), 1);
 
         m_server->stop();
@@ -324,6 +491,19 @@ private slots:
     }
 
 private:
+    // Jumelage complet : bon code, puis confirmation sur le poste avec un rôle.
+    QJsonObject pairAs(Client &client, const QString &role, const QString &name = "Test")
+    {
+        const qsizetype from = client.messageCount();
+        const QJsonObject pending = client.pair(m_server->pairingCode(), name);
+        if (pending.value("type").toString() != "pairing_pending")
+            return pending;
+        const QVariantList requests = m_server->pendingRequests();
+        if (requests.size() != 1 || !m_server->approve(requests.constFirst().toMap().value("sessionId").toString(), role))
+            return {};
+        return client.waitFor("paired", from);
+    }
+
     QTemporaryDir *m_dir = nullptr;
     Library *m_library = nullptr;
     ServiceDocument *m_document = nullptr;
