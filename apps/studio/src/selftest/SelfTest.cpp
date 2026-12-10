@@ -833,6 +833,24 @@ void SelfTest::stepInspectorAndThemes()
     showLibraryTab(5);
     capture(m_ctx.mainWindow, QStringLiteral("16-regie-themes-inspecteur.png"), &details);
 
+    // Fond média sur une diapositive de texte (image de la bibliothèque), puis retour au fond du thème.
+    const QString imageId = m_ctx.document->service().items.at(itemIndexOfKind(QStringLiteral("media")))
+                                .payload.value(QStringLiteral("mediaId")).toString();
+    const bool backgroundSet = m_ctx.studio->setSlideBackground(
+        song, 0, { { QStringLiteral("type"), QStringLiteral("media") }, { QStringLiteral("mediaId"), imageId } });
+    const QVariantMap mediaBackground = m_ctx.live->resolvedSlide(song, 0).value(QStringLiteral("background")).toMap();
+    const bool unknownRefused = !m_ctx.studio->setSlideBackground(
+        song, 0, { { QStringLiteral("type"), QStringLiteral("media") }, { QStringLiteral("mediaId"), QStringLiteral("inconnu") } });
+    pump(300);
+    QJsonObject scratch;
+    capture(m_ctx.mainWindow, QStringLiteral("16b-regie-fond-media.png"), &scratch);
+    const bool backgroundBack = m_ctx.studio->setSlideBackground(song, 0, { { QStringLiteral("type"), QStringLiteral("theme") } })
+        && m_ctx.live->resolvedSlide(song, 0).value(QStringLiteral("background")).toMap().value(QStringLiteral("kind")).toString()
+            != QLatin1String("image");
+    const bool mediaBackgroundOk = backgroundSet && unknownRefused && backgroundBack
+        && mediaBackground.value(QStringLiteral("kind")).toString() == QLatin1String("image")
+        && !mediaBackground.value(QStringLiteral("missing")).toBool();
+
     // Un thème fourni ne se modifie pas.
     const bool builtinProtected = !m_ctx.studio->setThemeValue(m_ctx.library->defaultThemeId(), QStringLiteral("text.body.color"),
                                                                QStringLiteral("#000000"));
@@ -845,8 +863,9 @@ void SelfTest::stepInspectorAndThemes()
     details.insert(QStringLiteral("backToTheme"), backToTheme);
     details.insert(QStringLiteral("customThemeApplied"), themeApplied);
     details.insert(QStringLiteral("builtinThemeProtected"), builtinProtected);
-    record(QStringLiteral("Inspecteur et thèmes : réglage d'un objet, retour au thème, thème personnel"),
-           ok && overridden && backToTheme && themeApplied && builtinProtected, details);
+    details.insert(QStringLiteral("mediaBackground"), mediaBackgroundOk);
+    record(QStringLiteral("Inspecteur et thèmes : réglage d'un objet, retour au thème, thème personnel, média en fond"),
+           ok && overridden && backToTheme && themeApplied && builtinProtected && mediaBackgroundOk, details);
 }
 
 void SelfTest::stepShortcuts()
@@ -901,8 +920,21 @@ void SelfTest::stepShowPackage()
     details.insert(QStringLiteral("identicalAfterImport"), identical);
     details.insert(QStringLiteral("mediaStillPlayable"), playable);
 
-    record(QStringLiteral("Paquet .lyne-show : service exporté avec ses médias, supprimé, puis réimporté à l'identique"),
-           exportOk && deleted && importOk && identical && playable, details);
+    // Sauvegarde manuelle de la base : la copie se rouvre et contient le service.
+    const QString backupDir = QDir(m_options.outputDir).filePath(QStringLiteral("sauvegarde"));
+    QDir(backupDir).removeRecursively();
+    QDir().mkpath(backupDir);
+    const QVariantMap backup = m_ctx.studio->backupLibrary(QUrl::fromLocalFile(backupDir + QStringLiteral("/lyne-studio.sqlite")));
+    bool backupOk = backup.value(QStringLiteral("ok")).toBool();
+    if (backupOk) {
+        Library copy;
+        backupOk = copy.open(backupDir) && copy.hasService(originalId)
+            && copy.service(originalId).toJson() == m_ctx.document->service().toJson();
+    }
+    details.insert(QStringLiteral("libraryBackupReopens"), backupOk);
+
+    record(QStringLiteral("Paquet .lyne-show : service exporté avec ses médias, supprimé, puis réimporté à l'identique ; base sauvegardée"),
+           exportOk && deleted && importOk && identical && playable && backupOk, details);
 }
 
 // --- Critère 7 : télécommande sur le contrôle local -----------------------------------------------------
@@ -1216,7 +1248,7 @@ void SelfTest::stepHotplug()
     QImage after;
     if (lost) {
         pump(400);
-        capture(m_ctx.mainWindow, QStringLiteral("18-regie-ecran-perdu.png"), &details);
+        capture(m_ctx.mainWindow, QStringLiteral("20-regie-ecran-perdu.png"), &details);
         // La régie reste utilisable pendant la coupure.
         navigatedWhileLost = m_ctx.live->next() && m_ctx.live->previous();
 
@@ -1226,7 +1258,7 @@ void SelfTest::stepHotplug()
         }, qMax(1000, budget - int(clock.elapsed())));
         if (restored) {
             pump(900);
-            after = capture(audienceWindow(), QStringLiteral("19-sortie-apres-reconnexion.png"), &captureDetails);
+            after = capture(audienceWindow(), QStringLiteral("21-sortie-apres-reconnexion.png"), &captureDetails);
             details.insert(QStringLiteral("restoredOnScreen"), audienceWindow()->screen() ? audienceWindow()->screen()->name() : QString());
             out() << "HOTPLUG: sortie rétablie\n" << Qt::flush;
         }

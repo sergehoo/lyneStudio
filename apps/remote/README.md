@@ -35,7 +35,7 @@ pnpm test
 ```
 
 ```bash
-pnpm exec vite build
+pnpm build
 ```
 
 ```bash
@@ -43,7 +43,7 @@ pnpm e2e
 ```
 
 - `pnpm test` : 26 essais du client de protocole, exécutés directement par Node (socket et horloge factices, aucune dépendance).
-- `pnpm exec vite build` : produit `dist/`. La compilation de Lyne Studio (`cmake --build`) recopie ensuite `dist/` dans l'application, qui le sert sur le port suivant celui du serveur de contrôle (48621 par défaut).
+- `pnpm build` : produit `dist/`. La compilation de Lyne Studio (`cmake --build`) recopie ensuite `dist/` dans l'application, qui le sert sur le port suivant celui du serveur de contrôle (48621 par défaut).
 - `pnpm e2e` : lance l'hôte d'essai `lyne-control-testhost` (cible CMake de Lyne Studio) et y fait passer le vrai client : jumelage confirmé, rôles, commandes, révocation, coupure. Sans hôte compilé, l'essai est marqué « non essayé ».
 - `pnpm dev` : serveur de développement Vite ; la page vise alors le serveur de contrôle du poste sur le port 48620.
 
@@ -52,5 +52,5 @@ pnpm e2e
 - **Liaison non chiffrée** (HTTP et WebSocket simples) : à réserver au réseau de la régie. Le code de jumelage à usage unique, la confirmation sur le poste et la révocation limitent le risque, sans remplacer le chiffrement.
 - **Installation comme application** : les navigateurs n'autorisent le service worker et l'installation complète que sur une page sécurisée (HTTPS ou le poste lui-même). Sur le réseau local en HTTP, Lyne Remote s'utilise comme une page web, avec au mieux un raccourci sur l'écran d'accueil. Le service worker n'a pas pu être essayé (le navigateur d'essai le refuse).
 - **Écran maintenu allumé** : même contrainte de page sécurisée ; sinon, régler la mise en veille du téléphone.
-- **Vérification de types** : `pnpm typecheck` et `pnpm build` demandent les paquets `@types/react`, `@types/react-dom` et `@types/node`, qui ne sont pas installés. Les modules sans React (`protocol`, `connection`, `device`, `i18n`) ont été vérifiés en mode strict ; les fichiers `.tsx` et les essais ne le sont pas encore.
+- **Vérification de types** : `pnpm typecheck` (tout le projet) demande les paquets `@types/react`, `@types/react-dom` et `@types/node`, qui ne sont pas installés. `pnpm typecheck:core` vérifie en mode strict les modules sans React (`protocol`, `connection`, `device`, `i18n`) ; les fichiers `.tsx` et les essais ne sont pas encore vérifiés par le compilateur.
 - **Appareils réels** : essayée dans un navigateur de bureau en largeur mobile (375 px) sur la boucle locale ; aucun téléphone ni tablette réels n'a été essayé.

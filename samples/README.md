@@ -1,4 +1,14 @@
-# Médias d'essai
+# Contenus d'essai
+
+Tout ce dossier est **original ou synthétique** et peut être redistribué avec le projet : aucun texte biblique, aucune parole de chant existante, aucune musique ni aucun média protégé.
+
+| Dossier | Contenu |
+| --- | --- |
+| `chants/chant-exemple.txt` | Chant écrit pour les essais, au [format texte des chants](../docs/formats/chant-texte.md) |
+| `bible/exemple.lyne-bible.json` | « Traduction » au [format lyne-bible](../docs/formats/bible-json.md) dont chaque verset est une phrase **fictive** ; générée par `tools/make-bible-sample.py`. Elle sert à essayer l'import et les références, pas à être projetée |
+| `media/` | Médias synthétiques décrits ci-dessous |
+
+## Médias d'essai
 
 Tous les fichiers de `media/` sont **synthétiques** : mire animée `testsrc2` et sinusoïde à 440 Hz produites par ffmpeg. Ils ne contiennent aucun texte biblique, aucune parole de chant, aucune musique ni aucun média protégé, et peuvent être redistribués avec le projet.
 

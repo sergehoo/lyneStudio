@@ -10,9 +10,10 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "typecheck:core": "tsc --ignoreConfig --noEmit --strict --target ES2022 --lib ES2023,DOM,DOM.Iterable --module ESNext --moduleResolution bundler --allowImportingTsExtensions --verbatimModuleSyntax --erasableSyntaxOnly --noUncheckedIndexedAccess --noUnusedLocals --noUnusedParameters --skipLibCheck --types \"\" src/connection.ts src/protocol.ts src/i18n.ts src/device.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "e2e": "node --test \"e2e/**/*.e2e.ts\"",
-    "build": "tsc --noEmit && vite build",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {

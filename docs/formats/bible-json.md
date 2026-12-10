@@ -1,0 +1,63 @@
+# Format d'import des traductions bibliques (`lyne-bible`)
+
+Lyne Studio **ne fournit aucune traduction biblique**. L'organisation importe celles qu'elle a le droit d'utiliser, dans le format JSON décrit ici, et déclare ce droit. L'import se fait dans la bibliothèque, onglet **Bible**.
+
+Exemple : [`samples/bible/exemple.lyne-bible.json`](../../samples/bible/exemple.lyne-bible.json) — texte **fictif** généré par `tools/make-bible-sample.py`, sans rapport avec un texte biblique.
+
+## Structure (version 1)
+
+```json
+{
+  "format": "lyne-bible",
+  "version": 1,
+  "translation": {
+    "id": "identifiant-stable",
+    "name": "Nom complet de la traduction",
+    "abbreviation": "ABRÉV",
+    "language": "fr",
+    "source": "d'où vient le fichier",
+    "license": "licence ou autorisation",
+    "rightsStatus": "licensed"
+  },
+  "books": [
+    {
+      "osis": "John",
+      "name": "Jean",
+      "chapters": [
+        ["texte du verset 1", "texte du verset 2"],
+        ["chapitre 2, verset 1"]
+      ]
+    }
+  ]
+}
+```
+
+| Champ | Obligatoire | Règle |
+| --- | --- | --- |
+| `format` | oui | Exactement `lyne-bible` |
+| `version` | oui | `1` ; toute autre version est refusée |
+| `translation.name` | oui | Nom affiché |
+| `translation.id` | non | Identifiant stable ; réimporter le même identifiant remplace la traduction |
+| `translation.abbreviation` | non | Affichée en légende des diapositives ; à défaut, les six premiers caractères du nom |
+| `translation.language` | non | Code de langue (`fr`, `en`…) |
+| `translation.source`, `license` | non | Provenance et licence, conservées avec la traduction |
+| `translation.rightsStatus` | non | `owned`, `licensed`, `public-domain` ou `unknown`. Absent : Lyne avertit que le droit d'usage n'est pas renseigné |
+| `books[].osis` | oui | Identifiant OSIS du livre (`Gen`, `Exod`, … `Matt`, `John`, … `Rev`) parmi les 66 livres reconnus ; un identifiant inconnu ou en double fait échouer l'import |
+| `books[].name` | non | Nom du livre dans cette traduction ; à défaut, le nom français usuel |
+| `books[].chapters` | oui | Liste de chapitres ; chaque chapitre est la liste de ses versets, dans l'ordre. Le verset 1 est le premier élément |
+
+Un verset vide est accepté et ignoré à l'affichage. Une traduction partielle (quelques livres) est acceptée.
+
+## Ce que fait l'import
+
+- Le fichier est validé en entier avant toute écriture : une erreur n'importe rien et dit où elle se trouve (« Jean, chapitre 3 : une liste de versets est attendue »).
+- Les versets sont enregistrés dans la base locale. La recherche par mots parcourt le texte de la traduction choisie.
+- À l'ajout au déroulé, un passage est découpé à raison de deux versets par diapositive (moins si le texte est long).
+- Une référence se saisit librement : `Jean 3:16-18`, `Jn 3.16`, `1 Co 13`, `Ps 23` (chapitre entier). Un passage hors de la traduction importée est refusé avec le motif.
+
+## Limites
+
+- Une référence couvre un seul chapitre ; pas encore de passage à cheval sur deux chapitres.
+- Pas de mise en forme dans les versets (italique, notes, titres de section).
+- Seul le canon de 66 livres est reconnu ; les livres deutérocanoniques ne sont pas pris en charge.
+- Aucun convertisseur depuis d'autres formats (OSIS XML, USFM, Zefania) n'est fourni.

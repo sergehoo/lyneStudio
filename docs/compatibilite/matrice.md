@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.1 — 9 décembre 2026 (fin de Phase 0).**
+**Version de la matrice : 0.2 — 10 décembre 2026 (fin de Phase 1).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -18,21 +18,23 @@ Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du c
 | Outils | Xcode 26.4.1 (Apple clang 21.0.0), CMake 4.5.1, Ninja 1.13.2 |
 | Qt | 6.12.1 (Homebrew), backend multimédia AVFoundation (`libdarwinmediaplugin`) |
 | Lyne Studio | 0.1.0 |
+| Lyne Remote | 0.1.0 — Node 25.9.0, pnpm 11.1.1, React 19.3.1, Vite 8.4.2, TypeScript 7.0.2 |
 
 ## Systèmes d'exploitation
 
 | Système | Statut | Détail |
 | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre de la Phase 0 | 51 tests unitaires et 26 essais de bout en bout réussis |
+| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1 | 145 cas de tests (10 suites) et 26 essais de bout en bout sur la vraie application, tous réussis ; compilation « publication » depuis zéro vérifiée |
 | macOS sur Intel, versions antérieures de macOS | Non essayé | — |
-| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté. Repli : aucun ; portage prévu en Phase 1 |
+| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible pendant les Phases 0 et 1. Repli : aucun |
 
 ## Écrans et sorties
 
 | Matériel | Résolution / fréquence | Fonction essayée | Statut |
 | --- | --- | --- | --- |
 | Écran intégré du MacBook Air M4 | 2940 × 1912 px, 60 Hz, échelle ×2 | Détection, sortie en fenêtre de test | **Validé** |
-| Écran virtuel « Lyne Sim LED » (`CGVirtualDisplay`) | 1920 × 1080 px, 60 Hz | Détection comme second écran, plein écran sans bordure, plein écran système, débranchement et retour | **Simulé — non certifié** |
+| Écran virtuel « Lyne Sim LED » (`CGVirtualDisplay`) | 1920 × 1080 px, 60 Hz | Sortie Assemblée en plein écran sans bordure, noir, sécurité, vidéo, débranchement et retour avec service conservé | **Simulé — non certifié** |
+| Écran virtuel « Lyne Sim Retour » (`CGVirtualDisplay`) | 1280 × 720 px, 60 Hz | Retour scène distinct de l'Assemblée, message privé, mode miroir ; trois écrans en service à la fois | **Simulé — non certifié** |
 | Écran externe réel (HDMI, DisplayPort, USB-C) | — | — | Non essayé : aucun écran externe disponible |
 | Processeur LED, sortie SDI, NDI, carte de capture | — | — | Non essayé : aucun matériel ; aucun adaptateur écrit |
 
@@ -66,7 +68,7 @@ Fichiers synthétiques de `samples/media/`, testés par décodage réel avec Qt 
 - La liste de codecs que le backend **déclare** (AV1, Opus, Vorbis, Ogg…) n'est pas une garantie : seul le test de décodage fait foi. WebM/VP9 en est l'exemple.
 - Les essais portent sur du 720p et du 360p à 30 i/s. **1080p60, 4K, HDR, débits élevés et fichiers longs ne sont pas mesurés.**
 - Le backend AVFoundation de Qt ne donne ni codec ni cadence ; Lyne les lit directement auprès du système sur macOS. Sur Windows, cette identification reste à écrire.
-- Aucune conversion intégrée n'existe encore : Lyne indique la marche à suivre mais ne convertit pas.
+- **Conversion hors direct** : quand `ffmpeg` est installé sur le poste, Lyne propose de convertir un média illisible en H.264/AAC (MP4), teste le résultat et conserve l'original. Vérifié avec ffmpeg 8.1.1 (Homebrew) : `lyne-mire-vp9-opus.webm` converti, puis lu. Sans `ffmpeg`, Lyne indique la marche à suivre mais ne convertit pas. `ffmpeg` n'est pas livré avec Lyne (licences à trancher).
 
 ## Encodeurs et diffusion
 
@@ -77,6 +79,19 @@ Fichiers synthétiques de `samples/media/`, testés par décodage réel avec Qt 
 | Encodeur matériel | — | — | — | Non essayé : modèle pilote à choisir |
 
 Démarrer ou arrêter un flux n'est pas encore implémenté (Phase 2).
+
+## Télécommande Lyne Remote
+
+Protocole de contrôle local version 1. Tous les essais passent par la boucle locale du poste (`127.0.0.1`).
+
+| Client | Fonctions essayées | Statut |
+| --- | --- | --- |
+| Navigateur intégré de bureau (moteur Chromium), largeur d'écran 375 px | Page servie par Lyne Studio, jumelage par adresse de QR code et par saisie du code, mauvais code, confirmation sur le poste, rôles Régisseur et Assistant, Suivant, Noir, envoi d'un élément du déroulé, coupure et état hors ligne, session périmée après relance du serveur | **Validé** sur ce navigateur de bureau uniquement |
+| Client du protocole exécuté par Node 25.9 (même code que la page) | Essai de bout en bout contre le vrai serveur : jumelage, rôles, reprise par jeton, révocation, diffusion d'état, refus, coupure | **Validé** |
+| Safari sur iPhone / iPad, Chrome sur Android | — | **Non essayé** : aucun téléphone ni tablette, aucun essai sur un vrai réseau Wi-Fi |
+| Service worker et installation comme application | — | **Non vérifié** : le navigateur d'essai refuse les service workers, même avec un serveur de référence. Sur le réseau local en HTTP, les navigateurs ne les autorisent de toute façon pas |
+
+QR code de jumelage : généré par Lyne Studio (versions 1 à 9, niveau M) et relu dans les tests par le décodeur de macOS (CoreImage). La lecture par l'appareil photo d'un téléphone, à l'écran, n'a pas été essayée.
 
 ## Consoles audio, caméras, commutateurs vidéo
 
@@ -94,3 +109,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | Version | Date | Changement |
 | --- | --- | --- |
 | 0.1 | 2026-12-09 | Première matrice, fin de Phase 0 |
+| 0.2 | 2026-12-10 | Fin de Phase 1 : retour scène sur un second écran virtuel, conversion hors direct par ffmpeg, télécommande Lyne Remote |

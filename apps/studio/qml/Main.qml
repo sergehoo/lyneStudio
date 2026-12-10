@@ -132,6 +132,7 @@ ApplicationWindow {
             MenuSeparator { }
             MenuItem { text: qsTr("Importer un service (.lyne-show)…"); onTriggered: importShowDialog.open() }
             MenuItem { text: qsTr("Exporter le service (.lyne-show)…"); enabled: Live.serviceOpen; onTriggered: exportShowDialog.open() }
+            MenuItem { text: qsTr("Sauvegarder la base de la bibliothèque…"); onTriggered: backupDialog.open() }
             MenuSeparator { }
             MenuItem { text: qsTr("Raccourcis clavier…"); onTriggered: shortcutsDialog.open() }
             MenuItem { text: qsTr("Quitter"); onTriggered: window.close() }
@@ -236,6 +237,15 @@ ApplicationWindow {
         defaultSuffix: "lyne-show"
         nameFilters: [qsTr("Paquet Lyne (*.lyne-show)")]
         onAccepted: Studio.exportService(selectedFile)
+    }
+
+    FileDialog {
+        id: backupDialog
+        title: qsTr("Sauvegarder la base de la bibliothèque")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "sqlite"
+        nameFilters: [qsTr("Base Lyne Studio (*.sqlite)")]
+        onAccepted: Studio.backupLibrary(selectedFile)
     }
 
     FileDialog {

@@ -79,6 +79,10 @@ public:
     Q_INVOKABLE QVariantMap exportService(const QUrl &target);
     Q_INVOKABLE QVariantMap importShow(const QUrl &source);
 
+    // Copie cohérente de la base locale (services, chants, Bible, thèmes,
+    // réglages) dans un fichier choisi. Les fichiers médias n'y sont pas.
+    Q_INVOKABLE QVariantMap backupLibrary(const QUrl &target);
+
     // --- Déroulé : les ajouts se placent après l'élément sélectionné ---------------
     Q_INVOKABLE int addSong(const QString &songId);
     Q_INVOKABLE int addScripture(const QString &translationId, const QString &referenceText);

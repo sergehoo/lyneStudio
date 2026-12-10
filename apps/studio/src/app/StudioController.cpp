@@ -404,6 +404,27 @@ QVariantMap StudioController::importShow(const QUrl &source)
     return answer;
 }
 
+QVariantMap StudioController::backupLibrary(const QUrl &target)
+{
+    QString path = pathFromUrl(target);
+    if (!path.endsWith(QLatin1String(".sqlite"), Qt::CaseInsensitive))
+        path += QStringLiteral(".sqlite");
+
+    const bool ok = m_library->database().backupTo(path);
+    const QString message = ok
+        ? tr("Base sauvegardée : %1 (%2 Mo). Elle contient services, chants, Bible, thèmes et réglages ; "
+             "les fichiers médias n'y sont pas — exportez un service en .lyne-show pour les emporter.")
+              .arg(QFileInfo(path).fileName())
+              .arg(QFileInfo(path).size() / (1024.0 * 1024.0), 0, 'f', 1)
+        : tr("Sauvegarde impossible : %1").arg(m_library->database().lastError());
+    if (ok)
+        logInfo(kCategory, message);
+    else
+        logError(kCategory, message);
+    emit notice(ok ? QStringLiteral("info") : QStringLiteral("error"), message);
+    return { { QStringLiteral("ok"), ok }, { QStringLiteral("message"), message }, { QStringLiteral("path"), path } };
+}
+
 // --- Déroulé -------------------------------------------------------------------------------
 
 int StudioController::insertPosition() const

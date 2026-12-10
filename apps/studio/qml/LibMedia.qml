@@ -162,6 +162,18 @@ Item {
             }
         }
 
+        LButton {
+            objectName: "mediaAsBackgroundButton"
+            Layout.fillWidth: true
+            text: qsTr("Utiliser en fond de diapositive")
+            hint: qsTr("Ce média devient le fond de la diapositive sélectionnée ; « Thème » dans l'inspecteur le retire")
+            enabled: root.selectedId.length > 0 && root.selected.missing !== true && Live.selectedItem >= 0 && Live.selectedSlide >= 0
+            disabledReason: root.selectedId.length === 0 ? qsTr("Sélectionnez un média")
+                          : (root.selected.missing === true ? qsTr("Le fichier de ce média est introuvable")
+                                                            : qsTr("Sélectionnez une diapositive dans le déroulé"))
+            onClicked: Studio.setSlideBackground(Live.selectedItem, Live.selectedSlide, { type: "media", mediaId: root.selectedId })
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 6

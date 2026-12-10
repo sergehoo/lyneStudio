@@ -1,0 +1,101 @@
+# Utiliser Lyne Studio en régie
+
+Guide de l'opérateur pour la version de fin de Phase 1. Il décrit ce que font réellement les commandes ; ce qui n'existe pas encore est grisé dans l'application avec la phase prévue.
+
+## Les trois repères du direct
+
+| Repère | Couleur | Ce que c'est |
+| --- | --- | --- |
+| **EN DIRECT** | rouge | Ce que voit l'assemblée en ce moment |
+| **SUIVANT** | orange | Ce que « Suivant » enverra à l'antenne |
+| **Sélection** | bleu | Ce que vous regardez ou modifiez ; ne touche jamais l'antenne tant que vous ne l'envoyez pas |
+
+Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le direct sans rien changer à l'écran de l'assemblée.
+
+## Préparer un service
+
+1. **Nouveau service…** (barre supérieure ou menu Fichier). Chaque modification est enregistrée aussitôt sur le poste : il n'y a pas de bouton « Enregistrer ».
+2. Dans la **Bibliothèque** (panneau de gauche), ajoutez au déroulé :
+   - **Chants** — créez ou collez un chant ([format texte](formats/chant-texte.md)), puis « Ajouter au déroulé » ;
+   - **Bible** — importez une traduction que votre organisation a le droit d'utiliser ([format](formats/bible-json.md)), saisissez une référence (`Jean 3:16-18`) ou cherchez des mots ;
+   - **Médias** — importez image, vidéo ou son ; chaque fichier est **testé par décodage** avant d'être proposé ; un format non pris en charge est refusé avec son motif, et une conversion hors direct est proposée si `ffmpeg` est installé (l'original est conservé). « Utiliser en fond de diapositive » place le média choisi derrière le texte de la diapositive sélectionnée ;
+   - **Annonces** — annonce, compte à rebours ;
+   - **Section** et **Libre** dans le déroulé, pour structurer et pour des diapositives à la main.
+3. Glissez un élément de la bibliothèque dans le déroulé pour le placer, ou utilisez les flèches ▲ ▼. Dupliquer, masquer (« Suivant » saute l'élément), supprimer (avec confirmation, et annulable).
+4. **Inspecteur** (panneau de droite) : titre, thème, notes de régie de l'élément ; repère, notes de scène et fond de la diapositive (thème ou couleur) ; objets texte et forme (taille, couleur, alignement, position par valeurs). « Revenir au thème » retire les réglages propres à un objet.
+5. **Thèmes** : cinq thèmes intégrés ; dupliquez-en un pour créer le vôtre. Changer le thème du service rhabille toutes les diapositives.
+
+Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dernières modifications du service.
+
+## Régler les écrans
+
+Bouton **Écrans** (ou menu Affichage › Configuration des écrans et retour scène…).
+
+- Chaque écran détecté reçoit un rôle : **Aucune**, **Assemblée** ou **Retour scène**. L'écran qui porte la fenêtre de régie est signalé.
+- **Identifier** affiche un numéro sur chaque écran pendant 3 secondes ; **Tester** affiche une mire sur l'écran choisi pendant 5 secondes.
+- **Appliquer** ouvre les sorties ; **Annuler** abandonne les changements non appliqués ; **Restaurer la configuration précédente** reprend celle qui était en service avant la dernière application.
+- Sur un écran externe, la sortie s'ouvre en **plein écran sans bordure**. Sur l'écran de la régie, elle s'ouvre en fenêtre pour ne pas recouvrir le poste de travail. Si une sortie ne se place pas sur l'écran demandé, Lyne la referme et l'indique plutôt que d'afficher au mauvais endroit.
+- La configuration est retenue : au lancement suivant, les sorties se rouvrent sur les mêmes écrans s'ils sont présents.
+- **Écran débranché** : un bandeau vous avertit, le direct et le déroulé sont conservés, et la sortie reprend dès que l'écran revient.
+
+### Retour scène
+
+Dans la même fenêtre : ce que voit l'orateur — diapositive en cours, suivante, notes, horloge, minuterie — ou un **miroir** de l'assemblée. Un **message privé** peut lui être affiché sans toucher à l'écran de l'assemblée.
+
+## Conduire le direct
+
+| Commande | Raccourci d'origine | Effet |
+| --- | --- | --- |
+| Suivant | → ou Page suivante | Diapositive suivante à l'antenne |
+| Précédent | ← ou Page précédente | Diapositive précédente |
+| Envoyer en direct | Ctrl+Entrée | Met la sélection à l'antenne (double-clic sur une diapositive : idem) |
+| Noir | F12 | Écran noir immédiat ; rappuyer restaure exactement l'image |
+| Sécurité | F9 | Diapositive de sécurité aux couleurs du thème ; idem |
+| Effacer texte | Ctrl+T | Retire le texte, garde le fond |
+| Effacer média | — | Retire le média et arrête sa lecture |
+| Effacer tout | Ctrl+Maj+Retour arrière | Vide la sortie ; le déroulé et la position ne changent pas |
+| Lecture / pause du média | Ctrl+Espace | Sur le média à l'antenne |
+| Mode répétition | Ctrl+R | Les diapositives défilent en régie **sans atteindre la sortie publique** |
+
+Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide › Raccourcis clavier…** ; un doublon est refusé avec le nom de l'action qui l'utilise déjà.
+
+Une vidéo ou un son démarre à la mise à l'antenne. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
+
+Les boutons **Muet programme** et **Caméra secours** sont grisés : ils dépendent des intégrations audio et vidéo de la Phase 2.
+
+## Télécommande
+
+Bouton **Télécommande** : voir [le protocole](protocole-controle-local.md) et [Lyne Remote](../apps/remote/README.md).
+
+1. Cochez « Ouvrir au réseau local » si un téléphone doit se connecter, puis **Démarrer le serveur**.
+2. Sur le téléphone (même réseau), scannez le QR code, ou ouvrez l'adresse affichée et saisissez le code.
+3. Un bandeau « autoriser cet appareil ? » apparaît sur le poste : choisissez **Régisseur**, **Assistant** (précédent et suivant seulement), **Lecture seule**, ou **Refuser**.
+4. Les appareils jumelés sont listés avec leur rôle ; **Révoquer** en retire un, **Tout révoquer** les retire tous.
+
+La liaison n'est pas chiffrée : à n'utiliser que sur le réseau de la régie.
+
+## Reprise après un arrêt
+
+- Au lancement, le dernier service se rouvre.
+- S'il était à l'antenne, un bandeau propose de **reprendre à la même diapositive**. Rien n'est envoyé à l'écran sans votre accord.
+
+## Emporter et sauvegarder
+
+- **Fichier › Exporter le service (.lyne-show)…** : le service, ses thèmes personnels et ses médias dans un seul fichier ([format](formats/lyne-show.md)). L'import sur un autre poste n'écrase jamais rien.
+- **Fichier › Sauvegarder la base de la bibliothèque…** : copie de la base locale (services, chants, Bible, thèmes, réglages), sans les fichiers médias.
+- Avant toute mise à niveau du format de la base, Lyne en fait une copie de sauvegarde à côté d'elle ; une base créée par une version plus récente est refusée sans être modifiée.
+
+## Journal et état du poste
+
+- **Affichage › Journal technique** : tout ce qui s'est passé, horodaté ; **Exporter…** l'écrit dans un fichier. Aucun mot de passe, jeton ou clé n'y est inscrit.
+- La barre supérieure affiche la charge du processeur, la mémoire utilisée par Lyne et l'espace disque libre (en rouge quand il devient faible).
+- **Régie AV** : ports série détectés et connexion OBS en lecture seule (état du flux, scènes). Démarrer ou arrêter un flux viendra en Phase 2.
+
+## Où sont les données
+
+| Quoi | Où (macOS) |
+| --- | --- |
+| Base locale et médias copiés | `~/Library/Application Support/Lyne Presenter/Lyne Studio/bibliotheque/` |
+| Journaux | `~/Library/Application Support/Lyne Presenter/Lyne Studio/journaux/` |
+
+Rien n'est envoyé hors du poste : ni compte, ni cloud, ni télémétrie.

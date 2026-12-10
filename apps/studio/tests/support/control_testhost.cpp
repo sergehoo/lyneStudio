@@ -123,7 +123,10 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_UNIX
     QFile input;
-    input.open(stdin, QIODevice::ReadOnly | QIODevice::Unbuffered);
+    if (!input.open(stdin, QIODevice::ReadOnly | QIODevice::Unbuffered)) {
+        emitEvent(QStringLiteral("fatal"), { { QStringLiteral("error"), QStringLiteral("entrée standard illisible") } });
+        return 1;
+    }
     QSocketNotifier notifier(fileno(stdin), QSocketNotifier::Read);
     QObject::connect(&notifier, &QSocketNotifier::activated, &app, [&] {
         const QByteArray raw = input.readLine();
