@@ -39,13 +39,13 @@ class Station:
         return {"HTTP_X_LYNE_INSTALLATION": identifier, "HTTP_X_LYNE_TIMESTAMP": timestamp, "HTTP_X_LYNE_NONCE": nonce,
                 "HTTP_X_LYNE_SIGNATURE": self.sign(signed_message(identifier, method, path, timestamp, nonce, body))}
 
-    def get(self, path, **overrides):
-        return self.test.client.get(path, **{**self.headers("GET", path), **overrides})
+    def get(self, path, client=None, **overrides):
+        return (client or self.test.client).get(path, **{**self.headers("GET", path), **overrides})
 
-    def post(self, path, payload, key=None, **overrides):
+    def post(self, path, payload, key=None, client=None, **overrides):
         body = json.dumps(payload).encode()
         headers = {**self.headers("POST", path, body), "HTTP_IDEMPOTENCY_KEY": key or str(uuid.uuid4()), **overrides}
-        return self.test.client.post(path, data=body, content_type="application/json", **headers)
+        return (client or self.test.client).post(path, data=body, content_type="application/json", **headers)
 
 
 def operation(show_id, action, base, manifest, title="Culte", op_id=None):
@@ -238,6 +238,17 @@ class SyncOperationTests(ApiTestCase):
         merged = self.station.post(self.operations, {"operations": [operation(show_id, "revise", 2, {"v": 3, "fusion": True})]})
         self.assertEqual(merged.json()["results"][0]["revision"], 3)
 
+        # L'opération en conflit, représentée dans un nouveau lot (file rejouée), reste un conflit : jamais un 200.
+        # La révision courante indiquée est celle d'aujourd'hui, pas celle du premier refus.
+        stale = operation(show_id, "revise", 1, local, op_id=body["results"][0]["id"])
+        fresh = operation(uuid.uuid4(), "create", 0, {"v": 1}, "Autre service")
+        again = self.assertProblem(self.station.post(self.operations, {"operations": [stale, fresh]}), 409, "revision_conflict")
+        self.assertEqual((again["current_revision"], again["submitted_base_revision"]), (3, 1))
+        self.assertEqual([(result["result"], result.get("original_result")) for result in again["results"]],
+                         [("duplicate", "conflict"), ("applied", None)])
+        self.assertEqual(again["results"][0]["current_checksum"], checksum_of({"v": 3, "fusion": True}))
+        self.assertEqual(ShowRevision.objects.filter(show_id=show_id).count(), 3)
+
     def test_operations_are_idempotent_one_by_one(self):
         show_id = uuid.uuid4()
         create = operation(show_id, "create", 0, {"v": 1})
@@ -252,11 +263,39 @@ class SyncOperationTests(ApiTestCase):
         self.assertEqual(ShowRevision.objects.filter(show_id=show_id).count(), 2)
         self.assertEqual(SyncOperation.objects.count(), 2)
 
-        # Même identifiant d'opération pour un autre contenu, ou repris par un autre poste : rejeté.
+        # Même identifiant d'opération pour un autre contenu, une autre base, ou repris par un autre poste : rejeté.
         reused = dict(operation(show_id, "revise", 2, {"v": "autre"}), id=create["id"])
         self.assertEqual(self.station.post(self.operations, {"operations": [reused]}).json()["results"][0]["code"], "operation_id_reused")
+        other_base = dict(revise, base_revision=2)
+        self.assertEqual(self.station.post(self.operations, {"operations": [other_base]}).json()["results"][0]["code"], "operation_id_reused")
         self.assertEqual(self.second.post(self.operations, {"operations": [create]}).json()["results"][0]["code"], "operation_id_reused")
         self.assertEqual(ShowRevision.objects.filter(show_id=show_id).count(), 2)
+
+    def test_operation_identifiers_reveal_nothing_across_organizations(self):
+        bob = self.user("bob@exemple.org")
+        org_b = self.organization("Assemblée B", bob, "b")
+        station_b = Station(self, org_b)
+        shared_id = str(uuid.uuid4())
+        mine = operation(uuid.uuid4(), "create", 0, {"v": "A"}, op_id=shared_id)
+        theirs = operation(uuid.uuid4(), "create", 0, {"v": "B"}, op_id=shared_id)
+        self.assertEqual(self.station.post(self.operations, {"operations": [mine]}).json()["results"][0]["result"], "applied")
+        # Le même identifiant, envoyé par le poste d'une autre organisation, est traité pour lui-même.
+        answer = station_b.post(f"/api/v1/organizations/{org_b.id}/sync/operations", {"operations": [theirs]})
+        self.assertEqual(answer.json()["results"][0]["result"], "applied")
+        self.assertEqual(Show.objects.filter(organization=org_b).count(), 1)
+        self.assertEqual(SyncOperation.objects.filter(operation_id=shared_id).count(), 2)
+
+    def test_an_oversized_request_is_refused_before_being_read(self):
+        from django.conf import settings
+
+        padding = "x" * (settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1)
+        body = self.assertProblem(self.station.post(self.operations, {"operations": [], "remplissage": padding}), 413, "request_too_large")
+        self.assertEqual(body["max_bytes"], settings.DATA_UPLOAD_MAX_MEMORY_SIZE)
+        self.login(self.owner)
+        response = self.client.post(f"/api/v1/organizations/{self.org.id}/shows", {"title": "Trop gros", "manifest": {"remplissage": padding}},
+                                    format="json")
+        self.assertProblem(response, 413, "request_too_large")
+        self.assertEqual(Show.objects.count(), 0)
 
     def test_invalid_operations_are_rejected_without_blocking_the_others(self):
         show_id = uuid.uuid4()

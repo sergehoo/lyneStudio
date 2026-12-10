@@ -23,7 +23,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import audit, p256
+from . import audit, locks, p256
 from .idempotency import idempotent
 from .models import (
     AuditEvent,
@@ -84,6 +84,7 @@ def paginated(view, request, queryset, serializer_class):
 
 
 def log_change(organization, resource_type: str, resource_id, revision: int, change: str) -> None:
+    locks.hold_changes(organization)  # déjà tenu par la vue ; repris ici pour qu'aucune écriture n'y échappe
     ChangeLogEntry.objects.create(organization=organization, resource_type=resource_type, resource_id=resource_id,
                                   revision=revision, change=change)
 
@@ -356,6 +357,7 @@ class ShowListView(APIView):
         fields = {"organization": membership.organization, "title": data.validated_data["title"], "created_by": request.user}
         if "id" in data.validated_data:
             fields["id"] = data.validated_data["id"]
+        locks.hold_changes(membership.organization)
         try:
             with transaction.atomic():
                 show = Show.objects.create(**fields)
@@ -385,6 +387,7 @@ class ShowRevisionView(APIView):
     @idempotent
     def post(self, request, org_id, show_id):
         membership = access(request.user, org_id, "shows.write")
+        locks.hold_changes(membership.organization)
         show = show_or_404(membership.organization, show_id, lock=True)
         data = RevisionCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
@@ -502,6 +505,7 @@ class AssetCompleteView(APIView):
     @idempotent
     def post(self, request, org_id, asset_id):
         membership = access(request.user, org_id, "assets.write")
+        locks.hold_changes(membership.organization)
         asset = LibraryAsset.objects.select_for_update().filter(pk=asset_id, organization=membership.organization).first()
         if asset is None:
             raise Problem(404, "not_found", "Ressource introuvable", "Ce média n'existe pas dans cette organisation.")

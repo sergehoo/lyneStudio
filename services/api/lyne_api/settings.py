@@ -49,6 +49,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "core.middleware.AdminOriginsMiddleware",
+    "core.middleware.BodyLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -153,7 +154,7 @@ LYNE_PROBLEM_BASE = os.environ.get("LYNE_PROBLEM_BASE", "https://api.lyne.exampl
 LYNE_MEDIA_ROOT = Path(os.environ.get("LYNE_MEDIA_ROOT", str(BASE_DIR / "var" / "media")))
 LYNE_UPLOAD_MAX_BYTES = int(os.environ.get("LYNE_UPLOAD_MAX_BYTES", str(2 * 1024 * 1024 * 1024)))
 LYNE_UPLOAD_URL_SECONDS = 15 * 60
-DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024  # corps JSON ; les médias passent en flux
+DATA_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024  # corps JSON (un manifeste : 1 Mio au plus) ; les médias passent en flux
 
 LOGGING = {
     "version": 1,

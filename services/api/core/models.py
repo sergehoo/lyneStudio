@@ -300,7 +300,8 @@ class SyncOperation(models.Model):
         CONFLICT = "conflict"
         REJECTED = "rejected"
 
-    id = models.UUIDField(primary_key=True)  # fourni par le poste, stable d'un envoi à l'autre
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    operation_id = models.UUIDField()  # fourni par le poste, stable d'un envoi à l'autre
     installation = models.ForeignKey(StudioInstallation, on_delete=models.CASCADE, related_name="operations")
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
     resource_type = models.CharField(max_length=24)
@@ -311,6 +312,10 @@ class SyncOperation(models.Model):
     result = models.CharField(max_length=16, choices=Result.choices)
     detail = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # Propre à l'organisation : un identifiant ne dit rien de ce qu'une autre organisation a envoyé.
+        constraints = [models.UniqueConstraint(fields=["organization", "operation_id"], name="one_result_per_sync_operation")]
 
 
 class IdempotencyRecord(models.Model):

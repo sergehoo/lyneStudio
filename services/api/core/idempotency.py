@@ -5,6 +5,7 @@ from functools import wraps
 from django.db import IntegrityError, transaction
 from rest_framework.response import Response
 
+from . import locks
 from .models import IdempotencyRecord, StudioInstallation, canonical_json
 from .problems import PROBLEM_CONTENT_TYPE, Problem
 
@@ -27,6 +28,9 @@ def idempotent(view_method):
         request_hash = hashlib.sha256(canonical_json(request.data).encode("utf-8")).hexdigest()
         scope = {"actor": actor_label(request), "method": request.method, "path": request.path, "key": key}
 
+        # Deux envois simultanés de la même requête passent l'un après l'autre :
+        # le second trouve la réponse du premier au lieu de refaire le travail.
+        locks.hold(locks.IDEMPOTENCY, "\x1f".join(scope.values()))
         known = IdempotencyRecord.objects.filter(**scope).first()
         if known is not None:
             if known.request_hash != request_hash:

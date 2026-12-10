@@ -29,7 +29,8 @@ Ajouts par rapport au tableau de la préparation technique, nécessaires pour qu
 - **Révisions immuables.** Modifier un service crée une révision rattachée à sa révision parente. Un déclencheur PostgreSQL refuse toute modification ou suppression d'une révision, quel que soit le code qui écrit.
 - **Concurrence explicite.** `ETag` à la lecture, `If-Match` et `base_revision` à l'écriture. Si la base n'est plus courante : `409 revision_conflict`, avec la révision courante ; rien n'est écrasé ni enregistré à moitié.
 - **Idempotence.** `Idempotency-Key` est obligatoire pour publier une révision, finaliser un média et envoyer un lot de synchronisation : une requête rejouée reçoit la réponse d'origine ; la même clé pour une autre requête est refusée. Chaque opération de synchronisation porte en plus son propre identifiant stable.
-- **Synchronisation hors ligne d'abord.** Le poste rejoue sa file ; le serveur répond pour chaque opération `applied`, `duplicate`, `conflict` ou `rejected`. Un lot qui contient un conflit répond 409 et détaille chaque opération.
+- **Synchronisation hors ligne d'abord.** Le poste rejoue sa file ; le serveur répond pour chaque opération `applied`, `duplicate`, `conflict` ou `rejected`. Un lot qui contient un conflit répond 409 et détaille chaque opération ; les autres opérations du lot sont traitées normalement. Une opération en conflit ou rejetée est close : représentée telle quelle, elle reçoit la même issue (et de nouveau un 409 pour un conflit) ; après fusion, le poste publie une **nouvelle** opération au-dessus de la révision courante. L'identifiant d'une opération est propre à l'organisation.
+- **Fil des changements sans trou.** Les écritures d'une même organisation passent une à une (verrou applicatif PostgreSQL) : un poste qui suit le fil par curseur ne peut pas sauter un changement validé en retard.
 - **Postes authentifiés par leur clé.** Chaque requête de synchronisation est signée (ECDSA P-256) par la clé privée du poste, dont le serveur ne connaît que la clé publique. Méthode, chemin, corps, date et aléa sont signés : une requête ne peut être ni altérée, ni rejouée, ni présentée plus de cinq minutes après. La vérification est confiée à la bibliothèque `cryptography`.
 - **Médias.** Annonce (taille, type, SHA-256, droits déclarés), adresse de téléversement temporaire et signée, contenu lu en flux sans dépasser la taille annoncée, puis vérification de la taille et de l'empreinte. Un contenu qui diffère de l'annonce est supprimé.
 - **Audit en ajout seul**, garanti par un déclencheur PostgreSQL, aux métadonnées minimales : jamais de mot de passe, de clé, de signature ni de contenu de service.
@@ -54,7 +55,7 @@ tools/dev-postgres.sh start
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py migrate
 ```
 
-Essais (55 cas, sur PostgreSQL) :
+Essais (61 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
@@ -99,6 +100,8 @@ Sans variable, les réglages sont ceux de la production : HTTPS exigé, cookies 
 | `LYNE_MEDIA_ROOT` | Dossier des médias (stockage local) |
 | `LYNE_UPLOAD_MAX_BYTES` | Taille maximale d'un média (2 Gio par défaut) |
 
+Hors médias, un corps de requête de plus de 4 Mio est refusé (`413 request_too_large`) avant d'être lu ; un manifeste de service est limité à 1 Mio et un lot de synchronisation à 50 opérations.
+
 ## Organisation
 
 | Fichier | Rôle |
@@ -108,7 +111,7 @@ Sans variable, les réglages sont ceux de la production : HTTPS exigé, cookies 
 | `core/permissions.py` | Rôles, permissions nommées, accès par appartenance |
 | `core/views.py`, `core/sync.py` | Points d'entrée |
 | `core/installation_auth.py`, `core/signatures.py` | Requêtes signées des postes |
-| `core/idempotency.py`, `core/problems.py`, `core/audit.py`, `core/storage.py` | Idempotence, erreurs, audit, stockage des médias |
+| `core/idempotency.py`, `core/locks.py`, `core/problems.py`, `core/audit.py`, `core/storage.py` | Idempotence, verrous, erreurs, audit, stockage des médias |
 | `core/tests/` | Essais, dont le cloisonnement entre organisations |
 
 ## Limites connues
@@ -121,3 +124,5 @@ Sans variable, les réglages sont ceux de la production : HTTPS exigé, cookies 
 - **Identité** : comptes Django locaux. Le choix d'un fournisseur d'identité (OIDC) reste ouvert et ne change pas le protocole local.
 - **Non décidés** : limites de stockage, durée de conservation de l'audit, suppression d'une organisation (aucun point d'entrée ne supprime une organisation, un service ou une révision).
 - **Limitation de débit** : seule la connexion est limitée, avec le cache en mémoire de Django (par processus).
+- **Signature des postes** : le nom du serveur n'entre pas dans le message signé. Un poste inscrit avec la même clé sur deux serveurs (essai et production, par exemple) devrait utiliser deux clés.
+- **Charge** : les essais d'accès simultanés portent sur quelques postes ; aucune mesure de charge n'a été faite. Les écritures d'une organisation étant traitées une à une, le débit d'écriture par organisation est volontairement limité.

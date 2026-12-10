@@ -6,12 +6,13 @@ conflit n'écrase rien : le poste garde son contenu local et la révision
 courante lui est indiquée.
 """
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import serializers as drf_serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import audit
+from . import audit, locks
 from .idempotency import idempotent
 from .installation_auth import InstallationSignatureAuthentication
 from .models import ChangeLogEntry, Show, ShowRevision, SyncOperation, checksum_of
@@ -67,11 +68,14 @@ class SyncChangesView(InstallationView):
         has_more = len(entries) > limit
         entries = entries[:limit]
 
-        revisions = {
-            (revision.show_id, revision.number): revision
-            for revision in ShowRevision.objects.select_related("show").filter(
-                show__organization=organization, show_id__in=[entry.resource_id for entry in entries if entry.resource_type == "show"])
-        }
+        wanted = Q()
+        for entry in entries:
+            if entry.resource_type == "show" and entry.revision > 0:
+                wanted |= Q(show_id=entry.resource_id, number=entry.revision)
+        revisions = {}
+        if wanted:
+            found = ShowRevision.objects.select_related("show").filter(wanted, show__organization=organization)
+            revisions = {(revision.show_id, revision.number): revision for revision in found}
         changes = []
         for entry in entries:
             change = {"seq": entry.id, "resource": entry.resource_type, "resource_id": str(entry.resource_id),
@@ -100,8 +104,12 @@ class SyncOperationsView(InstallationView):
         batch = SyncBatchSerializer(data=request.data)
         batch.is_valid(raise_exception=True)
 
+        # Les écritures d'une organisation passent une à une : le fil des changements reste ordonné,
+        # et la même opération présentée deux fois en même temps n'est appliquée qu'une fois.
+        locks.hold_changes(organization)
         results = [self._apply(organization, installation, operation) for operation in batch.validated_data["operations"]]
-        conflict = next((result for result in results if result["result"] == "conflict"), None)
+        # Un conflit déjà signalé reste un conflit quand l'opération est représentée : jamais un 200.
+        conflict = next((result for result in results if "conflict" in (result["result"], result.get("original_result"))), None)
         if conflict is None:
             return Response({"results": results})
         body = problem_body(request, 409, "revision_conflict", "La révision du service a changé",
@@ -114,13 +122,19 @@ class SyncOperationsView(InstallationView):
         operation_id = operation["id"]
         outcome = {"id": str(operation_id), "resource_id": str(operation["resource_id"])}
 
-        known = SyncOperation.objects.filter(pk=operation_id).first()
+        known = SyncOperation.objects.filter(organization=organization, operation_id=operation_id).first()
         if known is not None:
-            if known.installation_id != installation.id or known.checksum != operation["checksum"]:
+            same = (known.installation_id == installation.id and known.checksum == operation["checksum"]
+                    and known.resource_id == operation["resource_id"] and known.action == operation["action"]
+                    and known.base_revision == operation["base_revision"])
+            if not same:
                 return {**outcome, "result": "rejected", "code": "operation_id_reused",
                         "detail": "Cet identifiant d'opération a déjà servi pour une autre opération."}
             # Déjà traitée : on rend son issue d'origine, sans rien rejouer.
-            return {**outcome, **known.detail, "result": "duplicate", "original_result": known.result}
+            detail = dict(known.detail)
+            if known.result == SyncOperation.Result.CONFLICT:
+                detail.update(self._current(organization, known.resource_id))  # la révision a pu avancer depuis
+            return {**outcome, **detail, "result": "duplicate", "original_result": known.result}
 
         if checksum_of(operation["manifest"]) != operation["checksum"]:
             return self._record(organization, installation, operation, outcome, "rejected", code="checksum_mismatch",
@@ -165,8 +179,16 @@ class SyncOperationsView(InstallationView):
                                     title=operation.get("title"))
         return {"revision": revision.number, "checksum": revision.checksum}
 
+    @staticmethod
+    def _current(organization, show_id) -> dict:
+        show = Show.objects.filter(pk=show_id, organization=organization).first()
+        if show is None:
+            return {}
+        current = show.revisions.filter(number=show.current_revision_number).first()
+        return {"current_revision": show.current_revision_number, "current_checksum": current.checksum if current else None}
+
     def _record(self, organization, installation, operation, outcome, result, **detail) -> dict:
-        SyncOperation.objects.create(id=operation["id"], installation=installation, organization=organization,
+        SyncOperation.objects.create(operation_id=operation["id"], installation=installation, organization=organization,
                                      resource_type=operation["resource"], resource_id=operation["resource_id"],
                                      action=operation["action"], base_revision=operation["base_revision"],
                                      checksum=operation["checksum"], result=result, detail=detail)
