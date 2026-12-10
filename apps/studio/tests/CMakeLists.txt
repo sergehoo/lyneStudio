@@ -27,6 +27,7 @@ lyne_add_test(tst_ecdsa)
 lyne_add_test(tst_tls_identity)
 lyne_add_test(tst_canonical_json)
 lyne_add_test(tst_installation_key)
+lyne_add_test(tst_sync_store)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

@@ -87,15 +87,14 @@ private slots:
 
     void newDatabaseRecordsItsMigrations()
     {
-        QCOMPARE(m_database->schemaVersion(), 2);
+        QCOMPARE(m_database->schemaVersion(), Database::kSchemaVersion);
         QSqlQuery query(m_database->handle());
         QVERIFY(query.exec("SELECT version, applied_at FROM schema_migrations ORDER BY version"));
-        QVERIFY(query.next());
-        QCOMPARE(query.value(0).toInt(), 1);
-        QVERIFY(!query.value(1).toString().isEmpty());
-        QVERIFY(query.next());
-        QCOMPARE(query.value(0).toInt(), 2);
-        QVERIFY(!query.value(1).toString().isEmpty());
+        for (int version = 1; version <= Database::kSchemaVersion; ++version) {
+            QVERIFY(query.next());
+            QCOMPARE(query.value(0).toInt(), version);
+            QVERIFY(!query.value(1).toString().isEmpty());
+        }
         QVERIFY(!query.next());
     }
 
@@ -114,7 +113,7 @@ private slots:
 
         Database upgraded;
         QVERIFY2(upgraded.open(path), qPrintable(upgraded.lastError()));
-        QCOMPARE(upgraded.schemaVersion(), 2);
+        QCOMPARE(upgraded.schemaVersion(), Database::kSchemaVersion);
 
         // Filet : la base d'origine a été copiée avant d'être touchée, et la copie est restée en version 1.
         QVERIFY(!upgraded.lastBackupPath().isEmpty());
@@ -130,14 +129,17 @@ private slots:
         QVERIFY(query.exec("SELECT value FROM settings WHERE key = 'app.lastServiceId'") && query.next());
         QCOMPARE(query.value(0).toString(), QString("service-42"));
 
-        // Le registre dit vrai : la version 1 était là avant lui (sans date), la 2 vient d'être appliquée.
+        // Le registre dit vrai : la version 1 était là avant lui (sans date), les suivantes viennent d'être appliquées.
         QVERIFY(query.exec("SELECT version, applied_at FROM schema_migrations ORDER BY version"));
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(), 1);
         QCOMPARE(query.value(1).toString(), QString());
-        QVERIFY(query.next());
-        QCOMPARE(query.value(0).toInt(), 2);
-        QVERIFY(!query.value(1).toString().isEmpty());
+        for (int version = 2; version <= Database::kSchemaVersion; ++version) {
+            QVERIFY(query.next());
+            QCOMPARE(query.value(0).toInt(), version);
+            QVERIFY(!query.value(1).toString().isEmpty());
+        }
+        QVERIFY(!query.next());
 
         // Les nouvelles tables sont utilisables.
         RemoteDeviceStore store(&upgraded);
@@ -149,7 +151,7 @@ private slots:
         Database again;
         QVERIFY(again.open(path));
         QVERIFY(again.lastBackupPath().isEmpty());
-        QCOMPARE(again.schemaVersion(), 2);
+        QCOMPARE(again.schemaVersion(), Database::kSchemaVersion);
     }
 
     // --- Appareils jumelés -----------------------------------------------------------

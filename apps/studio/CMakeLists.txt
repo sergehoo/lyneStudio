@@ -28,6 +28,8 @@ set(LYNE_CORE_SOURCES
     src/data/ShowPackage.cpp
     src/data/RemoteDevices.h
     src/data/RemoteDevices.cpp
+    src/data/SyncStore.h
+    src/data/SyncStore.cpp
     src/app/StudioController.h
     src/app/StudioController.cpp
     src/data/Model.h

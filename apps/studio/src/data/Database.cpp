@@ -158,6 +158,59 @@ QList<QStringList> Database::migrations()
             QStringLiteral("CREATE TRIGGER control_audit_no_delete BEFORE DELETE ON control_audit_events"
                            " BEGIN SELECT RAISE(ABORT, 'journal de controle en ajout seul'); END"),
         },
+
+        // --- Version 3 : synchronisation avec Lyne Admin ------------------------------
+        // La clé privée du poste n'est pas ici : elle reste dans le Trousseau.
+        {
+            // Le lien du poste avec une organisation : zéro ou une ligne.
+            QStringLiteral("CREATE TABLE sync_link ("
+                           " id INTEGER PRIMARY KEY CHECK (id = 1),"
+                           " server_url TEXT NOT NULL,"
+                           " organization_id TEXT NOT NULL,"
+                           " organization_name TEXT NOT NULL DEFAULT '',"
+                           " installation_id TEXT NOT NULL,"
+                           " installation_name TEXT NOT NULL DEFAULT '',"
+                           " key_label TEXT NOT NULL,"
+                           " key_fingerprint TEXT NOT NULL DEFAULT '',"
+                           " change_cursor INTEGER NOT NULL DEFAULT 0,"
+                           " status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),"
+                           " linked_at TEXT NOT NULL,"
+                           " last_sync_at TEXT NOT NULL DEFAULT '',"
+                           " last_error TEXT NOT NULL DEFAULT '')"),
+
+            // Où en est chaque service par rapport au serveur. Une révision reçue
+            // mais pas encore appliquée (conflit, service ouvert) est gardée ici.
+            QStringLiteral("CREATE TABLE sync_services ("
+                           " service_id TEXT PRIMARY KEY,"
+                           " base_revision INTEGER NOT NULL DEFAULT 0,"
+                           " base_checksum TEXT NOT NULL DEFAULT '',"
+                           " local_checksum TEXT NOT NULL DEFAULT '',"
+                           " state TEXT NOT NULL DEFAULT 'synced'"
+                           "   CHECK (state IN ('synced', 'conflict', 'update', 'rejected', 'ignored')),"
+                           " remote_revision INTEGER NOT NULL DEFAULT 0,"
+                           " remote_checksum TEXT NOT NULL DEFAULT '',"
+                           " remote_title TEXT NOT NULL DEFAULT '',"
+                           " remote_manifest TEXT NOT NULL DEFAULT '',"
+                           " message TEXT NOT NULL DEFAULT '',"
+                           " updated_at TEXT NOT NULL)"),
+
+            // File d'envoi : chaque publication y est figée avec un identifiant
+            // stable, et y reste tant que le serveur n'a pas répondu.
+            QStringLiteral("CREATE TABLE sync_outbox ("
+                           " seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+                           " operation_id TEXT NOT NULL UNIQUE,"
+                           " service_id TEXT NOT NULL,"
+                           " action TEXT NOT NULL CHECK (action IN ('create', 'revise')),"
+                           " base_revision INTEGER NOT NULL,"
+                           " title TEXT NOT NULL,"
+                           " manifest TEXT NOT NULL,"
+                           " checksum TEXT NOT NULL,"
+                           " created_at TEXT NOT NULL,"
+                           " attempts INTEGER NOT NULL DEFAULT 0,"
+                           " last_attempt_at TEXT NOT NULL DEFAULT '',"
+                           " last_error TEXT NOT NULL DEFAULT '')"),
+            QStringLiteral("CREATE INDEX sync_outbox_by_service ON sync_outbox(service_id)"),
+        },
     };
 }
 
