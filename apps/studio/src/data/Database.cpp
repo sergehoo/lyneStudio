@@ -93,6 +93,71 @@ QList<QStringList> Database::migrations()
 
             QStringLiteral("CREATE INDEX services_by_update ON services(updated_at DESC)"),
         },
+
+        // --- Version 2 : télécommandes jumelées, sessions et journal de contrôle ---
+        // Aucun secret n'est stocké : ni clé privée, ni jeton, ni code en clair.
+        {
+            QStringLiteral("CREATE TABLE schema_migrations ("
+                           " version INTEGER PRIMARY KEY,"
+                           " applied_at TEXT NOT NULL)"),
+
+            QStringLiteral("CREATE TABLE paired_devices ("
+                           " id TEXT PRIMARY KEY,"
+                           " installation_id TEXT NOT NULL,"
+                           " name TEXT NOT NULL,"
+                           " platform TEXT NOT NULL DEFAULT '',"
+                           " public_key TEXT NOT NULL,"
+                           " key_fingerprint TEXT NOT NULL,"
+                           " role TEXT NOT NULL,"
+                           " scopes_json TEXT NOT NULL DEFAULT '[]',"
+                           " status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),"
+                           " paired_at TEXT NOT NULL,"
+                           " last_seen_at TEXT NOT NULL DEFAULT '',"
+                           " revoked_at TEXT NOT NULL DEFAULT '',"
+                           " auth_epoch INTEGER NOT NULL DEFAULT 1)"),
+            QStringLiteral("CREATE UNIQUE INDEX paired_devices_by_key ON paired_devices(installation_id, key_fingerprint)"),
+            QStringLiteral("CREATE INDEX paired_devices_by_status ON paired_devices(installation_id, status)"),
+
+            QStringLiteral("CREATE TABLE pending_pairings ("
+                           " id TEXT PRIMARY KEY,"
+                           " secret_hash TEXT NOT NULL,"
+                           " code_hash TEXT NOT NULL DEFAULT '',"
+                           " requested_name TEXT NOT NULL DEFAULT '',"
+                           " requested_platform TEXT NOT NULL DEFAULT '',"
+                           " requested_public_key TEXT NOT NULL DEFAULT '',"
+                           " created_at TEXT NOT NULL,"
+                           " expires_at TEXT NOT NULL,"
+                           " attempt_count INTEGER NOT NULL DEFAULT 0,"
+                           " status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN"
+                           " ('pending', 'awaiting_approval', 'approved', 'refused', 'expired', 'locked', 'superseded')))"),
+            QStringLiteral("CREATE INDEX pending_pairings_by_expiry ON pending_pairings(expires_at)"),
+
+            QStringLiteral("CREATE TABLE remote_sessions ("
+                           " id TEXT PRIMARY KEY,"
+                           " device_id TEXT NOT NULL REFERENCES paired_devices(id) ON DELETE CASCADE,"
+                           " connected_at TEXT NOT NULL,"
+                           " last_seen_at TEXT NOT NULL,"
+                           " closed_at TEXT NOT NULL DEFAULT '',"
+                           " close_reason TEXT NOT NULL DEFAULT '')"),
+            QStringLiteral("CREATE INDEX remote_sessions_by_device ON remote_sessions(device_id, connected_at)"),
+
+            // Journal en ajout seul : les déclencheurs refusent toute modification ou suppression.
+            QStringLiteral("CREATE TABLE control_audit_events ("
+                           " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                           " device_id TEXT NOT NULL DEFAULT '',"
+                           " event_type TEXT NOT NULL,"
+                           " command_id TEXT,"
+                           " outcome TEXT NOT NULL DEFAULT '',"
+                           " created_at TEXT NOT NULL,"
+                           " metadata_json TEXT NOT NULL DEFAULT '{}')"),
+            QStringLiteral("CREATE INDEX control_audit_by_device ON control_audit_events(device_id, created_at)"),
+            QStringLiteral("CREATE UNIQUE INDEX control_audit_by_command ON control_audit_events(command_id)"
+                           " WHERE command_id IS NOT NULL"),
+            QStringLiteral("CREATE TRIGGER control_audit_no_update BEFORE UPDATE ON control_audit_events"
+                           " BEGIN SELECT RAISE(ABORT, 'journal de controle en ajout seul'); END"),
+            QStringLiteral("CREATE TRIGGER control_audit_no_delete BEFORE DELETE ON control_audit_events"
+                           " BEGIN SELECT RAISE(ABORT, 'journal de controle en ajout seul'); END"),
+        },
     };
 }
 
@@ -271,6 +336,21 @@ bool Database::migrate(int fromVersion)
                 db.rollback();
                 return false;
             }
+        }
+    }
+
+    // Registre des migrations (tenu depuis la version 2). Les versions déjà
+    // en place avant sa création y figurent sans date.
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    for (int version = 1; version <= kSchemaVersion; ++version) {
+        QSqlQuery record(db);
+        record.prepare(QStringLiteral("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)"));
+        record.addBindValue(version);
+        record.addBindValue(version > fromVersion ? now : QStringLiteral(""));
+        if (!record.exec()) {
+            m_lastError = tr("Registre des migrations non mis à jour : %1").arg(record.lastError().text());
+            db.rollback();
+            return false;
         }
     }
 
