@@ -13,14 +13,16 @@
         │        │                        session de direct                          │
         │        │                    ┌─────────┼──────────┐                         │
         │   fenêtres de sortie ◄── rendu   moteur média   serveur de contrôle        │
-        │   (Assemblée, retour scène)                      + page Lyne Remote (HTTP) │
+        │   (Assemblée, retour scène)                      + page Lyne Remote        │
         │                                                                            │
         │   adaptateurs matériels ──► OBS (lecture), ports série                     │
         └─────────────────────────────────────────┬──────────────────────────────────┘
-                                                  │ réseau local, jumelage confirmé sur le poste
+                                                  │ réseau local en WSS/HTTPS uniquement,
+                                                  │ appareil approuvé sur le poste
                               Lyne Remote (PWA React/TypeScript, servie par le poste)
 
-                    Lyne Admin, Lyne Audience, API cloud — Phase 2      Service IA — Phase 3
+        API Lyne Admin (Django, PostgreSQL) — hors du chemin du direct ; Lyne Studio ne l'appelle pas encore
+        Interface Lyne Admin, Lyne Audience — à venir                        Service IA — Phase 3
 ```
 
 Règle de base : tout ce qui est nécessaire pour avancer une diapositive vit dans le processus Lyne Studio et sur le disque du poste. Le réseau, la télécommande, le cloud et l'IA sont des périphéries qui peuvent tomber sans toucher à la projection.

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | **État** | **En attente** — la décision ne peut être prise qu'après les essais sur téléphones réels ([protocole d'essai](../phase-2/essai-telephones.md)) |
-| **Date** | 11 décembre 2026 |
+| **Date** | 10 décembre 2026 |
 | **Décideur** | Le propriétaire du projet |
 | **Référence** | [Préparation technique de la Phase 2](../phase-2/preparation-technique.md), sections 1, 2, 3.1 et 7 (étape 2.1) |
 

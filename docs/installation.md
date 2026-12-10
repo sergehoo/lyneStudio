@@ -1,6 +1,6 @@
 # Installation et développement
 
-Deux composants se compilent aujourd'hui : **Lyne Studio** (régie native) et **Lyne Remote** (télécommande web, servie par Lyne Studio). Lyne Admin, Lyne Audience, l'API et le service IA ne sont pas commencés.
+Trois composants existent aujourd'hui : **Lyne Studio** (régie native), **Lyne Remote** (télécommande web, servie par Lyne Studio) et l'**API Lyne Admin** (service Django, facultatif : il n'est pas nécessaire pour projeter). L'interface Lyne Admin, Lyne Audience et le service IA ne sont pas commencés.
 
 ## macOS — procédure vérifiée
 
@@ -69,19 +69,19 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 10 suites, 145 cas, environ 25 s) :
+Tests de Lyne Studio (Qt Test, 13 suites, 185 cas, environ 40 s) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Tests de Lyne Remote (26 cas, exécutés directement par Node) :
+Tests de Lyne Remote (33 cas, exécutés directement par Node) :
 
 ```bash
 cd apps/remote && pnpm test
 ```
 
-Essai de bout en bout de la télécommande contre le vrai serveur de contrôle (demande que Lyne Studio soit compilé, pour l'hôte d'essai `lyne-control-testhost`) :
+Essais de bout en bout de la télécommande contre le vrai serveur de contrôle : un parcours sur ce poste, un parcours en liaison chiffrée avec une autorité de test créée par `openssl` (demande que Lyne Studio soit compilé, pour l'hôte d'essai `lyne-control-testhost`) :
 
 ```bash
 cd apps/remote && pnpm e2e
@@ -93,7 +93,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest dure environ deux minutes, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (28 essais) dure environ deux minutes, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 
@@ -109,7 +109,7 @@ build/macos-debug/tools/simulators/lyne-obs-sim --port 4455 --password essai
 build/macos-debug/tools/simulators/lyne-virtual-display --name "Lyne Sim LED" --width 1920 --height 1080 --hz 60
 ```
 
-Télécommande sans téléphone : dans Lyne Studio, ouvrez **Télécommande**, démarrez le serveur sans l'ouvrir au réseau, puis ouvrez dans un navigateur du poste l'adresse affichée (`http://127.0.0.1:48621/`) et saisissez le code.
+Télécommande sans téléphone : dans Lyne Studio, ouvrez **Télécommande**, démarrez le serveur sans l'ouvrir au réseau, puis ouvrez dans un navigateur du poste l'adresse affichée (`http://127.0.0.1:48621/`), saisissez le code de secours et approuvez la demande qui apparaît sur le poste.
 
 Contenus d'exemple à importer : `samples/chants/chant-exemple.txt`, `samples/bible/exemple.lyne-bible.json` (texte fictif), `samples/media/`.
 
@@ -119,11 +119,40 @@ Contenus d'exemple à importer : `samples/chants/chant-exemple.txt`, `samples/bi
 - **Backend multimédia** : le Qt de Homebrew ne livre que le backend AVFoundation (`libdarwinmediaplugin`), pas le backend FFmpeg des binaires officiels de Qt. Les formats lisibles sont donc ceux du système (pas de WebM/VP9, par exemple). Voir la [matrice de compatibilité](compatibilite/matrice.md).
 - **Tests de décodage** : ils ont besoin de la plateforme graphique réelle (AVFoundation ne fonctionne pas avec `QT_QPA_PLATFORM=offscreen`). `ctest` s'en charge ; sur une machine sans session graphique (intégration continue sans écran), `tst_media_probe` échouera.
 - **Données du poste** : `~/Library/Application Support/Lyne Presenter/Lyne Studio/` — `bibliotheque/` (base `lyne-studio.sqlite` et dossier `medias/`) et `journaux/`.
-- **Télécommande sur le réseau local** : au premier démarrage du serveur ouvert au réseau, macOS peut demander d'autoriser les connexions entrantes pour Lyne Studio. Cette étape n'a pas été rencontrée pendant les essais, tous faits sur la boucle locale.
+- **Télécommande sur le réseau local** : elle exige un certificat TLS valide pour le nom DNS du poste, émis par une autorité que les téléphones reconnaissent ; Lyne refuse un certificat auto-signé. Marche à suivre et inconnues : [protocole d'essai sur téléphones](phase-2/essai-telephones.md) et [décision 0001](decisions/0001-transport-liaison-locale.md). Au premier démarrage du serveur ouvert au réseau, macOS peut demander d'autoriser les connexions entrantes pour Lyne Studio ; cette étape n'a pas été rencontrée, tous les essais ayant été faits sur le poste lui-même.
+- **`openssl`** (présent sur macOS) sert aux tests de la liaison chiffrée, pour fabriquer une autorité de test jetable. Sans lui, ces tests sont marqués « non essayés ».
+
+## API Lyne Admin (facultatif)
+
+Vérifiée sur le même poste avec Python 3.12, Django 5.2.20 et PostgreSQL 16.13 ; **jamais déployée**.
+
+Prérequis : Python 3.12, [uv](https://docs.astral.sh/uv/) et PostgreSQL 16 (les exécutables sont cherchés dans l'installation Homebrew `postgresql@16`, ou à l'emplacement donné par `LYNE_PG_BIN`).
+
+```bash
+cd services/api && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.lock
+```
+
+Base de développement privée au dépôt (`build/pg/`, sans écoute réseau, sans mot de passe : à ne jamais utiliser ailleurs que sur un poste de développement) :
+
+```bash
+tools/dev-postgres.sh start
+```
+
+Essais de l'API (61 cas) :
+
+```bash
+cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
+```
+
+```bash
+tools/dev-postgres.sh stop
+```
+
+Migrations, création d'un compte, serveur de développement et réglages de production : [services/api/README.md](../services/api/README.md).
 
 ## Windows — non vérifié
 
-Le code n'utilise que des API Qt portables, plus deux enveloppes natives qui ont une implémentation neutre hors macOS (`NativeWindowTools_generic.cpp`, `NativeMediaInspector_generic.cpp`). **Il n'a jamais été compilé ni exécuté sur Windows.** Les indications ci-dessous sont un point de départ, pas une procédure validée.
+Le code n'utilise que des API Qt portables, plus trois enveloppes natives qui ont une implémentation neutre hors macOS (`NativeWindowTools_generic.cpp`, `NativeMediaInspector_generic.cpp`, `EcdsaP256_generic.cpp`). **Il n'a jamais été compilé ni exécuté sur Windows.** Les indications ci-dessous sont un point de départ, pas une procédure validée.
 
 - Installer Qt 6.8+ (MSVC 2022, 64 bits) avec les modules Multimedia, Serial Port et WebSockets, ainsi que CMake et Ninja.
 - Configurer en indiquant où se trouve Qt :
@@ -136,8 +165,10 @@ cmake --preset windows-release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.0/msvc2022_64
 cmake --build --preset windows-release
 ```
 
-Le portage n'a pas été fait pendant la Phase 1 (aucun poste Windows disponible). À prévoir :
+Le portage n'a été fait ni pendant la Phase 1 ni pendant la Phase 2 (aucun poste Windows disponible). À prévoir :
 
+- écrire la vérification des signatures ECDSA P-256 avec la bibliothèque du système (CNG) : tant qu'elle manque, **la télécommande reste fermée sous Windows**, par sûreté ;
+- protéger la clé privée TLS du poste (DPAPI ou magasin de certificats) ;
 - vérifier le plein écran sans bordure et le maintien au premier plan (pas d'équivalent encore écrit de l'élévation de fenêtre macOS) ;
 - identifier les codecs à l'import : écrire l'inspection Media Foundation, ou s'appuyer sur le backend FFmpeg de Qt ;
 - rejouer toute la matrice de médias et l'essai de débranchement d'écran sur du matériel réel ;
@@ -150,4 +181,6 @@ Le portage n'a pas été fait pendant la Phase 1 (aucun poste Windows disponible
 - **Qt** : la version utilisée ici est l'édition libre, sous LGPL-3.0 ou GPL selon les modules (à vérifier module par module ; cette vérification n'a toujours pas été faite). Un produit commercial fermé doit soit respecter les obligations de la LGPL pour chaque module livré (liaison dynamique, possibilité de remplacer Qt, mentions) et n'embarquer aucun module GPL, soit acquérir une licence commerciale Qt. Décision à prendre avant toute distribution.
 - **FFmpeg** (si le backend FFmpeg de Qt est retenu) : vérifier la configuration de compilation (LGPL ou GPL) et les brevets de codecs.
 - **Dépendances de Lyne Remote** (React, Vite, TypeScript et leurs dépendances) : licences permissives pour les principales, mais l'inventaire complet des licences de `pnpm-lock.yaml` n'a pas été fait.
+- **Dépendances de l'API** : Django, Django REST Framework et drf-spectacular sont sous licence BSD, `cryptography` sous Apache-2.0 ou BSD ; **psycopg est sous LGPL-3.0**, à examiner selon le mode de diffusion du service. L'inventaire complet de `requirements.lock` n'a pas été fait.
+- **OpenSSL** (liaison chiffrée, par l'intermédiaire de Qt) : licence Apache-2.0 ; à mentionner dans les notices.
 - **SDK constructeurs** (NDI, cartes de capture, processeurs LED) : conditions de licence et de distribution à vérifier avant intégration, comme l'exige le cahier des charges.

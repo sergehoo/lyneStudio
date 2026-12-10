@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.2 — 10 décembre 2026 (fin de Phase 1).**
+**Version de la matrice : 0.3 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -16,17 +16,18 @@ Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du c
 | Machine | MacBook Air M4 (Mac16,12), 16 Go |
 | Système | macOS 27.2.1 (26B131), arm64 |
 | Outils | Xcode 26.4.1 (Apple clang 21.0.0), CMake 4.5.1, Ninja 1.13.2 |
-| Qt | 6.12.1 (Homebrew), backend multimédia AVFoundation (`libdarwinmediaplugin`) |
+| Qt | 6.12.1 (Homebrew), backend multimédia AVFoundation (`libdarwinmediaplugin`), TLS par OpenSSL 4.1.1 |
 | Lyne Studio | 0.1.0 |
 | Lyne Remote | 0.1.0 — Node 25.9.0, pnpm 11.1.1, React 19.3.1, Vite 8.4.2, TypeScript 7.0.2 |
+| API Lyne Admin | Python 3.12, Django 5.2.20, Django REST Framework 3.18.3, psycopg 3.3.10, cryptography 51.0.1, PostgreSQL 16.13 |
 
 ## Systèmes d'exploitation
 
 | Système | Statut | Détail |
 | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1 | 145 cas de tests (10 suites) et 26 essais de bout en bout sur la vraie application, tous réussis ; compilation « publication » depuis zéro vérifiée |
+| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1 et des étapes 2.1 à 2.4 | 185 cas de tests (13 suites) et 28 essais de bout en bout sur la vraie application, tous réussis ; compilation « publication » depuis zéro vérifiée |
 | macOS sur Intel, versions antérieures de macOS | Non essayé | — |
-| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible pendant les Phases 0 et 1. Repli : aucun |
+| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible. La vérification des signatures d'appareils n'y est pas écrite : la télécommande y resterait fermée. Repli : aucun |
 
 ## Écrans et sorties
 
@@ -82,16 +83,28 @@ Démarrer ou arrêter un flux n'est pas encore implémenté (Phase 2).
 
 ## Télécommande Lyne Remote
 
-Protocole de contrôle local version 1. Tous les essais passent par la boucle locale du poste (`127.0.0.1`).
+Protocole de contrôle local **version 2** (clé par appareil, approbation sur le poste, capacités, commandes idempotentes).
 
-| Client | Fonctions essayées | Statut |
+| Client | Liaison | Fonctions essayées | Statut |
+| --- | --- | --- | --- |
+| Navigateur intégré de bureau (moteur Chromium), largeur d'écran 375 px | Sur ce poste (`127.0.0.1`, en clair, boucle locale) | Page servie par Lyne Studio, jumelage par l'adresse du QR code, secret retiré de l'adresse, clé ECDSA P-256 non exportable rangée dans IndexedDB, approbation sur le poste, Suivant, Noir, rechargement et reconnexion par signature, révocation avec destruction de la clé | **Validé** sur ce navigateur de bureau uniquement |
+| Client du protocole exécuté par Node 25.9 (même code que la page) | Sur ce poste | Essai de bout en bout contre le vrai serveur : jumelage approuvé, capacités, commande appliquée une seule fois malgré une coupure, redémarrage du serveur, révocation | **Validé** |
+| Client du protocole exécuté par Node 25.9 | WSS, certificat émis par une **autorité de test** (`openssl`), vérification complète | Refus sans autorité reconnue, refus en clair, puis jumelage et commande | **Simulé — non certifié** : prouve le logiciel, pas un certificat public ni un téléphone |
+| Safari sur iPhone / iPad, Chrome sur Android | WSS, certificat d'une autorité publique | — | **Non essayé** : aucun téléphone ni tablette, aucun nom de domaine, aucun vrai réseau Wi-Fi. Voir le [protocole d'essai](../phase-2/essai-telephones.md) |
+| Service worker et installation comme application | — | — | **Non vérifié** : le navigateur d'essai refuse les service workers |
+
+Vérification des signatures d'appareils : Security.framework de macOS 27.2.1, contrôlé avec les vecteurs de référence de la RFC 6979 (annexe A.2.5). Aucune autre plateforme.
+
+QR code de jumelage : généré par Lyne Studio et relu dans les tests par le décodeur de macOS (CoreImage). La lecture par l'appareil photo d'un téléphone, à l'écran, n'a pas été essayée.
+
+## API Lyne Admin
+
+| Environnement | Fonctions essayées | Statut |
 | --- | --- | --- |
-| Navigateur intégré de bureau (moteur Chromium), largeur d'écran 375 px | Page servie par Lyne Studio, jumelage par adresse de QR code et par saisie du code, mauvais code, confirmation sur le poste, rôles Régisseur et Assistant, Suivant, Noir, envoi d'un élément du déroulé, coupure et état hors ligne, session périmée après relance du serveur | **Validé** sur ce navigateur de bureau uniquement |
-| Client du protocole exécuté par Node 25.9 (même code que la page) | Essai de bout en bout contre le vrai serveur : jumelage, rôles, reprise par jeton, révocation, diffusion d'état, refus, coupure | **Validé** |
-| Safari sur iPhone / iPad, Chrome sur Android | — | **Non essayé** : aucun téléphone ni tablette, aucun essai sur un vrai réseau Wi-Fi |
-| Service worker et installation comme application | — | **Non vérifié** : le navigateur d'essai refuse les service workers, même avec un serveur de référence. Sur le réseau local en HTTP, les navigateurs ne les autorisent de toute façon pas |
-
-QR code de jumelage : généré par Lyne Studio (versions 1 à 9, niveau M) et relu dans les tests par le décodeur de macOS (CoreImage). La lecture par l'appareil photo d'un téléphone, à l'écran, n'a pas été essayée.
+| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 61 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
+| Autres versions de PostgreSQL, autre système | — | Non essayé |
+| Hébergement réel, mandataire TLS, stockage objet, charge | — | Non essayé : l'API n'a jamais été déployée |
+| Poste Lyne Studio réel se synchronisant | — | Non essayé : le client de synchronisation n'est pas écrit ; les postes des essais sont simulés |
 
 ## Consoles audio, caméras, commutateurs vidéo
 
@@ -110,3 +123,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | --- | --- | --- |
 | 0.1 | 2026-12-09 | Première matrice, fin de Phase 0 |
 | 0.2 | 2026-12-10 | Fin de Phase 1 : retour scène sur un second écran virtuel, conversion hors direct par ffmpeg, télécommande Lyne Remote |
+| 0.3 | 2026-12-10 | Phase 2, étapes 2.1 à 2.4 : télécommande en protocole 2, liaison chiffrée essayée avec une autorité de test, API Lyne Admin sur PostgreSQL |

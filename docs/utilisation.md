@@ -1,6 +1,6 @@
 # Utiliser Lyne Studio en régie
 
-Guide de l'opérateur pour la version de fin de Phase 1. Il décrit ce que font réellement les commandes ; ce qui n'existe pas encore est grisé dans l'application avec la phase prévue.
+Guide de l'opérateur, à jour des étapes 2.1 à 2.4 de la Phase 2. Il décrit ce que font réellement les commandes ; ce qui n'existe pas encore est grisé dans l'application avec la phase prévue.
 
 ## Les trois repères du direct
 
@@ -61,7 +61,7 @@ Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide 
 
 Une vidéo ou un son démarre à la mise à l'antenne. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
 
-Les boutons **Muet programme** et **Caméra secours** sont grisés : ils dépendent des intégrations audio et vidéo de la Phase 2.
+Les boutons **Muet programme** et **Caméra secours** sont grisés : ils dépendent des intégrations audio et vidéo, prévues dans la suite de la Phase 2.
 
 ## Télécommande
 
@@ -101,7 +101,7 @@ L'usage sur téléphone réel n'a pas encore été essayé : voir le [protocole 
 
 - **Affichage › Journal technique** : tout ce qui s'est passé, horodaté ; **Exporter…** l'écrit dans un fichier. Aucun mot de passe, jeton ou clé n'y est inscrit.
 - La barre supérieure affiche la charge du processeur, la mémoire utilisée par Lyne et l'espace disque libre (en rouge quand il devient faible).
-- **Régie AV** : ports série détectés et connexion OBS en lecture seule (état du flux, scènes). Démarrer ou arrêter un flux viendra en Phase 2.
+- **Régie AV** : ports série détectés et connexion OBS en lecture seule (état du flux, scènes). Démarrer ou arrêter un flux viendra dans la suite de la Phase 2.
 
 ## Où sont les données
 
