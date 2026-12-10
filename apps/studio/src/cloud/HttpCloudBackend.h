@@ -40,7 +40,8 @@ public:
     void uploadAsset(const SyncLink &link, const AssetAnnouncement &where, const QString &filePath, const QString &mime, DoneCallback done) override;
     void completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done) override;
     void fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done) override;
-    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) override;
+    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, qint64 expectedSize,
+                       DownloadCallback done) override;
 
     // Message signé par le poste pour une requête (exposé pour les essais).
     static QByteArray signedMessage(const QString &installationId, const QByteArray &method, const QString &pathAndQuery,

@@ -13,7 +13,7 @@ Interface React + TypeScript pour gérer une organisation au-dessus de l'[API Ly
 | Connexion | Session par cookie posé par le serveur ; pas d'inscription publique | — |
 | Organisations | Choisir une organisation, en créer une, accepter une invitation | — |
 | Services | Liste des services publiés ; déroulé de la révision courante ; **historique** des révisions, chacune relisible | `shows.read` |
-| Médias | Liste ; téléversement avec droits et source déclarés (annonce, envoi à une adresse signée, vérification par le serveur) | `assets.read`, `assets.write` |
+| Médias | Liste des médias de l'organisation, dont ceux que les postes déposent avec leurs services ; téléversement avec droits et source déclarés (annonce, envoi à une adresse signée, vérification par le serveur) | `assets.read`, `assets.write` |
 | Membres | Inviter, changer de rôle, suspendre ou réactiver, retirer | `members.read`, `members.invite`, `members.manage` |
 | Postes | Postes Lyne Studio inscrits, empreinte de leur clé, dernière synchronisation ; **révoquer** | `devices.read`, `devices.revoke` |
 | Journal | Qui a fait quoi et quand, par pages | `audit.read` |
@@ -90,7 +90,7 @@ Si l'interface doit vivre sous un autre nom que l'API : compiler avec `VITE_LYNE
 - **Un seul navigateur essayé** : le navigateur intégré de l'outil de développement (moteur Chromium), en largeur de bureau et en largeur de téléphone. Safari, Firefox et les navigateurs mobiles n'ont pas été essayés.
 - **Jamais déployée** : ni HTTPS réel, ni serveur web de production, ni la forme « deux origines ».
 - **Lecture seule pour les services** : on ne crée ni ne modifie un déroulé ici.
-- **Médias** : pas d'aperçu, pas de téléchargement, pas de suppression ; téléversement limité à 256 Mo depuis le navigateur (le fichier y est lu en entier pour calculer son empreinte). Les postes Lyne Studio ne téléchargent pas encore ces fichiers.
+- **Médias** : pas d'aperçu, pas de téléchargement, pas de suppression ; téléversement limité à 256 Mo depuis le navigateur (le fichier y est lu en entier pour calculer son empreinte). Un fichier ajouté depuis cette interface n'est cité par aucun service : il n'est pas distribué aux postes, qui ne reprennent que les médias de leurs services.
 - **Compte** : pas de changement de mot de passe ni de création de compte depuis l'interface (l'API ne les propose pas) ; les invitations ne sont pas envoyées par e-mail.
 - **Postes** : l'inscription se fait depuis Lyne Studio ; ici on consulte et on révoque.
 - **Français seulement** : les textes sont dans les écrans, pas encore regroupés pour une traduction.

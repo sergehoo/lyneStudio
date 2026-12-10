@@ -596,7 +596,8 @@ void HttpCloudBackend::fetchAssetInfo(const SyncLink &link, const QString &asset
     });
 }
 
-void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done)
+void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, qint64 expectedSize,
+                                     DownloadCallback done)
 {
     const QString path = QStringLiteral("/api/v1/organizations/%1/sync/assets/%2/content").arg(link.organizationId, assetId);
     QNetworkRequest request;
@@ -614,6 +615,7 @@ void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetI
         QByteArray refusalBody;     // corps d'une réponse d'erreur, gardé pour en lire le motif
         qint64 bytes = 0;
         bool writeFailed = false;
+        bool tooLong = false;
     };
     auto transfer = std::make_shared<Transfer>();
     transfer->file.setFileName(targetPath);
@@ -623,12 +625,20 @@ void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetI
     }
 
     QNetworkReply *reply = m_network->get(request);
-    connect(reply, &QNetworkReply::readyRead, this, [reply, transfer] {
+    connect(reply, &QNetworkReply::readyRead, this, [reply, transfer, expectedSize] {
+        if (transfer->tooLong)
+            return;
         const QByteArray chunk = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 200) {
             if (transfer->refusalBody.size() < 64 * 1024)
                 transfer->refusalBody += chunk;
+            return;
+        }
+        if (transfer->bytes + chunk.size() > expectedSize) {
+            // Plus que la taille annoncée : on n'écrit pas un octet de plus, et on coupe.
+            transfer->tooLong = true;
+            reply->abort();
             return;
         }
         // Écrit au fil de l'eau : le fichier n'est jamais tenu en entier en mémoire.
@@ -644,12 +654,16 @@ void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetI
         if (!self)
             return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool complete = status == 200 && reply->error() == QNetworkReply::NoError && !transfer->writeFailed;
+        const bool complete = status == 200 && reply->error() == QNetworkReply::NoError && !transfer->writeFailed && !transfer->tooLong;
         if (complete) {
             done({}, transfer->bytes, QString::fromLatin1(transfer->hash.result().toHex()));
             return;
         }
         QFile::remove(targetPath);   // rien de partiel ne reste sur le disque
+        if (transfer->tooLong) {
+            done({ QStringLiteral("asset_too_long"), 0, tr("Le serveur a envoyé plus de données qu'annoncé : la réception a été abandonnée.") }, 0, {});
+            return;
+        }
         if (transfer->writeFailed) {
             done({ QStringLiteral("file_unwritable"), 0, tr("Le fichier reçu n'a pas pu être écrit (disque plein ?).") }, 0, {});
             return;

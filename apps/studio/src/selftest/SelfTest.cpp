@@ -1343,10 +1343,14 @@ void SelfTest::stepCloud()
     QJsonObject details;
     cloud->signIn(m_options.apiUrl, m_options.apiEmail, password);
     waitUntil([&] { return cloud->isSignedIn() || (!cloud->isSigningIn() && !cloud->enrollError().isEmpty()); }, 15000);
+    // De préférence l'organisation où les essais de bout en bout viennent de publier (services et médias à recevoir).
     QString organizationId;
     for (const QVariant &entry : cloud->organizations()) {
-        if (organizationId.isEmpty() && entry.toMap().value(QStringLiteral("canEnroll")).toBool())
-            organizationId = entry.toMap().value(QStringLiteral("organizationId")).toString();
+        const QVariantMap organization = entry.toMap();
+        if (!organization.value(QStringLiteral("canEnroll")).toBool())
+            continue;
+        if (organizationId.isEmpty() || organization.value(QStringLiteral("name")).toString().startsWith(QStringLiteral("Assemblée de bout en bout")))
+            organizationId = organization.value(QStringLiteral("organizationId")).toString();
     }
     const bool signedIn = cloud->isSignedIn() && !organizationId.isEmpty();
     pump(300);
@@ -1362,7 +1366,21 @@ void SelfTest::stepCloud()
         record(name, false, details);
         return;
     }
-    waitUntil([&] { return !cloud->isBusy(); }, 15000);
+    waitUntil([&] { return !cloud->isBusy(); }, 60000);
+
+    // Si un autre poste a publié un service avec une vidéo (le bout en bout le fait), elle doit être arrivée
+    // ici et avoir passé le VRAI test de décodage de ce poste, écran allumé.
+    QString receivedVideo;
+    bool receivedVideoPlays = false;
+    for (const MediaAsset &asset : m_ctx.library->media()) {
+        if (asset.name == QLatin1String("lyne-mire-h264-aac") && asset.id != m_videoId) {
+            receivedVideo = asset.name;
+            receivedVideoPlays = asset.kind == QLatin1String("video") && asset.durationMs > 0 && asset.width > 0 && asset.exists()
+                && asset.managed && asset.path.startsWith(m_ctx.library->mediaDirectory());
+        }
+    }
+    details.insert(QStringLiteral("receivedVideo"), receivedVideo);
+    details.insert(QStringLiteral("receivedVideoPassedDecodeTest"), receivedVideoPlays);
 
     // Le service ouvert par l'autotest est publié, puis modifié, puis republié.
     const QString serviceId = m_ctx.document->service().id;
@@ -1389,6 +1407,11 @@ void SelfTest::stepCloud()
             leaked = leaked || entry.message.contains(password);
     }
 
+    // Le service de l'autotest cite des médias de ce poste : ils ont dû être déposés avec lui.
+    int mediaSent = 0;
+    for (const SyncMediaState &media : cloud->store().mediaStates())
+        mediaSent += media.state == QLatin1String("uploaded") ? 1 : 0;
+
     // Délier : le lien est oublié, la clé détruite, le service reste.
     const QString keyLabel = cloud->link().keyLabel;
     const bool unlinkedAgain = cloud->unlink().value(QStringLiteral("ok")).toBool() && !cloud->isLinked();
@@ -1407,9 +1430,10 @@ void SelfTest::stepCloud()
     details.insert(QStringLiteral("unlinked"), unlinkedAgain);
     details.insert(QStringLiteral("serviceKept"), serviceKept);
     details.insert(QStringLiteral("keyLabelWasSet"), !keyLabel.isEmpty());
+    details.insert(QStringLiteral("mediaSentWithTheService"), mediaSent);
     record(name,
            wasLocal && queued && published && modified && requeued && republished && label.contains(QStringLiteral("révision 2")) && !leaked
-               && unlinkedAgain && serviceKept,
+               && unlinkedAgain && serviceKept && mediaSent > 0 && (receivedVideo.isEmpty() || receivedVideoPlays),
            details);
 }
 

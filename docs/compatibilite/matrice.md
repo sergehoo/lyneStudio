@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.6 — 10 décembre 2026 (Phase 2 : étapes 2.1 à 2.4, synchronisation, veille des écrans, interface Lyne Admin).**
+**Version de la matrice : 0.7 — 10 décembre 2026 (Phase 2 : étapes 2.1 à 2.4, synchronisation des services et de leurs médias, veille des écrans, interface Lyne Admin).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -25,7 +25,7 @@ Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du c
 
 | Système | Statut | Détail |
 | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1, des étapes 2.1 à 2.4 et de la synchronisation | 233 cas de tests (19 suites) et 30 essais de bout en bout sur la vraie application (29 réussis, 1 réservé au script de synchronisation, qui le réussit) ; compilation « publication » depuis zéro vérifiée |
+| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1, des étapes 2.1 à 2.4 et de la synchronisation | 257 cas de tests (19 suites) et 30 essais de bout en bout sur la vraie application (29 réussis, 1 réservé au script de synchronisation, qui le réussit) ; compilation « publication » depuis zéro vérifiée |
 | macOS sur Intel, versions antérieures de macOS | Non essayé | — |
 | Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible. La vérification des signatures d'appareils et le magasin de la clé du poste n'y sont pas écrits : la télécommande et la synchronisation y resteraient fermées. Repli : aucun |
 
@@ -101,7 +101,7 @@ QR code de jumelage : généré par Lyne Studio et relu dans les tests par le d�
 
 | Environnement | Fonctions essayées | Statut |
 | --- | --- | --- |
-| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 69 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
+| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 77 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
 | Autres versions de PostgreSQL, autre système | — | Non essayé |
 | Hébergement réel, mandataire TLS, stockage objet, charge | — | Non essayé : l'API n'a jamais été déployée |
 
@@ -121,6 +121,9 @@ QR code de jumelage : généré par Lyne Studio et relu dans les tests par le d�
 | --- | --- | --- |
 | Deux postes du moteur de Lyne Studio contre l'API réelle (serveur de développement de Django 5.2.20, PostgreSQL 16.13), sur le poste de référence, par `http://127.0.0.1` | Inscription par clé publique, service reçu identique (nombres, accents, émoji), aller-retour, conflit 409 et ses deux issues, réponse perdue sans doublon, publications hors ligne envoyées au retour du réseau après redémarrage, longue file, cloisonnement entre organisations, révocation | **Validé** sur ce poste |
 | La vraie application Lyne Studio, par son écran « Lyne Admin », contre la même API | Inscription, publication, modification vue, republication (révision 2), retrait du lien | **Validé** sur ce poste |
+| Médias entre deux postes du moteur, par la vraie API sur ce poste | Image PNG (96 Ko) et vidéo MP4 H.264/AAC (1,5 Mo) de `samples/media` : dépôt avant la publication, reprise après réception, contenu identique à l'octet près, mêmes identifiants ; rien n'est renvoyé à la republication ; refus du serveur de changer un média déjà publié | **Validé** sur ce poste, pour des fichiers de cette taille |
+| Vidéo reçue par la vraie application Lyne Studio | Vidéo MP4 H.264 de 1,5 Mo reçue d'un autre poste, vérifiée (taille, empreinte), puis **test de décodage réel réussi**, ajoutée à la bibliothèque | **Validé** sur ce poste (Qt 6.12.1, AVFoundation) |
+| Gros médias (centaines de Mo et plus), liaison lente ou coupée en cours de transfert réel | — | **Non essayé** : la coupure n'est essayée que par un serveur d'essai local |
 | Clé du poste dans un trousseau macOS (fichier à part, Security.framework de macOS 27.2.1) | Création non exportable, signature acceptée par le serveur, relecture après redémarrage, destruction | **Validé** dans un trousseau d'essai |
 | Clé du poste dans le Trousseau de la session d'un utilisateur | — | **Non essayé** : les essais n'écrivent pas dans votre Trousseau. Même code, autre trousseau |
 | Serveur hébergé, HTTPS avec certificat public, mandataire TLS, latence réelle | — | **Non essayé** |
@@ -156,3 +159,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | 0.4 | 2026-12-10 | Synchronisation de Lyne Studio avec Lyne Admin, essayée contre la vraie API sur ce poste ; constat sur la veille de l'écran |
 | 0.5 | 2026-12-10 | Écrans gardés allumés pendant les sorties et le direct, mesuré sur l'écran intégré |
 | 0.6 | 2026-12-10 | Interface Lyne Admin, vérifiée dans un navigateur de bureau contre l'API de ce poste |
+| 0.7 | 2026-12-10 | Médias synchronisés avec leurs services, essayés avec de petits fichiers réels |

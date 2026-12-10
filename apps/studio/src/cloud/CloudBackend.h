@@ -127,7 +127,10 @@ public:
     virtual void completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done) = 0;
     virtual void fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done) = 0;
     // Écrit le contenu dans `targetPath` au fil de la réception et rend la taille et l'empreinte de ce qui a été écrit.
-    virtual void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) = 0;
+    // La réception est abandonnée dès qu'il arrive plus que `expectedSize` : la place libre a été vérifiée pour
+    // cette taille-là, et un serveur fautif ne doit pas pouvoir remplir le disque d'un poste.
+    virtual void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, qint64 expectedSize,
+                               DownloadCallback done) = 0;
 };
 
 namespace CloudUrl {

@@ -61,6 +61,7 @@ target_link_libraries(lyne-control-testhost PRIVATE lyne_studio_core)
 qt_add_executable(tst_cloud_e2e tst_cloud_e2e.cpp)
 target_link_libraries(tst_cloud_e2e PRIVATE lyne_studio_core Qt6::Test)
 target_include_directories(tst_cloud_e2e PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(tst_cloud_e2e PRIVATE LYNE_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples/media")
 
 if(TARGET lyne_sim_obs)
     lyne_add_test(tst_obs_adapter LIBS lyne_sim_obs)

@@ -339,7 +339,7 @@ Flickable {
             Heading { text: qsTr("Services") }
 
             Caption {
-                text: qsTr("Publier est un geste de votre part : rien ne part tout seul. Un service reçu d'un autre poste s'ajoute à votre bibliothèque ; s'il concerne le service ouvert, il attend votre accord.")
+                text: qsTr("Publier est un geste de votre part : rien ne part tout seul. Un service reçu d'un autre poste s'ajoute à votre bibliothèque ; s'il concerne le service ouvert, il attend votre accord. Les fichiers médias qu'un service cite voyagent avec lui ; un média reçu passe le même test de lecture qu'à l'import avant d'entrer dans la bibliothèque.")
             }
 
             Caption {
@@ -423,6 +423,13 @@ Flickable {
                             visible: row.modelData.detail.length > 0
                             text: row.modelData.detail
                             color: row.modelData.state === "rejected" ? Theme.error : Theme.textDim
+                        }
+
+                        // Les fichiers médias voyagent avec le service : ce qui manque encore est dit ici.
+                        Caption {
+                            visible: row.modelData.mediaNote.length > 0
+                            text: row.modelData.mediaNote
+                            color: row.modelData.mediaWarning ? Theme.warn : Theme.textDim
                         }
 
                         // Conflit : les deux issues, et ce que chacune fait.

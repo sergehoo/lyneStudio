@@ -70,7 +70,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 19 suites, 233 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 19 suites, 257 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -88,7 +88,7 @@ Essais de bout en bout de la télécommande contre le vrai serveur de contrôle 
 cd apps/remote && pnpm e2e
 ```
 
-Bout en bout de la synchronisation avec Lyne Admin : deux postes du vrai moteur, puis la vraie application, contre la vraie API lancée sur ce poste (demande l'API installée, voir plus bas ; base jetable, compte d'essai au mot de passe aléatoire, rien ne touche à vos données) :
+Bout en bout de la synchronisation avec Lyne Admin : deux postes du vrai moteur, puis la vraie application, contre la vraie API lancée sur ce poste ; de vrais fichiers médias y voyagent (demande l'API installée, voir plus bas ; base jetable, compte d'essai au mot de passe aléatoire, rien ne touche à vos données) :
 
 ```bash
 tools/sync-e2e.sh
@@ -153,7 +153,7 @@ Base de développement privée au dépôt (`build/pg/`, sans écoute réseau, sa
 tools/dev-postgres.sh start
 ```
 
-Essais de l'API (69 cas) :
+Essais de l'API (77 cas) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core

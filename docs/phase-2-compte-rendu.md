@@ -1,4 +1,4 @@
-# Compte rendu de la Phase 2 — étapes 2.1 à 2.4, synchronisation de Lyne Studio, interface Lyne Admin
+# Compte rendu de la Phase 2 — étapes 2.1 à 2.4, synchronisation des services et des médias, interface Lyne Admin
 
 **Date : 10 décembre 2026.** Poste d'essai : MacBook Air M4, macOS 27.2.1, Qt 6.12.1, PostgreSQL 16.13 (détails dans la [matrice de compatibilité](compatibilite/matrice.md)). Ordre de travail suivi : la [préparation technique de la Phase 2](phase-2/preparation-technique.md).
 
@@ -10,9 +10,10 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 - sur le réseau, la liaison n'existe **qu'en WSS/HTTPS avec un certificat valide** ; sans lui, elle est indisponible et l'interface dit pourquoi ;
 - l'**API Lyne Admin v1** (Django, PostgreSQL) est livrée avec son contrat OpenAPI : comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes inscrits, synchronisation, audit ;
 - **Lyne Studio se synchronise avec cette API** (ajouté ensuite, à votre demande) : poste inscrit par sa propre clé, publication à la demande avec file hors ligne, réception, conflits sans écrasement ;
-- **l'interface web Lyne Admin** existe (commencée après votre validation des modèles) : services et historique, médias, membres et rôles, postes, journal, réglages.
+- **l'interface web Lyne Admin** existe (commencée après votre validation des modèles) : services et historique, médias, membres et rôles, postes, journal, réglages ;
+- **les médias voyagent avec les services** : déposés par le poste qui publie, repris et contrôlés par les autres.
 
-**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les fichiers médias ne sont pas synchronisés, et Windows n'a toujours pas été compilé. Un constat fait en chemin concernait le direct — Lyne Studio n'empêchait pas la mise en veille des écrans — et a été corrigé ensuite (voir plus bas).
+**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les médias n'ont été essayés qu'avec de petits fichiers, et Windows n'a toujours pas été compilé. Un constat fait en chemin concernait le direct — Lyne Studio n'empêchait pas la mise en veille des écrans — et a été corrigé ensuite (voir plus bas).
 
 ## Ce qui a été réalisé
 
@@ -67,6 +68,20 @@ Détails : [apps/admin/README.md](../apps/admin/README.md).
 - L'API a reçu deux lectures pour l'historique des révisions, et une commande de données de démonstration refusée hors développement.
 - Les services y sont en **lecture seule** : ils se préparent dans Lyne Studio.
 
+### Médias synchronisés (à votre demande, après l'interface)
+
+Détails : [synchronisation.md](synchronisation.md#les-médias).
+
+- Un média garde le même identifiant sur tous les postes, et son contenu, une fois sur le serveur, ne change plus.
+- À la publication, les fichiers que cite le service sont déposés **avant** lui (empreinte calculée hors du fil de l'interface, envoi en flux) ; si le serveur a déjà le contenu, rien n'est renvoyé.
+- À la réception, les médias absents de la bibliothèque sont repris en flux ; taille et empreinte sont vérifiées, puis le fichier passe **le même test de décodage réel qu'à l'import** avant d'entrer dans la bibliothèque.
+- Rien n'est écrasé sur un poste, un nom venu du serveur ne peut pas sortir du dossier des médias, et un média manquant, refusé ou illisible ne bloque jamais le service : il est signalé.
+- Une vidéo reçue écran en veille attend son contrôle sans être redemandée.
+- **À l'antenne, aucun transfert automatique** (ni réception, ni reprise de dépôt) : la liaison et le disque restent au direct ; seule une publication faite par l'opérateur envoie alors des fichiers.
+- Un fichier absent le jour de la publication part de lui-même à son retour ; les nouveaux fichiers d'un service modifié mais non republié ne partent pas.
+- Un serveur qui enverrait plus que la taille annoncée est coupé aussitôt : il ne peut pas remplir le disque d'un poste.
+- L'API a reçu quatre points d'entrée signés par les postes ; le poste d'un autre organisme n'atteint ni la fiche ni le contenu d'un média.
+
 ### Synchronisation de Lyne Studio (après les quatre étapes)
 
 Détails : [synchronisation.md](synchronisation.md).
@@ -86,17 +101,17 @@ Toutes sur le poste de développement, le 10 décembre 2026.
 
 | Vérification | Résultat |
 | --- | --- |
-| Tests de Lyne Studio, compilation de mise au point | 19 suites, 233 cas, tous réussis, plus un garde-fou sur le code source (62 s) |
+| Tests de Lyne Studio, compilation de mise au point | 19 suites, 257 cas, tous réussis, plus un garde-fou sur le code source (62 s) |
 | Tests de Lyne Studio, compilation de publication **depuis zéro** | 19 suites et le garde-fou réussis |
 | Autotest complet sur la vraie application (deux écrans virtuels, simulateur OBS, débranchement, arrêt et relance du programme) | 30 essais, 0 échec, 1 non essayé (la synchronisation contre une vraie API, faite par le script ci-dessous), aucune erreur QML ; réussi aussi en partant d'un écran en veille |
 | Veille des écrans : mesure de cinq minutes sur l'écran intégré (`--check-display-awake 300`) | Écran en veille au départ, rallumé à la demande, resté allumé 300 s sans aucun geste (délai de veille : 2 minutes) |
-| Synchronisation de bout en bout : deux postes du vrai moteur contre la **vraie API** sur ce poste (`tools/sync-e2e.sh`) | 11 scénarios réussis, sur les deux compilations ; aucune erreur interne côté serveur |
-| Synchronisation par la vraie application, écran « Lyne Admin », contre la même API | 5 essais, 0 échec : inscription, publication, révision 2, retrait |
+| Synchronisation de bout en bout : deux postes du vrai moteur contre la **vraie API** sur ce poste (`tools/sync-e2e.sh`) | 13 scénarios réussis, sur les deux compilations, dont deux avec de vrais fichiers PNG et MP4 ; aucune erreur interne côté serveur |
+| Synchronisation par la vraie application, écran « Lyne Admin », contre la même API | 5 essais, 0 échec : inscription, publication avec ses deux médias, révision 2, retrait ; une vidéo publiée par un autre poste y est reçue et passe le vrai test de décodage |
 | Lyne Remote : vérification de types et compilation | Sans erreur |
 | Lyne Remote : client du protocole | 33 essais réussis (vraies clés WebCrypto, signatures vérifiées) |
 | Lyne Remote de bout en bout contre le vrai serveur | 2 parcours réussis : sur ce poste, puis en WSS avec une autorité de test et vérification complète |
 | Lyne Remote dans un navigateur de bureau, sur ce poste, largeur 375 px | Jumelage par l'adresse du QR code, secret retiré de l'adresse, clé non exportable, commandes appliquées, reconnexion par signature, révocation |
-| API : essais sur PostgreSQL 16.13 | 69 essais réussis, dont 4 avec de vraies transactions simultanées |
+| API : essais sur PostgreSQL 16.13 | 77 essais réussis, dont 4 avec de vraies transactions simultanées |
 | Lyne Admin : client et règles d'affichage | 17 essais réussis (faux serveur) |
 | Lyne Admin de bout en bout contre la vraie API (`tools/admin-e2e.sh`) | 10 parcours réussis, rôle par rôle ; aucune erreur interne côté serveur |
 | Lyne Admin dans un navigateur de bureau, serveur de développement puis version compilée | Connexion, services et historique, invitation, refus du dernier propriétaire, révocation, téléversement, version périmée refusée, vue d'un lecteur et d'un éditeur, largeur de 375 px ; aucune erreur de script |
@@ -133,6 +148,7 @@ Deux précisions sur la portée de ces essais :
 - l'écran « Télécommandes » manipulé à la souris par un opérateur (l'autotest appelle les mêmes actions, sans la souris) ;
 - Windows : jamais compilé. La vérification des signatures n'existe que pour macOS ; ailleurs, la télécommande est fermée plutôt que mal protégée ;
 - l'API hors du poste de développement : aucun hébergement, aucun mandataire TLS, aucune mesure de charge ; la synchronisation n'a donc jamais traversé un vrai réseau ;
+- un **gros média** (centaines de Mo) : les essais portent sur une image de 96 Ko et une vidéo de 1,5 Mo ; ni la durée d'un dépôt réel, ni une coupure en cours de transfert sur un vrai réseau n'ont été éprouvées ;
 - la clé du poste dans le Trousseau de **votre session** (les essais utilisent un trousseau à part), et le comportement du Trousseau après recompilation d'une application non signée ;
 - l'écran « Lyne Admin » de Lyne Studio manipulé à la souris par un opérateur ;
 - l'interface web Lyne Admin dans un autre navigateur que celui de l'outil de développement (Safari, Firefox, mobiles), et son déploiement réel.
@@ -141,7 +157,8 @@ Deux précisions sur la portée de ces essais :
 
 - Lyne Audience ;
 - dans Lyne Admin : l'édition des services, l'aperçu et le téléchargement des médias, le changement de mot de passe, l'envoi des invitations par e-mail ;
-- la synchronisation des fichiers médias, des chants, des traductions et des thèmes (seul le contenu des services est synchronisé) ;
+- la synchronisation des chants, des traductions et des thèmes personnels de la bibliothèque ;
+- pour les médias : la reprise d'un transfert interrompu, le dédoublonnage par contenu, la suppression d'un média du serveur ;
 - le maintien des écrans allumés sous Windows (fait pour macOS, voir plus bas) ;
 - le magasin de la clé du poste pour Windows ;
 - l'import de la clé TLS dans le Trousseau (seul le chemin du fichier est retenu ; le poste avertit si le fichier est lisible par d'autres comptes) ;
@@ -245,4 +262,5 @@ tools/dev-postgres.sh stop
 3. Vérifier le maintien des écrans sur un vrai écran externe, pendant la durée d'un culte.
 4. Un premier essai de la synchronisation contre une API hébergée en HTTPS, avec la clé dans le Trousseau de votre session.
 5. Essayer l'interface Lyne Admin dans les navigateurs de votre équipe, puis décider de sa forme de déploiement.
-6. Ensuite : la synchronisation des médias, puis l'édition des services dans Lyne Admin.
+6. Essayer la synchronisation avec vos vrais médias de culte (vidéos de plusieurs centaines de Mo) sur votre réseau.
+7. Ensuite : l'édition des services dans Lyne Admin, ou la suite de la Phase 2 (adaptateurs audio, vidéo et diffusion).

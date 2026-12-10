@@ -110,7 +110,15 @@ Bouton **Lyne Admin** : partager les services de l'organisation entre ses postes
 
 **Délier ce poste** détruit sa clé et oublie le lien ; vos services restent. Pensez à révoquer aussi le poste dans Lyne Admin. Si l'organisation révoque le poste, il cesse de se synchroniser, le dit, et garde tout son travail.
 
-Les fichiers médias, les chants et les traductions bibliques ne sont pas synchronisés : pour emporter un service complet, utilisez l'export `.lyne-show`.
+**Les médias voyagent avec le service.** À la publication, les fichiers que cite le service (fonds, images, vidéos) sont envoyés avant lui ; sur les autres postes, ils arrivent après lui, sont vérifiés, puis passent le même test de lecture qu'à l'import. Sous chaque service, l'écran indique ce qui manque encore (« à recevoir », « pas encore sur le serveur », « illisible sur ce poste »…). À savoir :
+
+- un média publié ne change plus : si vous remplacez le fichier d'une fiche déjà publiée, Lyne vous prévient et ne renvoie pas le nouveau ; importez-le comme un nouveau média ;
+- une vidéo reçue pendant que l'écran est en veille attend que l'écran soit rallumé pour être contrôlée ;
+- un gros fichier prend le temps de la liaison : le service n'est publié qu'une fois ses médias déposés ;
+- **à l'antenne, aucun média n'est reçu ni repris automatiquement** : la liaison reste au direct, et l'écran indique « à recevoir une fois l'antenne rendue ». Si vous publiez vous-même un service pendant le direct, ses médias partent : évitez-le avec de gros fichiers si votre diffusion passe par la même liaison ;
+- si un fichier manquait au moment de publier (disque débranché), il part de lui-même dès qu'il est de retour.
+
+Les chants et les traductions bibliques de la bibliothèque, ainsi que les thèmes personnels, ne sont pas synchronisés ; l'export `.lyne-show` reste le moyen d'emporter un service avec ses thèmes.
 
 Côté organisation, l'[interface web Lyne Admin](../apps/admin/README.md) permet de relire les services publiés et leur historique, de gérer les membres et leurs rôles, et de **révoquer un poste**. Elle ne pilote jamais le direct.
 

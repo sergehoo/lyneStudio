@@ -20,8 +20,8 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Export / import `.lyne-show`, sauvegarde de la base | Fait, vérifié |
 | Télécommande Lyne Remote, protocole 2 : clé par appareil, approbation sur le poste, appareils conservés et révocables, capacités, commandes confirmées et jamais appliquées deux fois | Fait, vérifié sur ce poste (navigateur de bureau et client de bout en bout) — **aucun téléphone réel essayé** |
 | Liaison de la télécommande sur le réseau local | Uniquement en WSS/HTTPS avec un certificat valide fourni par l'organisation ; vérifié avec une **autorité de test** — aucun certificat public, aucun vrai réseau essayé. Sans certificat : indisponible, avec le motif |
-| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 69 essais sur PostgreSQL — **jamais déployée** |
-| Synchronisation de Lyne Studio avec Lyne Admin : poste inscrit par sa clé (Trousseau), publication à la demande avec file hors ligne, réception, conflits sans écrasement | Fait, vérifié contre la vraie API **sur ce poste** — jamais contre un serveur hébergé ; médias non synchronisés |
+| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 77 essais sur PostgreSQL — **jamais déployée** |
+| Synchronisation de Lyne Studio avec Lyne Admin : poste inscrit par sa clé (Trousseau), publication à la demande avec file hors ligne, réception, conflits sans écrasement ; les médias cités par un service voyagent avec lui et sont contrôlés à l'arrivée | Fait, vérifié contre la vraie API **sur ce poste** — jamais contre un serveur hébergé ; médias essayés avec de petits fichiers seulement |
 | Interface web Lyne Admin : services et historique, médias, membres et rôles, postes, journal, réglages | Fait, vérifié dans **un** navigateur de bureau contre l'API de ce poste — jamais déployée ; services en lecture seule |
 | Lyne Audience | Pas commencé |
 | Connexion OBS WebSocket (lecture d'état) | Fait contre un **simulateur** — non certifié avec un vrai OBS |
@@ -59,7 +59,7 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (19 suites, 233 cas, environ une minute) :
+Tests de Lyne Studio (19 suites, 257 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug

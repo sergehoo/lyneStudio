@@ -1124,6 +1124,230 @@ private slots:
         QCOMPARE(b.sync->store().mediaState(video).state, QString("downloaded"));
     }
 
+    void aServerSendingMoreThanAnnouncedCannotFillTheDisk()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        Station b(&server);
+        QVERIFY(a.link(&server));
+        QVERIFY(b.link(&server, "Régie de secours"));
+        const QString media = a.addMedia("fond.png", bytesOf(50000, 17));
+        const QString service = a.createWithMedia("Culte", { media });
+        QVERIFY(a.publish(service));
+
+        // Un serveur fautif annonce 1 000 octets et en envoie 50 000 : la réception est abandonnée.
+        server.assets[media].info.size = 1000;
+        QVERIFY(b.cycle());
+        QVERIFY(b.library->hasService(service));
+        QVERIFY(b.library->mediaAsset(media).id.isEmpty());
+        QCOMPARE(b.verifications, 0);
+        QCOMPARE(b.sync->store().mediaState(media).state, QString("absent"));
+        QVERIFY(QDir(b.library->mediaDirectory()).entryList(QDir::Files).isEmpty());
+        QVERIFY(QDir(b.library->mediaDirectory() + "/.reception").entryList(QDir::Files).isEmpty());
+    }
+
+    void unlinkingLeavesNoReceivedFileBehind()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        Station b(&server);
+        QVERIFY(a.link(&server));
+        QVERIFY(b.link(&server, "Régie de secours"));
+        const QString video = a.addMedia("annonce.mp4", bytesOf(64000, 18), "video");
+        const QString kept = a.addMedia("fond.png", bytesOf(9000, 19));
+        const QString service = a.createWithMedia("Culte", { video, kept });
+        QVERIFY(a.publish(service));
+
+        b.displayAsleep = true;                                        // la vidéo reçue attend son contrôle de lecture
+        QVERIFY(b.cycle());
+        const QString waiting = b.sync->store().mediaState(video).pendingPath;
+        QVERIFY(QFile::exists(waiting));
+        const QString inLibrary = b.library->mediaAsset(kept).path;
+        QVERIFY(QFile::exists(inLibrary));
+
+        // Poste délié : le fichier en attente, qui n'est dans aucune bibliothèque, part avec le lien ;
+        // le média déjà entré dans la bibliothèque reste, comme les services.
+        QVERIFY(b.sync->unlink().value("ok").toBool());
+        QVERIFY(!QFile::exists(waiting));
+        QVERIFY(QFile::exists(inLibrary));
+        QVERIFY(!b.library->mediaAsset(kept).id.isEmpty());
+        QVERIFY(b.sync->store().mediaStates().isEmpty());
+        QCOMPARE(QDir(b.library->mediaDirectory()).entryList(QDir::Files), QStringList({ QFileInfo(inLibrary).fileName() }));
+    }
+
+    void aReceivedFileNoServiceCitesAnymoreIsRemoved()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        Station b(&server);
+        QVERIFY(a.link(&server));
+        QVERIFY(b.link(&server, "Régie de secours"));
+        const QString video = a.addMedia("annonce.mp4", bytesOf(64000, 20), "video");
+        const QString service = a.createWithMedia("Culte", { video });
+        QVERIFY(a.publish(service));
+        b.displayAsleep = true;
+        QVERIFY(b.cycle());
+        const QString waiting = b.sync->store().mediaState(video).pendingPath;
+        QVERIFY(QFile::exists(waiting));
+
+        // Le poste d'origine retire la vidéo du service et le republie : sur B, le fichier en attente ne sert plus.
+        Service lighter = a.library->service(service);
+        lighter.items.clear();
+        QVERIFY(a.library->saveService(lighter));
+        QVERIFY(a.publish(service));
+        QVERIFY(b.cycle());
+        QVERIFY(CloudSync::mediaOf(b.library->service(service)).isEmpty());
+        QVERIFY(!QFile::exists(waiting));
+        QVERIFY(!b.sync->store().mediaState(video).isValid());
+    }
+
+    void aMediaMissingWhenPublishedLeavesOnceItsFileIsBack()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        Station b(&server);
+        QVERIFY(a.link(&server));
+        QVERIFY(b.link(&server, "Régie de secours"));
+        const QByteArray content = bytesOf(26000, 21);
+        const QString media = a.addMedia("fond.png", content);
+        const QString path = a.library->mediaAsset(media).path;
+        QVERIFY(QFile::rename(path, path + ".ailleurs"));              // le disque des médias est débranché
+        const QString service = a.createWithMedia("Culte", { media });
+        QVERIFY(a.publish(service));
+        QCOMPARE(a.state(service), QString("synced"));
+        QVERIFY(!server.assets.contains(media));
+        QVERIFY(a.row(service).value("mediaWarning").toBool());
+        QVERIFY(b.cycle());
+        QCOMPARE(b.sync->store().mediaState(media).state, QString("absent"));
+
+        // Disque rebranché : le média part au cycle suivant, sans nouvelle publication ni nouvelle révision.
+        QVERIFY(QFile::rename(path + ".ailleurs", path));
+        QVERIFY(a.row(service).value("mediaNote").toString().contains("1 à envoyer"));
+        QVERIFY(a.cycle());
+        QVERIFY(server.assets.value(media).ready);
+        QVERIFY(server.assets.value(media).content == content);
+        QCOMPARE(server.revisionCount(service), 1);
+        QCOMPARE(a.row(service).value("mediaNote").toString(), QString("1 média(s)"));
+        const int announces = a.backend.announceCalls;
+        QVERIFY(a.cycle());
+        QCOMPARE(a.backend.announceCalls, announces);                  // une fois parti, il n'est plus annoncé
+
+        // L'autre poste le reçoit à son prochain essai.
+        SyncMediaState state = b.sync->store().mediaState(media);
+        state.nextAttemptAt = QDateTime::currentDateTimeUtc().addSecs(-1);
+        QVERIFY(b.sync->store().saveMediaState(state));
+        QVERIFY(b.cycle());
+        QVERIFY(b.fileOf(media) == content);
+    }
+
+    void aNewMediaOfAnUnpublishedChangeStaysOnTheStation()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        QVERIFY(a.link(&server));
+        const QString first = a.addMedia("fond.png", bytesOf(11000, 22));
+        const QString service = a.createWithMedia("Culte", { first });
+        QVERIFY(a.publish(service));
+
+        // L'opérateur ajoute une vidéo au service sans le publier : rien ne part tout seul.
+        const QString added = a.addMedia("nouvelle.mp4", bytesOf(33000, 23), "video");
+        Service changed = a.library->service(service);
+        ServiceItem item;
+        item.id = newId();
+        item.kind = QStringLiteral("media");
+        item.title = QStringLiteral("Nouvelle vidéo");
+        item.payload = QJsonObject { { "mediaId", added } };
+        changed.items.append(item);
+        QVERIFY(a.library->saveService(changed));
+        QCOMPARE(a.state(service), QString("modified"));
+        QVERIFY(a.cycle());
+        QVERIFY(a.cycle());
+        QVERIFY(!server.assets.contains(added));
+        QCOMPARE(a.backend.uploadCalls, 1);
+
+        // Publié : la vidéo part alors, avant la révision.
+        QVERIFY(a.publish(service));
+        QVERIFY(server.assets.value(added).ready);
+        QCOMPARE(server.revisionCount(service), 2);
+    }
+
+    void aDepositTheServerDidNotKeepIsRetriedLaterNotAtEveryCycle()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        QVERIFY(a.link(&server));
+        const QByteArray content = bytesOf(21000, 24);
+        const QString media = a.addMedia("fond.png", content);
+        const QString service = a.createWithMedia("Culte", { media });
+
+        a.backend.damageNextUpload = true;                             // le serveur reçoit un contenu abîmé et le refuse
+        QVERIFY(a.publish(service));
+        QCOMPARE(a.state(service), QString("synced"));                 // le service est publié ; le média reste à envoyer
+        QVERIFY(!server.assets.value(media).ready);
+        SyncMediaState state = a.sync->store().mediaState(media);
+        QCOMPARE(state.state, QString("unknown"));
+        QVERIFY(state.nextAttemptAt > QDateTime::currentDateTimeUtc());
+        QVERIFY(a.row(service).value("mediaNote").toString().contains("1 à envoyer"));
+
+        // Pas de nouvel envoi à chaque cycle…
+        const int uploads = a.backend.uploadCalls;
+        QVERIFY(a.cycle());
+        QVERIFY(a.cycle());
+        QCOMPARE(a.backend.uploadCalls, uploads);
+        // … mais à l'échéance, il repart et arrive entier.
+        state.nextAttemptAt = QDateTime::currentDateTimeUtc().addSecs(-1);
+        QVERIFY(a.sync->store().saveMediaState(state));
+        QVERIFY(a.cycle());
+        QVERIFY(server.assets.value(media).ready);
+        QVERIFY(server.assets.value(media).content == content);
+        QCOMPARE(a.sync->store().mediaState(media).state, QString("uploaded"));
+        QCOMPARE(server.revisionCount(service), 1);
+    }
+
+    void onAirNoMediaMovesByItself()
+    {
+        FakeCloudServer server;
+        Station a(&server);
+        Station b(&server);
+        QVERIFY(a.link(&server));
+        QVERIFY(b.link(&server, "Régie de secours"));
+        const QByteArray content = bytesOf(38000, 25);
+        const QString media = a.addMedia("fond.png", content);
+        const QString service = a.createWithMedia("Culte", { media });
+        QVERIFY(a.publish(service));
+
+        // Le poste B est à l'antenne : il reçoit le service, léger, pas son fichier — la liaison et le disque restent au direct.
+        b.onAir = true;
+        QVERIFY(b.cycle());
+        QVERIFY(b.library->hasService(service));
+        QCOMPARE(b.backend.assetInfoCalls, 0);
+        QCOMPARE(b.backend.downloadCalls, 0);
+        QVERIFY(b.row(service).value("mediaNote").toString().contains("une fois l'antenne rendue"));
+        b.onAir = false;
+        QVERIFY(b.cycle());
+        QVERIFY(b.fileOf(media) == content);
+
+        // Une reprise de dépôt attend elle aussi la fin du direct…
+        const QString late = a.addMedia("tardif.png", bytesOf(14000, 26));
+        const QString path = a.library->mediaAsset(late).path;
+        QVERIFY(QFile::rename(path, path + ".ailleurs"));
+        const QString second = a.createWithMedia("Réunion", { late });
+        QVERIFY(a.publish(second));
+        QVERIFY(QFile::rename(path + ".ailleurs", path));
+        a.onAir = true;
+        QVERIFY(a.cycle());
+        QVERIFY(!server.assets.contains(late));
+        // … mais une publication faite par l'opérateur, même à l'antenne, emporte ses médias : c'est son geste.
+        const QString wanted = a.addMedia("voulu.png", bytesOf(15000, 27));
+        const QString third = a.createWithMedia("Annonce", { wanted });
+        QVERIFY(a.publish(third));
+        QVERIFY(server.assets.value(wanted).ready);
+        QVERIFY(!server.assets.contains(late));
+        a.onAir = false;
+        QVERIFY(a.cycle());
+        QVERIFY(server.assets.value(late).ready);
+    }
+
     void anInterruptedTransferIsResumedWithoutDuplicates()
     {
         FakeCloudServer server;

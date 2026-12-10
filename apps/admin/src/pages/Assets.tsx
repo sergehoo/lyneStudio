@@ -64,8 +64,9 @@ export function AssetsPage({ api, orgId, membership }: { api: AdminApi; orgId: s
         <button type="button" onClick={first.reload}>Actualiser</button>
       </header>
       <p className="muted">
-        Bibliothèque de médias de l'organisation. N'y déposez que des contenus que l'organisation a le droit d'utiliser, et dites d'où ils viennent.
-        Les postes Lyne Studio ne téléchargent pas encore ces fichiers : pour emporter un service avec ses médias, utilisez l'export .lyne-show.
+        Bibliothèque de médias de l'organisation. Les médias que cite un service y sont déposés par le poste qui le publie, puis repris par
+        les autres postes. Un fichier ajouté depuis cette page n'est cité par aucun service : il est gardé ici, sans être distribué aux postes.
+        N'y déposez que des contenus que l'organisation a le droit d'utiliser, et dites d'où ils viennent.
       </p>
 
       <form className="card stack" onSubmit={submit}>

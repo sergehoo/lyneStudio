@@ -16,9 +16,11 @@
 #include "support/AdminSession.h"
 #include "support/Relay.h"
 
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUuid>
 #include <QtTest>
 
@@ -61,7 +63,65 @@ struct Station {
         backend->setTimeoutMs(8000);
         sync = std::make_unique<CloudSync>(library.get(), document.get(), backend.get(), keys.get());
         sync->setIntervals(0, 0, 0);
+        // Cet essai tourne sans écran : les images passent le VRAI test de décodage du poste ; pour les
+        // vidéos, qui demandent l'affichage du système, seul le transport est vérifié ici. Leur décodage
+        // après réception est vérifié par la vraie application (phase « cloud » de l'autotest).
+        sync->setMediaVerifier([this](const QString &path, std::function<void(const MediaProbeResult &)> done) {
+            if (path.endsWith(QLatin1String(".png"))) {
+                auto *probe = new MediaProbe(sync.get());
+                QObject::connect(probe, &MediaProbe::finished, sync.get(), [probe, done](const MediaProbeResult &result) {
+                    probe->deleteLater();
+                    done(result);
+                });
+                probe->start(QUrl::fromLocalFile(path));
+                return;
+            }
+            MediaProbeResult accepted;
+            accepted.ok = true;
+            accepted.kind = QStringLiteral("video");
+            accepted.path = path;
+            QTimer::singleShot(0, sync.get(), [done, accepted] { done(accepted); });
+        });
+        sync->setDisplayAsleepProbe([] { return false; });
         sync->start();
+    }
+
+    // Référence un fichier d'essai du dépôt dans la bibliothèque du poste, comme un import par référence.
+    QString addSample(const QString &fileName, const QString &kind)
+    {
+        MediaAsset asset;
+        asset.name = QFileInfo(fileName).completeBaseName();
+        asset.kind = kind;
+        asset.path = QStringLiteral(LYNE_SAMPLES_DIR "/") + fileName;
+        asset.size = QFileInfo(asset.path).size();
+        asset.provenance.source = QStringLiteral("samples/media — fichier synthétique du dépôt");
+        asset.provenance.rightsStatus = QStringLiteral("owned");
+        return QFileInfo::exists(asset.path) && library->saveMedia(asset) ? asset.id : QString();
+    }
+
+    QString createWithMedia(const QString &name, const QStringList &mediaIds)
+    {
+        Service service;
+        service.name = name;
+        for (const QString &mediaId : mediaIds) {
+            ServiceItem item;
+            item.id = newId();
+            item.kind = QStringLiteral("media");
+            item.title = library->mediaAsset(mediaId).name;
+            item.payload = QJsonObject { { "mediaId", mediaId } };
+            Slide slide;
+            slide.id = newId();
+            slide.content = QJsonObject { { "objects", QJsonArray { QJsonObject { { "type", "video" }, { "mediaId", mediaId } } } } };
+            item.slides.append(slide);
+            service.items.append(item);
+        }
+        return library->saveService(service) ? service.id : QString();
+    }
+
+    QByteArray fileOf(const QString &mediaId) const
+    {
+        QFile file(library->mediaAsset(mediaId).path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
     }
 
     // Arrêt puis relance du programme. La clé gardée dans le trousseau est relue depuis son fichier.
@@ -401,11 +461,99 @@ private slots:
         QCOMPARE(m_a->sync->attentionCount(), 0);
     }
 
+    void mediaFilesTravelWithTheServiceThatCitesThem()
+    {
+        const QString image = m_a->addSample("lyne-mire.png", "image");
+        const QString video = m_a->addSample("lyne-mire-h264-aac.mp4", "video");
+        if (image.isEmpty() || video.isEmpty())
+            QSKIP("Fichiers d'essai de samples/media absents : non vérifié ici.");
+        const QByteArray imageBytes = m_a->fileOf(image);
+        const QByteArray videoBytes = m_a->fileOf(video);
+        QVERIFY(imageBytes.size() > 1000 && videoBytes.size() > 10000);
+
+        // Le poste A dépose les deux fichiers (à travers le relais), puis publie le service.
+        const int before = m_relay->forwarded;
+        m_mediaShow = m_a->createWithMedia("Service avec médias", { image, video });
+        QVERIFY(m_a->publish(m_mediaShow));
+        QCOMPARE(m_a->state(m_mediaShow), QString("synced"));
+        QCOMPARE(m_a->sync->store().mediaState(image).state, QString("uploaded"));
+        QCOMPARE(m_a->sync->store().mediaState(video).state, QString("uploaded"));
+        QVERIFY(m_relay->forwarded - before >= 7);   // deux annonces, deux dépôts, deux vérifications, la publication
+
+        // Les membres voient les deux médias, avec la taille et l'empreinte que le serveur a recalculées.
+        const QJsonArray assets = m_admin->get(QStringLiteral("/api/v1/organizations/%1/assets").arg(m_organization)).object().value("results").toArray();
+        QHash<QString, QJsonObject> byId;
+        for (const QJsonValue &asset : assets)
+            byId.insert(asset.toObject().value("id").toString(), asset.toObject());
+        QCOMPARE(byId.value(video).value("size").toInteger(), qint64(videoBytes.size()));
+        QCOMPARE(byId.value(video).value("sha256").toString(), QString::fromLatin1(QCryptographicHash::hash(videoBytes, QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(byId.value(video).value("kind").toString(), QString("video"));
+        QCOMPARE(byId.value(video).value("mime").toString(), QString("video/mp4"));
+        QCOMPARE(byId.value(image).value("name").toString(), QString("lyne-mire.png"));
+        QCOMPARE(byId.value(image).value("provenance").toObject().value("rights_status").toString(), QString("owned"));
+
+        // Le poste B reçoit le service puis ses fichiers, identiques à l'octet près, sous les mêmes identifiants.
+        QVERIFY(m_b->cycle());
+        QVERIFY(m_b->library->hasService(m_mediaShow));
+        QVERIFY(m_b->fileOf(image) == imageBytes);
+        QVERIFY(m_b->fileOf(video) == videoBytes);
+        const MediaAsset received = m_b->library->mediaAsset(image);
+        QCOMPARE(received.kind, QString("image"));     // établi par le vrai test de décodage du poste
+        QCOMPARE(received.width, 1280);
+        QVERIFY(received.managed && received.path.startsWith(m_b->library->mediaDirectory()));
+        QCOMPARE(m_b->library->mediaAsset(video).name, QString("lyne-mire-h264-aac"));
+        QCOMPARE(m_b->sync->store().mediaState(video).state, QString("downloaded"));
+
+        // Republier sans toucher aux médias : rien n'est renvoyé.
+        const int forwarded = m_relay->forwarded;
+        Service changed = m_a->library->service(m_mediaShow);
+        changed.notes = "Notes ajoutées";
+        QVERIFY(m_a->library->saveService(changed));
+        QVERIFY(m_a->publish(m_mediaShow));
+        QVERIFY(m_relay->forwarded - forwarded <= 3);   // la publication et la lecture du fil, pas les fichiers
+        QCOMPARE(revisionOnServer(m_mediaShow), 2);
+    }
+
+    void aMediaAlreadyPublishedIsNotReplacedByAnotherContent()
+    {
+        if (m_mediaShow.isEmpty())
+            QSKIP("Sans l'essai précédent, rien à vérifier.");
+        // Sur le poste B, la fiche de l'image est reliée à un autre fichier, puis le service est republié.
+        QString imageId;
+        for (const QString &id : CloudSync::mediaOf(m_b->library->service(m_mediaShow))) {
+            if (m_b->library->mediaAsset(id).kind == QLatin1String("image"))
+                imageId = id;
+        }
+        QVERIFY(!imageId.isEmpty());
+        const QByteArray original = m_a->fileOf(imageId);
+        MediaAsset relinked = m_b->library->mediaAsset(imageId);
+        QFile other(m_b->dir.filePath("autre-image.png"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.write(QByteArray(5000, 'z'));
+        other.close();
+        relinked.path = other.fileName();
+        QVERIFY(m_b->library->saveMedia(relinked));
+        QVERIFY(m_b->cycle());
+        Service changed = m_b->library->service(m_mediaShow);
+        changed.notes = "Republié depuis le poste de secours";
+        QVERIFY(m_b->library->saveService(changed));
+        QVERIFY(m_b->publish(m_mediaShow));
+
+        // Le service est publié ; le vrai serveur a refusé de changer le contenu du média (409), et le poste le sait.
+        QCOMPARE(revisionOnServer(m_mediaShow), 3);
+        QCOMPARE(m_b->sync->store().mediaState(imageId).state, QString("differs"));
+        const QJsonArray assets = m_admin->get(QStringLiteral("/api/v1/organizations/%1/assets").arg(m_organization)).object().value("results").toArray();
+        for (const QJsonValue &asset : assets) {
+            if (asset.toObject().value("id").toString() == imageId)
+                QCOMPARE(asset.toObject().value("sha256").toString(), QString::fromLatin1(QCryptographicHash::hash(original, QCryptographicHash::Sha256).toHex()));
+        }
+    }
+
     void membersSeeWhatStationsPublished()
     {
         const auto shows = m_admin->get(QStringLiteral("/api/v1/organizations/%1/shows?limit=100").arg(m_organization));
         QCOMPARE(shows.status, 200);
-        QVERIFY(shows.object().value("results").toArray().size() >= 14);
+        QVERIFY(shows.object().value("results").toArray().size() >= 15);
         const QStringList actions = auditActions();
         QVERIFY(actions.contains("installation.enrolled:ok"));
         QVERIFY(actions.contains("sync.applied:ok"));
@@ -470,6 +618,7 @@ private:
     QString m_organization;
     QString m_otherOrganization;
     QString m_show;
+    QString m_mediaShow;
     std::unique_ptr<AdminSession> m_admin;
     std::unique_ptr<Relay> m_relay;
     std::unique_ptr<Station> m_a;

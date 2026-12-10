@@ -157,6 +157,7 @@ public:
     bool loseNextUpload = false;        // l'envoi du fichier échoue en route
 
     // Ce que le poste a réellement envoyé.
+    bool damageNextUpload = false;
     QStringList calls;                  // dans l'ordre : « announce:id », « upload:id », « push », « download:id »…
     int announceCalls = 0;
     int uploadCalls = 0;
@@ -339,6 +340,10 @@ public:
             auto asset = m_server->assets.find(assetId);
             if (asset == m_server->assets.end())
                 return done({ QStringLiteral("not_found"), 404, QStringLiteral("Ce média n'existe pas dans cette organisation.") });
+            if (damageNextUpload) {
+                damageNextUpload = false;       // le contenu est arrivé abîmé : le serveur ne le garde pas
+                asset->content.chop(1);
+            }
             const QString sha = QString::fromLatin1(QCryptographicHash::hash(asset->content, QCryptographicHash::Sha256).toHex());
             if (asset->content.size() != asset->info.size || sha != asset->info.sha256) {
                 asset->content.clear();
@@ -365,11 +370,12 @@ public:
         });
     }
 
-    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) override
+    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, qint64 expectedSize,
+                       DownloadCallback done) override
     {
         ++downloadCalls;
         calls << QStringLiteral("download:") + assetId;
-        deliver([this, link, assetId, targetPath, done] {
+        deliver([this, link, assetId, targetPath, expectedSize, done] {
             const CloudError refusal = refusalFor(link);
             if (!refusal.ok())
                 return done(refusal, 0, {});
@@ -381,6 +387,8 @@ public:
                 truncateNextDownload = false;
                 content.chop(content.size() / 2);
             }
+            if (content.size() > expectedSize)   // comme le vrai client : rien n'est gardé au-delà de la taille annoncée
+                return done({ QStringLiteral("asset_too_long"), 0, QStringLiteral("Plus de données qu'annoncé (essai).") }, 0, {});
             QFile file(targetPath);
             if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(content) != content.size())
                 return done({ QStringLiteral("file_unwritable"), 0, QStringLiteral("Écriture impossible.") }, 0, {});

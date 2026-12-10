@@ -114,7 +114,8 @@ Voir [synchronisation.md](synchronisation.md). Facultative, asynchrone, jamais s
 - `InstallationKeyStore` garde la clé ECDSA P-256 du poste dans le Trousseau macOS, non exportable ; ailleurs, pas de magasin, donc pas de synchronisation.
 - `CloudBackend` est ce dont le moteur a besoin du serveur ; `HttpCloudBackend` en est l'implémentation réelle (session le temps de l'inscription, puis requêtes signées sans cookie ; HTTPS exigé hors boucle locale ; aucune redirection suivie).
 - `CloudSync` est le moteur : file d'envoi persistante et idempotente, réception par curseur, états par service, conflits sans écrasement. Il ne remplace le service ouvert que sur demande, par `ServiceDocument::replaceContent`, donc de façon annulable, et jamais à l'antenne.
-- `SyncStore` tient le lien, l'état des services et la file dans la base locale (schéma 3).
+- Les médias que cite un service sont déposés avant sa publication et repris après sa réception, en flux ; un média reçu passe le test de décodage de `MediaProbe` avant d'entrer dans la bibliothèque, sous son identifiant d'origine.
+- `SyncStore` tient le lien, l'état des services, la file et l'état des médias dans la base locale (schémas 3 et 4).
 - `CanonicalJson` écrit un document exactement comme le serveur le réécrit, pour que les deux calculent la même empreinte.
 
 ### Adaptateurs matériels
@@ -177,7 +178,7 @@ Application React + TypeScript (`apps/admin`), compilée par Vite en fichiers st
 | Adaptateurs console audio, caméra/commutateur, commandes de diffusion OBS | 2 | Selon les modèles pilotes |
 | Lyne Audience | 2 | React + TypeScript |
 | Lyne Admin : édition des services, aperçu et téléchargement des médias, gestion du compte | 2 | Dans l'interface existante |
-| Synchronisation des médias ; magasin de clés pour Windows | 2 | Stockage objet derrière l'API ; DPAPI ou magasin de certificats |
+| Magasin de clés pour Windows ; stockage objet des médias ; reprise des transferts interrompus | 2 | DPAPI ou magasin de certificats ; stockage compatible S3 derrière l'API |
 | Transport de la télécommande sur téléphones réels | 2 | Décision 0001 en attente d'essais |
 | Transcription, suggestions, sous-titres | 3 | Service Python séparé, fournisseurs interchangeables |
 | Portage Windows | À planifier | Mêmes sources ; enveloppes natives à écrire |

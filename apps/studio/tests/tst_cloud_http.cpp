@@ -637,7 +637,7 @@ private slots:
         qint64 bytes = -1;
         QString received;
         error.code = "pending";
-        m_backend->downloadAsset(m_link, asset.id, target, [&](const CloudError &e, qint64 b, const QString &s) { error = e; bytes = b; received = s; });
+        m_backend->downloadAsset(m_link, asset.id, target, asset.size, [&](const CloudError &e, qint64 b, const QString &s) { error = e; bytes = b; received = s; });
         QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
         QVERIFY2(error.ok(), qPrintable(error.message));
         QCOMPARE(bytes, qint64(content.size()));
@@ -668,7 +668,7 @@ private slots:
             return answer;
         };
         CloudError error { "pending", 0, {} };
-        m_backend->downloadAsset(m_link, id, target, [&](const CloudError &e, qint64, const QString &) { error = e; });
+        m_backend->downloadAsset(m_link, id, target, 100000, [&](const CloudError &e, qint64, const QString &) { error = e; });
         QTRY_VERIFY(error.code != "pending");
         QCOMPARE(error.code, QString("asset_not_ready"));
         QVERIFY(!QFile::exists(target));                           // le corps de l'erreur n'a pas été pris pour le fichier
@@ -686,10 +686,24 @@ private slots:
             return answer;
         };
         error.code = "pending";
-        m_backend->downloadAsset(m_link, id, target, [&](const CloudError &e, qint64, const QString &) { error = e; });
+        m_backend->downloadAsset(m_link, id, target, 100000, [&](const CloudError &e, qint64, const QString &) { error = e; });
         QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
         QCOMPARE(error.code, QString("network"));
         QVERIFY(error.isTransient());
+        QVERIFY(!QFile::exists(target));
+
+        // Le serveur envoie plus que la taille annoncée par la fiche : la réception est coupée, rien n'est gardé.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.body = QByteArray(300000, 'y');
+            answer.contentType = "application/octet-stream";
+            return answer;
+        };
+        error.code = "pending";
+        m_backend->downloadAsset(m_link, id, target, 1000, [&](const CloudError &e, qint64, const QString &) { error = e; });
+        QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
+        QCOMPARE(error.code, QString("asset_too_long"));
+        QVERIFY(!error.isTransient());
         QVERIFY(!QFile::exists(target));
 
         // Fiche incohérente : refusée plutôt que crue.
@@ -706,7 +720,7 @@ private slots:
         // Dossier de réception inutilisable : dit clairement, sans requête.
         const qsizetype before = m_server->requests.size();
         error.code = "pending";
-        m_backend->downloadAsset(m_link, id, dir.filePath("dossier/absent/fichier"), [&](const CloudError &e, qint64, const QString &) { error = e; });
+        m_backend->downloadAsset(m_link, id, dir.filePath("dossier/absent/fichier"), 100000, [&](const CloudError &e, qint64, const QString &) { error = e; });
         QCOMPARE(error.code, QString("file_unwritable"));
         QCOMPARE(m_server->requests.size(), before);
     }

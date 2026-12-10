@@ -167,7 +167,7 @@ private:
         QStringList media;
     };
     Cached cached(const ServiceSummary &summary) const;
-    QString mediaNoteFor(const QStringList &mediaIds, bool *warning) const;
+    QString mediaNoteFor(const QStringList &mediaIds, bool published, bool *warning) const;
 
     void beginCycle();
     // Médias : dépôt avant la publication des services…
@@ -181,6 +181,8 @@ private:
     void downloadNext();
     void verifyReceived(const RemoteAsset &info, const QString &path);
     void postponeMedia(const QString &mediaId, const QString &message);
+    // Supprime le fichier d'un média reçu qui attendait son contrôle de lecture (jamais un fichier de la bibliothèque).
+    void discardPending(const SyncMediaState &media);
     bool endsCycle(const CloudError &error) const;
     void flush();
     void handleResult(const SyncOperation &operation, const OperationResult &result);

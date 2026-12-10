@@ -15,7 +15,7 @@ Contrat complet, généré depuis le code : [docs/api/openapi.yaml](../../docs/a
 | Membres | `GET, POST organizations/{org_id}/members` · `PATCH, DELETE …/members/{member_id}` · `POST invitations/{id}/accept` |
 | Services | `GET, POST …/shows` · `GET …/shows/{show_id}` · `GET, POST …/shows/{show_id}/revisions` · `GET …/shows/{show_id}/revisions/{numéro}` |
 | Médias | `GET …/assets` · `POST …/assets/uploads` · `PUT uploads/{id}?signature=…` · `POST …/assets/{asset_id}/complete` |
-| Synchronisation | `GET …/sync/changes?cursor=` · `POST …/sync/operations` (requêtes signées par le poste) |
+| Synchronisation | `GET …/sync/changes?cursor=` · `POST …/sync/operations` · `POST …/sync/assets` · `GET …/sync/assets/{id}` · `POST …/sync/assets/{id}/complete` · `GET …/sync/assets/{id}/content` (requêtes signées par le poste) |
 | Postes | `GET, POST …/installations` · `DELETE …/installations/{id}` |
 | Audit | `GET …/audit?cursor=` |
 | Contrat | `GET schema` (OpenAPI 3) |
@@ -33,6 +33,7 @@ Ajouts par rapport au tableau de la préparation technique, nécessaires pour qu
 - **Fil des changements sans trou.** Les écritures d'une même organisation passent une à une (verrou applicatif PostgreSQL) : un poste qui suit le fil par curseur ne peut pas sauter un changement validé en retard.
 - **Postes authentifiés par leur clé.** Chaque requête de synchronisation est signée (ECDSA P-256) par la clé privée du poste, dont le serveur ne connaît que la clé publique. Méthode, chemin, corps, date et aléa sont signés : une requête ne peut être ni altérée, ni rejouée, ni présentée plus de cinq minutes après. La vérification est confiée à la bibliothèque `cryptography`.
 - **Empreinte recalculée.** Le serveur recalcule l'empreinte SHA-256 de chaque manifeste sur sa forme canonique (clés triées, sans espace, UTF-8) et rejette une opération dont l'empreinte annoncée diffère. Les clients doivent donc écrire le JSON de la même façon : des vecteurs partagés ([docs/api/canonical-json-vectors.json](../../docs/api/canonical-json-vectors.json)) sont contrôlés par les essais du serveur et de Lyne Studio. Un manifeste contenant un caractère nul ou un demi-caractère est refusé (400).
+- **Médias des postes.** Un poste annonce un média sous l'identifiant qu'il porte dans sa bibliothèque — celui que citent les services. Le serveur répond qu'il a déjà ce contenu, ou donne une adresse de dépôt temporaire ; après vérification, les autres postes de l'organisation peuvent en lire la fiche et le contenu, en flux. **Un média disponible ne change plus** : la même fiche annoncée avec un autre contenu est refusée (`409 asset_content_differs`). Un dépôt inachevé peut être repris à neuf.
 - **Médias.** Annonce (taille, type, SHA-256, droits déclarés), adresse de téléversement temporaire et signée, contenu lu en flux sans dépasser la taille annoncée, puis vérification de la taille et de l'empreinte. Un contenu qui diffère de l'annonce est supprimé.
 - **Audit en ajout seul**, garanti par un déclencheur PostgreSQL, aux métadonnées minimales : jamais de mot de passe, de clé, de signature ni de contenu de service.
 - **Erreurs** au format `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`, `code` stable).
@@ -56,7 +57,7 @@ tools/dev-postgres.sh start
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py migrate
 ```
 
-Essais (69 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
+Essais (77 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
@@ -126,7 +127,7 @@ Hors médias, un corps de requête de plus de 4 Mio est refusé (`413 request_to
 - **Jamais déployée.** Vérifiée par ses essais sur le PostgreSQL 16.13 du poste de développement. Aucun hébergement, aucun certificat, aucun mandataire TLS n'ont été essayés.
 - **Interface Lyne Admin** : elle existe ([apps/admin](../../apps/admin/README.md)) et a été vérifiée contre cette API sur ce poste ; elle n'a jamais été déployée.
 - **Synchronisation essayée sur ce poste seulement.** Le client de Lyne Studio existe ([docs/synchronisation.md](../../docs/synchronisation.md)) et `tools/sync-e2e.sh` le fait tourner contre cette API, lancée par le serveur de développement de Django sur `127.0.0.1`. Aucun essai contre un serveur hébergé.
-- **Médias** : stockage sur disque local seulement (le stockage objet compatible S3 est prévu derrière la même interface) ; pas de téléchargement d'un média par les postes ; le type de contenu n'est contrôlé que par l'en-tête annoncé, sans inspection du fichier.
+- **Médias** : stockage sur disque local seulement (le stockage objet compatible S3 est prévu derrière la même interface) ; le type de contenu n'est contrôlé que par l'en-tête annoncé, sans inspection du fichier ; pas de reprise d'un transfert interrompu ni de lecture partielle ; aucun média n'est jamais supprimé ; pas de dédoublonnage par contenu ; les membres ne peuvent pas télécharger un média depuis l'interface.
 - **Invitations sans e-mail** : aucune messagerie n'est branchée. La personne invitée voit l'invitation dans `GET /me` une fois connectée.
 - **Identité** : comptes Django locaux. Le choix d'un fournisseur d'identité (OIDC) reste ouvert et ne change pas le protocole local.
 - **Non décidés** : limites de stockage, durée de conservation de l'audit, suppression d'une organisation (aucun point d'entrée ne supprime une organisation, un service ou une révision).
