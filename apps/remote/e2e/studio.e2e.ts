@@ -172,7 +172,7 @@ test('télécommande ↔ Lyne Studio : jumelage confirmé, rôles, commandes, r�
     assert.equal(await host.command('approve assistant'), true);
     const assistant = await until(connection, (snapshot) => snapshot.phase === 'ready', 'jumelage confirmé');
     assert.equal(assistant.role, 'assistant');
-    assert.ok(tokens.value !== null && tokens.value.length >= 32);
+    assert.ok((tokens.load() ?? '').length >= 32);
     assert.equal(assistant.state?.serviceName, 'Service d\'essai');
     assert.equal(assistant.state?.itemTitle, 'Chant d\'ouverture');
     assert.equal(assistant.state?.slideLabel, 'Couplet 1');

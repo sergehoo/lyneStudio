@@ -10,10 +10,9 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "typecheck:core": "tsc --ignoreConfig --noEmit --strict --target ES2022 --lib ES2023,DOM,DOM.Iterable --module ESNext --moduleResolution bundler --allowImportingTsExtensions --verbatimModuleSyntax --erasableSyntaxOnly --noUncheckedIndexedAccess --noUnusedLocals --noUnusedParameters --skipLibCheck --types \"\" src/connection.ts src/protocol.ts src/i18n.ts src/device.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "e2e": "node --test \"e2e/**/*.e2e.ts\"",
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -21,6 +20,9 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"

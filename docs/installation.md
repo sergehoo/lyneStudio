@@ -119,7 +119,6 @@ Contenus d'exemple à importer : `samples/chants/chant-exemple.txt`, `samples/bi
 - **Backend multimédia** : le Qt de Homebrew ne livre que le backend AVFoundation (`libdarwinmediaplugin`), pas le backend FFmpeg des binaires officiels de Qt. Les formats lisibles sont donc ceux du système (pas de WebM/VP9, par exemple). Voir la [matrice de compatibilité](compatibilite/matrice.md).
 - **Tests de décodage** : ils ont besoin de la plateforme graphique réelle (AVFoundation ne fonctionne pas avec `QT_QPA_PLATFORM=offscreen`). `ctest` s'en charge ; sur une machine sans session graphique (intégration continue sans écran), `tst_media_probe` échouera.
 - **Données du poste** : `~/Library/Application Support/Lyne Presenter/Lyne Studio/` — `bibliotheque/` (base `lyne-studio.sqlite` et dossier `medias/`) et `journaux/`.
-- **Vérification de types de Lyne Remote** : `pnpm typecheck` demande les paquets `@types/react`, `@types/react-dom` et `@types/node`, non installés à ce jour. `pnpm typecheck:core` vérifie les modules sans React.
 - **Télécommande sur le réseau local** : au premier démarrage du serveur ouvert au réseau, macOS peut demander d'autoriser les connexions entrantes pour Lyne Studio. Cette étape n'a pas été rencontrée pendant les essais, tous faits sur la boucle locale.
 
 ## Windows — non vérifié
