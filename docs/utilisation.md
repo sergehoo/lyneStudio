@@ -86,6 +86,32 @@ Bouton **Télécommande** : voir [le protocole](protocole-controle-local.md), [L
 
 L'usage sur téléphone réel n'a pas encore été essayé : voir le [protocole d'essai](phase-2/essai-telephones.md).
 
+## Lyne Admin
+
+Bouton **Lyne Admin** : partager les services de l'organisation entre ses postes. C'est facultatif : sans lien, ou sans réseau, le poste fonctionne exactement comme avant. Détails et limites : [synchronisation](synchronisation.md).
+
+**Relier ce poste** (une fois) : indiquez l'adresse du serveur (en `https://`), connectez-vous avec un compte administrateur ou propriétaire de l'organisation, choisissez l'organisation, nommez le poste, puis **Inscrire ce poste**. Le mot de passe ne sert qu'à cela : il n'est ni gardé ni journalisé. Le poste reçoit sa propre clé, gardée dans le Trousseau ; macOS peut demander votre accord pour y accéder.
+
+**Publier** : dans la liste des services, **Publier** envoie le contenu du service au serveur. Rien ne part tout seul. Sans réseau, la publication attend sur le poste (« En attente d'envoi ») et part dès que le serveur répond, même après un redémarrage.
+
+**Recevoir** : les services publiés par les autres postes arrivent d'eux-mêmes dans la bibliothèque. Un service fermé que vous n'avez pas modifié suit le serveur. **Le service ouvert n'est jamais remplacé sans vous** : la révision reçue attend, avec un bouton **Appliquer** (annulable par Annuler), indisponible tant que le service est à l'antenne.
+
+| État affiché | Ce que cela veut dire |
+| --- | --- |
+| Sur ce poste seulement | Jamais publié |
+| Publié — révision N | Identique au serveur |
+| Modifié depuis la révision N | À republier si vous voulez le partager |
+| En attente d'envoi | Gardé sur le poste, partira au retour du serveur |
+| Révision N reçue | Attend votre accord (service ouvert) |
+| Conflit avec la révision N | Changé ici et sur le serveur : rien n'a été écrasé, à vous de choisir |
+| Publication refusée | Le motif est affiché ; le service reste sur le poste |
+
+**En cas de conflit** : **Garder ma version** la publie au-dessus de celle du serveur, qui reste dans l'historique ; **Prendre celle du serveur** met d'abord votre version de côté dans un service à part, puis installe celle du serveur.
+
+**Délier ce poste** détruit sa clé et oublie le lien ; vos services restent. Pensez à révoquer aussi le poste dans Lyne Admin. Si l'organisation révoque le poste, il cesse de se synchroniser, le dit, et garde tout son travail.
+
+Les fichiers médias, les chants et les traductions bibliques ne sont pas synchronisés : pour emporter un service complet, utilisez l'export `.lyne-show`.
+
 ## Reprise après un arrêt
 
 - Au lancement, le dernier service se rouvre.
@@ -109,5 +135,6 @@ L'usage sur téléphone réel n'a pas encore été essayé : voir le [protocole 
 | --- | --- |
 | Base locale et médias copiés | `~/Library/Application Support/Lyne Presenter/Lyne Studio/bibliotheque/` |
 | Journaux | `~/Library/Application Support/Lyne Presenter/Lyne Studio/journaux/` |
+| Clé du poste (si relié à Lyne Admin) | Trousseau macOS de la session, non exportable |
 
 Rien n'est envoyé hors du poste : ni compte, ni cloud, ni télémétrie.

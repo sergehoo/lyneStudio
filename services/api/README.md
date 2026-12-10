@@ -32,6 +32,7 @@ Ajouts par rapport au tableau de la préparation technique, nécessaires pour qu
 - **Synchronisation hors ligne d'abord.** Le poste rejoue sa file ; le serveur répond pour chaque opération `applied`, `duplicate`, `conflict` ou `rejected`. Un lot qui contient un conflit répond 409 et détaille chaque opération ; les autres opérations du lot sont traitées normalement. Une opération en conflit ou rejetée est close : représentée telle quelle, elle reçoit la même issue (et de nouveau un 409 pour un conflit) ; après fusion, le poste publie une **nouvelle** opération au-dessus de la révision courante. L'identifiant d'une opération est propre à l'organisation.
 - **Fil des changements sans trou.** Les écritures d'une même organisation passent une à une (verrou applicatif PostgreSQL) : un poste qui suit le fil par curseur ne peut pas sauter un changement validé en retard.
 - **Postes authentifiés par leur clé.** Chaque requête de synchronisation est signée (ECDSA P-256) par la clé privée du poste, dont le serveur ne connaît que la clé publique. Méthode, chemin, corps, date et aléa sont signés : une requête ne peut être ni altérée, ni rejouée, ni présentée plus de cinq minutes après. La vérification est confiée à la bibliothèque `cryptography`.
+- **Empreinte recalculée.** Le serveur recalcule l'empreinte SHA-256 de chaque manifeste sur sa forme canonique (clés triées, sans espace, UTF-8) et rejette une opération dont l'empreinte annoncée diffère. Les clients doivent donc écrire le JSON de la même façon : des vecteurs partagés ([docs/api/canonical-json-vectors.json](../../docs/api/canonical-json-vectors.json)) sont contrôlés par les essais du serveur et de Lyne Studio. Un manifeste contenant un caractère nul ou un demi-caractère est refusé (400).
 - **Médias.** Annonce (taille, type, SHA-256, droits déclarés), adresse de téléversement temporaire et signée, contenu lu en flux sans dépasser la taille annoncée, puis vérification de la taille et de l'empreinte. Un contenu qui diffère de l'annonce est supprimé.
 - **Audit en ajout seul**, garanti par un déclencheur PostgreSQL, aux métadonnées minimales : jamais de mot de passe, de clé, de signature ni de contenu de service.
 - **Erreurs** au format `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`, `code` stable).
@@ -55,13 +56,13 @@ tools/dev-postgres.sh start
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py migrate
 ```
 
-Essais (61 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
+Essais (65 cas, sur PostgreSQL, dont quatre avec de vraies transactions simultanées) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
 ```
 
-Créer un compte (il n'existe pas d'inscription publique ; le mot de passe est demandé au clavier) :
+Créer un compte (il n'existe pas d'inscription publique ; le mot de passe est demandé au clavier, ou lu dans une variable d'environnement avec `--password-env NOM` pour un script d'essai) :
 
 ```bash
 cd services/api && LYNE_DEBUG=1 .venv/bin/python manage.py create_account vous@exemple.org --name "Votre nom"
@@ -118,7 +119,7 @@ Hors médias, un corps de requête de plus de 4 Mio est refusé (`413 request_to
 
 - **Jamais déployée.** Vérifiée par ses essais sur le PostgreSQL 16.13 du poste de développement. Aucun hébergement, aucun certificat, aucun mandataire TLS n'ont été essayés.
 - **Pas d'interface Lyne Admin** : elle viendra après validation des modèles et des parcours de rôle, comme le prévoit la préparation technique.
-- **Lyne Studio ne se synchronise pas encore.** Le côté serveur est livré et essayé avec des postes simulés ; le client de synchronisation de Lyne Studio (file hors ligne, clé d'installation gardée dans le Trousseau, inscription) reste à écrire.
+- **Synchronisation essayée sur ce poste seulement.** Le client de Lyne Studio existe ([docs/synchronisation.md](../../docs/synchronisation.md)) et `tools/sync-e2e.sh` le fait tourner contre cette API, lancée par le serveur de développement de Django sur `127.0.0.1`. Aucun essai contre un serveur hébergé.
 - **Médias** : stockage sur disque local seulement (le stockage objet compatible S3 est prévu derrière la même interface) ; pas de téléchargement d'un média par les postes ; le type de contenu n'est contrôlé que par l'en-tête annoncé, sans inspection du fichier.
 - **Invitations sans e-mail** : aucune messagerie n'est branchée. La personne invitée voit l'invitation dans `GET /me` une fois connectée.
 - **Identité** : comptes Django locaux. Le choix d'un fournisseur d'identité (OIDC) reste ouvert et ne change pas le protocole local.

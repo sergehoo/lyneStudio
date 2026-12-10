@@ -1,4 +1,4 @@
-# Compte rendu de la Phase 2 — étapes 2.1 à 2.4
+# Compte rendu de la Phase 2 — étapes 2.1 à 2.4 et synchronisation de Lyne Studio
 
 **Date : 10 décembre 2026.** Poste d'essai : MacBook Air M4, macOS 27.2.1, Qt 6.12.1, PostgreSQL 16.13 (détails dans la [matrice de compatibilité](compatibilite/matrice.md)). Ordre de travail suivi : la [préparation technique de la Phase 2](phase-2/preparation-technique.md).
 
@@ -8,9 +8,10 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 
 - la télécommande parle le **protocole 2** : chaque appareil a sa propre clé, est approuvé sur le poste, reste jumelé après un redémarrage, peut être révoqué à tout moment, et ses commandes sont limitées par des capacités, confirmées après application et jamais appliquées deux fois ;
 - sur le réseau, la liaison n'existe **qu'en WSS/HTTPS avec un certificat valide** ; sans lui, elle est indisponible et l'interface dit pourquoi ;
-- l'**API Lyne Admin v1** (Django, PostgreSQL) est livrée avec son contrat OpenAPI : comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes inscrits, synchronisation, audit.
+- l'**API Lyne Admin v1** (Django, PostgreSQL) est livrée avec son contrat OpenAPI : comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes inscrits, synchronisation, audit ;
+- **Lyne Studio se synchronise avec cette API** (ajouté ensuite, à votre demande) : poste inscrit par sa propre clé, publication à la demande avec file hors ligne, réception, conflits sans écrasement.
 
-**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée, Lyne Studio ne se synchronise pas encore avec elle, et Windows n'a toujours pas été compilé.
+**Le jalon n'est pas atteint en entier.** Le critère 2 (« la PWA se connecte sur les navigateurs mobiles ciblés ») n'a pas pu être vérifié : aucun téléphone réel, aucun certificat d'une autorité publique, aucun vrai réseau Wi-Fi n'a été essayé. La [décision sur le transport](decisions/0001-transport-liaison-locale.md) reste donc **en attente** de vos essais ([protocole d'essai](phase-2/essai-telephones.md)). Trois autres réserves : l'API n'a jamais été déployée (la synchronisation n'a donc été essayée que contre l'API lancée sur ce poste), les fichiers médias ne sont pas synchronisés, et Windows n'a toujours pas été compilé. Un constat fait en chemin concerne le direct : Lyne Studio n'empêche pas encore la mise en veille des écrans.
 
 ## Ce qui a été réalisé
 
@@ -54,26 +55,42 @@ Les quatre étapes de la préparation technique sont construites et essayées su
 
 Conformément à la préparation technique, l'interface Lyne Admin n'est pas commencée : elle viendra après validation des modèles.
 
+### Synchronisation de Lyne Studio (après les quatre étapes)
+
+Détails : [synchronisation.md](synchronisation.md).
+
+- **Clé du poste** dans le Trousseau macOS, non exportable ; le serveur n'en reçoit que la partie publique. Sans magasin protégé (toute autre plateforme aujourd'hui), pas de synchronisation.
+- **Inscription depuis Lyne Studio** : adresse en HTTPS, compte administrateur ou propriétaire, choix de l'organisation. Le mot de passe n'est ni gardé ni journalisé ; la session est refermée aussitôt.
+- **Publier** est un geste de l'opérateur. La publication est figée dans une file de la base locale (schéma 3), survit au redémarrage, et n'est jamais appliquée deux fois par le serveur.
+- **Recevoir** est automatique. Un service fermé et non modifié suit le serveur ; **le service ouvert n'est jamais remplacé sans l'opérateur**, et jamais à l'antenne. Appliquer une révision reçue est annulable.
+- **Conflit** : rien n'est écrasé. « Garder ma version » la publie au-dessus de celle du serveur ; « Prendre celle du serveur » met d'abord la version du poste de côté.
+- **Poste révoqué** : il s'arrête de synchroniser, le dit, et garde son travail.
+- **Écran « Lyne Admin »** dans Lyne Studio ; chaque bouton inactif dit pourquoi.
+- **Forme canonique JSON** identique côté poste et côté serveur, contrôlée par des vecteurs partagés.
+
 ## Vérifications effectuées
 
 Toutes sur le poste de développement, le 10 décembre 2026.
 
 | Vérification | Résultat |
 | --- | --- |
-| Tests de Lyne Studio, compilation de mise au point | 13 suites, 185 cas, tous réussis (41 s) |
-| Tests de Lyne Studio, compilation de publication **depuis zéro** | 13 suites réussies |
-| Autotest complet sur la vraie application (deux écrans virtuels, simulateur OBS, débranchement, arrêt et relance du programme) | 28 essais, 0 échec, 0 non essayé, aucune erreur QML |
+| Tests de Lyne Studio, compilation de mise au point | 18 suites, 229 cas, tous réussis, plus un garde-fou sur le code source (58 s) |
+| Tests de Lyne Studio, compilation de publication **depuis zéro** | 18 suites et le garde-fou réussis |
+| Autotest complet sur la vraie application (deux écrans virtuels, simulateur OBS, débranchement, arrêt et relance du programme) | 29 essais, 0 échec, 1 non essayé (la synchronisation contre une vraie API, faite par le script ci-dessous), aucune erreur QML |
+| Synchronisation de bout en bout : deux postes du vrai moteur contre la **vraie API** sur ce poste (`tools/sync-e2e.sh`) | 11 scénarios réussis, sur les deux compilations ; aucune erreur interne côté serveur |
+| Synchronisation par la vraie application, écran « Lyne Admin », contre la même API | 5 essais, 0 échec : inscription, publication, révision 2, retrait |
 | Lyne Remote : vérification de types et compilation | Sans erreur |
 | Lyne Remote : client du protocole | 33 essais réussis (vraies clés WebCrypto, signatures vérifiées) |
 | Lyne Remote de bout en bout contre le vrai serveur | 2 parcours réussis : sur ce poste, puis en WSS avec une autorité de test et vérification complète |
 | Lyne Remote dans un navigateur de bureau, sur ce poste, largeur 375 px | Jumelage par l'adresse du QR code, secret retiré de l'adresse, clé non exportable, commandes appliquées, reconnexion par signature, révocation |
-| API : essais sur PostgreSQL 16.13 | 61 essais réussis, dont 4 avec de vraies transactions simultanées |
+| API : essais sur PostgreSQL 16.13 | 65 essais réussis, dont 4 avec de vraies transactions simultanées |
 | API : contrat OpenAPI | Généré et validé sans avertissement |
 | API : migrations | Appliquées sur une base neuve et sur la base de développement existante |
 
 Deux précisions sur la portée de ces essais :
 
 - Les essais chiffrés utilisent une **autorité de certification de test** créée par `openssl`, à laquelle le client fait confiance explicitement. Ils prouvent que le logiciel refuse ce qu'il doit refuser ; ils ne prouvent rien sur un téléphone.
+- La synchronisation est essayée contre l'API **lancée sur ce poste** (serveur de développement de Django, `http://127.0.0.1`, base jetable). La clé du poste y est gardée dans un vrai trousseau macOS, mais **à part** : les essais n'écrivent jamais dans le Trousseau de votre session. Rien n'est établi sur un serveur hébergé, un certificat public ou une latence réelle.
 - L'essai « un lecteur du fil ne manque rien pendant que des postes écrivent » est un contrôle de non-régression sous charge légère. Ce qui garantit l'ordre du fil est le verrou par organisation, vérifié par un essai déterministe (en neutralisant le verrou, cet essai échoue).
 
 ## Critères d'acceptation du jalon
@@ -86,9 +103,9 @@ Deux précisions sur la portée de ces essais :
 | 4 | Appareils conservés après redémarrage ; révocation immédiate | **Vérifié** | Essais du serveur, et autotest qui arrête puis relance le vrai programme |
 | 5 | Permissions contrôlées côté serveur | **Vérifié** | Une commande hors capacités est refusée par le poste, même envoyée à la main |
 | 6 | Commandes dupliquées appliquées une fois ; issue toujours connue | **Vérifié** | Essais du serveur et de bout en bout (coupure juste après l'envoi : appliquée une seule fois) |
-| 7 | Le hors-ligne ne bloque ni l'affichage ni la navigation locale | **Tenu par construction** | Lyne Studio n'appelle aucun service distant : tout l'autotest tourne sans API. Le client de synchronisation n'existant pas encore, ce critère sera à revérifier quand il sera écrit |
+| 7 | Le hors-ligne ne bloque ni l'affichage ni la navigation locale | **Vérifié sur le poste** | La synchronisation est asynchrone et bornée par des délais : serveur coupé, publication mise en file, poste arrêté puis relancé, tout repart au retour du serveur. L'autotest complet du direct tourne sans API. Réserve : l'essai coupe la liaison, il ne mesure pas la fluidité de l'affichage pendant la coupure |
 | 8 | Deux organisations ne peuvent ni se lire ni se modifier, même en changeant un UUID | **Vérifié côté API** | Essais de cloisonnement (membres et postes), identifiants échangés dans l'adresse et dans le corps |
-| 9 | Synchronisation conflictuelle : `409` explicite, contenu local préservé | **Vérifié côté serveur** | Rien n'est écrasé, y compris à deux postes en même temps. La conservation du contenu **sur le poste** dépend du client de synchronisation, pas encore écrit |
+| 9 | Synchronisation conflictuelle : `409` explicite, contenu local préservé | **Vérifié de bout en bout sur le poste** | Deux postes réels du moteur contre la vraie API : le second reçoit le 409, garde son contenu, et les deux issues (garder la mienne, prendre celle du serveur en gardant la mienne en copie) sont essayées |
 | 10 | Aucun secret dans les journaux, exports ou diagnostics | **Vérifié** | Journal technique, journal de contrôle, base locale et audit de l'API contrôlés par essais. Il n'existe pas encore d'export de diagnostic propre à la liaison |
 
 ## Ce qui n'est pas fait ou pas vérifié
@@ -99,12 +116,16 @@ Deux précisions sur la portée de ces essais :
 - l'installation de Lyne Remote comme application et son service worker (le navigateur d'essai les refuse) ;
 - l'écran « Télécommandes » manipulé à la souris par un opérateur (l'autotest appelle les mêmes actions, sans la souris) ;
 - Windows : jamais compilé. La vérification des signatures n'existe que pour macOS ; ailleurs, la télécommande est fermée plutôt que mal protégée ;
-- l'API hors du poste de développement : aucun hébergement, aucun mandataire TLS, aucune mesure de charge.
+- l'API hors du poste de développement : aucun hébergement, aucun mandataire TLS, aucune mesure de charge ; la synchronisation n'a donc jamais traversé un vrai réseau ;
+- la clé du poste dans le Trousseau de **votre session** (les essais utilisent un trousseau à part), et le comportement du Trousseau après recompilation d'une application non signée ;
+- l'écran « Lyne Admin » manipulé à la souris par un opérateur.
 
 **Pas encore écrit :**
 
-- le client de synchronisation de Lyne Studio (file hors ligne, clé d'installation dans le Trousseau, inscription du poste) ;
 - l'interface Lyne Admin et Lyne Audience ;
+- la synchronisation des fichiers médias, des chants, des traductions et des thèmes (seul le contenu des services est synchronisé) ;
+- la **prévention de la mise en veille des écrans pendant le direct** (voir le constat plus bas) ;
+- le magasin de la clé du poste pour Windows ;
 - l'import de la clé TLS dans le Trousseau (seul le chemin du fichier est retenu ; le poste avertit si le fichier est lisible par d'autres comptes) ;
 - la purge configurable du journal de contrôle ;
 - le stockage objet des médias, leur téléchargement par les postes, l'envoi des invitations par e-mail ;
@@ -124,12 +145,25 @@ Deux précisions sur la portée de ces essais :
 - Un refus pour débit dépassé prolongeait lui-même le blocage.
 - Un certificat auto-émis sans l'attribut d'autorité échappait au contrôle « auto-signé ».
 - Synchronisation : une opération en conflit, représentée dans un nouveau lot, était rendue avec un statut 200 ; l'identifiant d'une opération était commun à toutes les organisations ; un corps trop volumineux recevait une page d'erreur au lieu d'un refus structuré ; l'ordre du fil n'était pas garanti sous écritures simultanées.
-- Autotest : la vérification « télécommande toujours jumelée après redémarrage » échouait à tort (comparaison d'un nom accentué) ; le produit, lui, conservait bien l'appareil.
+- Autotest : la vérification « télécommande toujours jumelée après redémarrage » échouait à tort (comparaison d'un nom accentué) ; le produit, lui, conservait bien l'appareil. La même faute s'est reproduite dans un essai de la synchronisation : un garde-fou lancé avec les tests l'interdit désormais.
+- Forme canonique : Qt écrit `0.0001` sous la forme `1e-04`, que le serveur réécrit autrement ; une publication contenant une telle valeur aurait été rejetée. Trouvé par les vecteurs partagés avant tout essai réel.
+- Serveur : un manifeste contenant un caractère nul provoquait une erreur interne au lieu d'un refus.
+- Moteur : le garde-fou « le serveur n'a statué sur rien » se déclenchait à tort quand une seconde publication entrait dans la file pendant le traitement de la première.
+- Trousseau : l'attribut « non exportable » placé au mauvais niveau est ignoré sans erreur par macOS ; la clé restait exportable. Trouvé par une sonde, corrigé, et contrôlé après chaque création.
+- Script de bout en bout : il échouait avec un dossier de sortie relatif.
+
+### Constat sur la veille de l'écran
+
+Pendant ces essais, l'import de la vidéo d'exemple a échoué trois fois de suite (« aucune image n'a pu être décodée »), puis est repassé sans changement de code. Le journal d'alimentation du Mac montre que **l'écran était éteint** pendant ces essais, et rallumé ensuite : écran en veille, macOS ne livre plus les images vidéo décodées.
+
+Les scripts d'essai rallument et maintiennent désormais l'écran. Mais le constat dépasse les essais : **Lyne Studio ne demande pas au système de garder les écrans allumés pendant un direct.** Je n'ai pas vérifié ce qui arrive à une sortie Assemblée après le délai de veille (deux minutes sur ce Mac) ; tant que ce n'est pas traité, réglez la veille de l'écran sur « Jamais » sur le Mac de régie.
 
 ## Ce qui a été installé ou créé sur ce poste
 
 - Avec votre accord : les paquets Python de l'API dans `services/api/.venv` (Django, Django REST Framework, psycopg, drf-spectacular, cryptography et leurs dépendances) et trois paquets de types dans `apps/remote`.
-- Une base PostgreSQL de développement privée au dépôt (`build/pg/`, sans écoute réseau), **arrêtée** à la fin du travail, et une clé secrète de développement dans `build/`. Rien de cela n'est dans Git.
+- Une base PostgreSQL de développement privée au dépôt (`build/pg/`, sans écoute réseau), **arrêtée** à la fin du travail, et une clé secrète de développement dans `build/`. Rien de cela n'est dans Git. Les essais de synchronisation y créent une base jetable, supprimée à la fin.
+- Des trousseaux d'essai, dans des dossiers temporaires et dans `out/` : **rien n'a été écrit dans le Trousseau de votre session**, et la liste de vos trousseaux n'a pas changé (un essai le contrôle).
+- Pendant les essais, l'écran du Mac est rallumé et maintenu allumé (`caffeinate`), le temps du script.
 - Votre document de préparation, copié tel quel dans `docs/phase-2/`.
 - Rien n'a été poussé : la branche `phase-2` n'existe que sur ce Mac.
 
@@ -168,6 +202,10 @@ cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
 ```
 
 ```bash
+tools/sync-e2e.sh
+```
+
+```bash
 tools/dev-postgres.sh stop
 ```
 
@@ -175,4 +213,6 @@ tools/dev-postgres.sh stop
 
 1. **Vos essais sur téléphones**, avec un vrai nom de domaine et un certificat public, en suivant le [protocole d'essai](phase-2/essai-telephones.md) ; puis la décision 0001.
 2. Votre validation des modèles et des rôles de l'API.
-3. Ensuite seulement : le client de synchronisation de Lyne Studio, puis l'interface Lyne Admin.
+3. Empêcher la mise en veille des écrans pendant le direct, et vérifier sur un vrai écran ce qui se passe sans cela.
+4. Un premier essai de la synchronisation contre une API hébergée en HTTPS, avec la clé dans le Trousseau de votre session.
+5. Ensuite : l'interface Lyne Admin, puis la synchronisation des médias.

@@ -19,9 +19,13 @@ API="$ROOT/services/api"
 PYTHON="$API/.venv/bin/python"
 OUT=${1:-$ROOT/out/sync-e2e}
 
+# Chemins absolus : le script change de dossier courant plus bas.
+case "$BUILD" in /*) ;; *) BUILD="$PWD/$BUILD" ;; esac
+TEST="$BUILD/apps/studio/tests/tst_cloud_e2e"
 [ -x "$TEST" ] || { echo "Essai non compilé : $TEST (cmake --build --preset macos-debug)" >&2; exit 2; }
 [ -x "$PYTHON" ] || { echo "Environnement Python de l'API absent : voir services/api/README.md" >&2; exit 2; }
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
 
 STARTED_PG=0
 if ! "$ROOT/tools/dev-postgres.sh" status >/dev/null 2>&1; then
@@ -65,7 +69,7 @@ done
 
 export LYNE_E2E_API_URL="http://127.0.0.1:$PORT"
 STATUS=0
-QT_QPA_PLATFORM=offscreen "$TEST" "$@" > "$OUT/essai.log" 2>&1 || STATUS=$?
+QT_QPA_PLATFORM=offscreen "$TEST" > "$OUT/essai.log" 2>&1 || STATUS=$?
 grep -E "^(PASS|FAIL|SKIP|XFAIL|Totals|QINFO|QWARN)|Loc:|Actual|Expected" "$OUT/essai.log" || true
 
 # La vraie application, par son écran « Lyne Admin » : inscription, publication, révision, retrait.

@@ -69,7 +69,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 13 suites, 185 cas, environ 40 s) :
+Tests de Lyne Studio (Qt Test, 18 suites, 229 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -87,13 +87,19 @@ Essais de bout en bout de la télécommande contre le vrai serveur de contrôle 
 cd apps/remote && pnpm e2e
 ```
 
+Bout en bout de la synchronisation avec Lyne Admin : deux postes du vrai moteur, puis la vraie application, contre la vraie API lancée sur ce poste (demande l'API installée, voir plus bas ; base jetable, compte d'essai au mot de passe aléatoire, rien ne touche à vos données) :
+
+```bash
+tools/sync-e2e.sh
+```
+
 Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simulateur OBS, débranchement simulé, puis arrêt et relance du programme) :
 
 ```bash
 tools/selftest-macos.sh
 ```
 
-L'autotest (28 essais) dure environ deux minutes, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (29 essais, dont un « non essayé » sans API d'essai) dure environ deux minutes, rallume l'écran s'il est en veille, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 
@@ -118,6 +124,8 @@ Contenus d'exemple à importer : `samples/chants/chant-exemple.txt`, `samples/bi
 - **Avertissements à l'édition de liens** (« building for macOS-26.4, but linking with dylib … built for newer version 27.0 ») : le SDK de Xcode 26.4 est plus ancien que le système 27.2 pour lequel Homebrew a compilé Qt. Sans effet constaté à l'exécution. Disparaît avec un Xcode à jour ou avec les binaires officiels de Qt.
 - **Backend multimédia** : le Qt de Homebrew ne livre que le backend AVFoundation (`libdarwinmediaplugin`), pas le backend FFmpeg des binaires officiels de Qt. Les formats lisibles sont donc ceux du système (pas de WebM/VP9, par exemple). Voir la [matrice de compatibilité](compatibilite/matrice.md).
 - **Tests de décodage** : ils ont besoin de la plateforme graphique réelle (AVFoundation ne fonctionne pas avec `QT_QPA_PLATFORM=offscreen`). `ctest` s'en charge ; sur une machine sans session graphique (intégration continue sans écran), `tst_media_probe` échouera.
+- **Écran en veille** : constaté le 10 décembre 2026 — écran du Mac éteint, le système ne livre plus aucune image vidéo décodée, et l'import d'une vidéo échoue (« aucune image n'a pu être décodée ») sans que le fichier soit en cause. Les scripts d'essai rallument l'écran et le maintiennent allumé avec `caffeinate`. **Lyne Studio n'empêche pas encore la mise en veille des écrans pendant un direct** : d'ici là, réglez la veille de l'écran sur « Jamais » dans les réglages du Mac de régie.
+- **Clé du poste et Trousseau** : relié à Lyne Admin, le poste garde sa clé dans le Trousseau de la session. L'application n'étant pas signée, macOS peut redemander l'accès à cette clé après chaque recompilation. Les tests et l'autotest n'écrivent jamais dans ce Trousseau : ils utilisent un trousseau à part, dans un dossier temporaire.
 - **Données du poste** : `~/Library/Application Support/Lyne Presenter/Lyne Studio/` — `bibliotheque/` (base `lyne-studio.sqlite` et dossier `medias/`) et `journaux/`.
 - **Télécommande sur le réseau local** : elle exige un certificat TLS valide pour le nom DNS du poste, émis par une autorité que les téléphones reconnaissent ; Lyne refuse un certificat auto-signé. Marche à suivre et inconnues : [protocole d'essai sur téléphones](phase-2/essai-telephones.md) et [décision 0001](decisions/0001-transport-liaison-locale.md). Au premier démarrage du serveur ouvert au réseau, macOS peut demander d'autoriser les connexions entrantes pour Lyne Studio ; cette étape n'a pas été rencontrée, tous les essais ayant été faits sur le poste lui-même.
 - **`openssl`** (présent sur macOS) sert aux tests de la liaison chiffrée, pour fabriquer une autorité de test jetable. Sans lui, ces tests sont marqués « non essayés ».
@@ -138,7 +146,7 @@ Base de développement privée au dépôt (`build/pg/`, sans écoute réseau, sa
 tools/dev-postgres.sh start
 ```
 
-Essais de l'API (61 cas) :
+Essais de l'API (65 cas) :
 
 ```bash
 cd services/api && LYNE_ALLOW_DEV_KEY=1 .venv/bin/python manage.py test core
@@ -168,6 +176,7 @@ cmake --build --preset windows-release
 Le portage n'a été fait ni pendant la Phase 1 ni pendant la Phase 2 (aucun poste Windows disponible). À prévoir :
 
 - écrire la vérification des signatures ECDSA P-256 avec la bibliothèque du système (CNG) : tant qu'elle manque, **la télécommande reste fermée sous Windows**, par sûreté ;
+- écrire le magasin de la clé du poste (CNG, clé non exportable) : tant qu'il manque, **la synchronisation avec Lyne Admin reste indisponible sous Windows** ;
 - protéger la clé privée TLS du poste (DPAPI ou magasin de certificats) ;
 - vérifier le plein écran sans bordure et le maintien au premier plan (pas d'équivalent encore écrit de l'élévation de fenêtre macOS) ;
 - identifier les codecs à l'import : écrire l'inspection Media Foundation, ou s'appuyer sur le backend FFmpeg de Qt ;

@@ -6,7 +6,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 
 **Phase 1 — MVP régie : terminée et vérifiée sur macOS** ([compte rendu](docs/phase-1-compte-rendu.md)).
 
-**Phase 2 — étapes 2.1 à 2.4 construites et essayées sur le poste de développement** : télécommande à clé d'appareil, jumelage persistant, commandes fiables, liaison réseau uniquement chiffrée, API Lyne Admin v1. **Le jalon n'est pas atteint en entier** : aucun téléphone réel n'a été essayé et la [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) attend ces essais. Ce qui a été réellement vérifié, et ce qui ne l'a pas été, est détaillé dans le [compte rendu de la Phase 2](docs/phase-2-compte-rendu.md).
+**Phase 2 — étapes 2.1 à 2.4 construites et essayées sur le poste de développement** : télécommande à clé d'appareil, jumelage persistant, commandes fiables, liaison réseau uniquement chiffrée, API Lyne Admin v1, puis synchronisation de Lyne Studio avec cette API. **Le jalon n'est pas atteint en entier** : aucun téléphone réel n'a été essayé et la [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) attend ces essais. Ce qui a été réellement vérifié, et ce qui ne l'a pas été, est détaillé dans le [compte rendu de la Phase 2](docs/phase-2-compte-rendu.md).
 
 | Brique | État |
 | --- | --- |
@@ -19,8 +19,9 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Export / import `.lyne-show`, sauvegarde de la base | Fait, vérifié |
 | Télécommande Lyne Remote, protocole 2 : clé par appareil, approbation sur le poste, appareils conservés et révocables, capacités, commandes confirmées et jamais appliquées deux fois | Fait, vérifié sur ce poste (navigateur de bureau et client de bout en bout) — **aucun téléphone réel essayé** |
 | Liaison de la télécommande sur le réseau local | Uniquement en WSS/HTTPS avec un certificat valide fourni par l'organisation ; vérifié avec une **autorité de test** — aucun certificat public, aucun vrai réseau essayé. Sans certificat : indisponible, avec le motif |
-| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 61 essais sur PostgreSQL — **jamais déployée** |
-| Synchronisation côté Lyne Studio, interface Lyne Admin, Lyne Audience | Pas commencés |
+| API Lyne Admin v1 (comptes, organisations cloisonnées, rôles, services à révisions immuables, médias, postes, synchronisation, audit) et contrat OpenAPI | Fait, vérifié par 65 essais sur PostgreSQL — **jamais déployée** |
+| Synchronisation de Lyne Studio avec Lyne Admin : poste inscrit par sa clé (Trousseau), publication à la demande avec file hors ligne, réception, conflits sans écrasement | Fait, vérifié contre la vraie API **sur ce poste** — jamais contre un serveur hébergé ; médias non synchronisés |
+| Interface Lyne Admin, Lyne Audience | Pas commencés |
 | Connexion OBS WebSocket (lecture d'état) | Fait contre un **simulateur** — non certifié avec un vrai OBS |
 | Windows | Code portable, **jamais compilé ni exécuté sur Windows** |
 | Consoles audio, caméras, commandes de diffusion | Pas commencés |
@@ -56,13 +57,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (13 suites, 185 cas, environ 40 s) :
+Tests de Lyne Studio (18 suites, 229 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (28 essais, environ deux minutes ; l'affichage peut clignoter) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (29 essais, environ deux minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh
@@ -84,6 +85,7 @@ apps/
     src/outputs      écrans, sorties, retour scène, configuration
     src/media        test de décodage, lecteur du direct, import et conversion
     src/control      serveur de contrôle, identité TLS, serveur de la page Lyne Remote
+    src/cloud        synchronisation avec Lyne Admin : clé du poste, client de l'API, moteur
     src/hardware     base des adaptateurs, ports série, adaptateur OBS
     src/app          façade appelée par l'interface
     src/selftest     autotest de bout en bout
@@ -96,7 +98,7 @@ services/
   ai/              transcription et suggestions — Phase 3
 tools/
   simulators/      simulateur OBS, écran virtuel macOS
-  selftest-macos.sh, dev-postgres.sh, make-samples.sh, make-bible-sample.py, make-remote-icons.py
+  selftest-macos.sh, sync-e2e.sh, dev-postgres.sh, check-source.sh, make-samples.sh, make-bible-sample.py, make-remote-icons.py
 samples/           chant, « traduction » fictive et médias d'essai, sans contenu protégé
 docs/              guides, architecture, formats, protocole, contrat de l'API, décisions, compatibilité, comptes rendus
 ```
@@ -110,7 +112,7 @@ docs/              guides, architecture, formats, protocole, contrat de l'API, d
 - [Architecture](docs/architecture.md)
 - Formats : [service et diapositives](docs/formats/diapositive.md) · [paquet .lyne-show](docs/formats/lyne-show.md) · [chants](docs/formats/chant-texte.md) · [traductions bibliques](docs/formats/bible-json.md)
 - [Protocole de contrôle local](docs/protocole-controle-local.md) · [Lyne Remote](apps/remote/README.md)
-- [API Lyne Admin](services/api/README.md) · [contrat OpenAPI](docs/api/openapi.yaml)
+- [API Lyne Admin](services/api/README.md) · [contrat OpenAPI](docs/api/openapi.yaml) · [synchronisation de Lyne Studio](docs/synchronisation.md)
 - [Matrice de compatibilité](docs/compatibilite/matrice.md)
 
 ## Principes non négociables
@@ -121,6 +123,6 @@ docs/              guides, architecture, formats, protocole, contrat de l'API, d
 - Chaque bouton affiché agit réellement, ou est grisé avec son explication.
 - Une télécommande n'agit qu'après jumelage **et** approbation sur le poste, dans les limites de ses capacités.
 - Sur le réseau, la liaison de contrôle est chiffrée ou fermée : pas de repli en clair, pas de certificat auto-signé à « accepter quand même ».
-- Le cloud ne pilote jamais le direct : l'API ne contient aucune commande de régie.
+- Le cloud ne pilote jamais le direct : l'API ne contient aucune commande de régie, et rien de ce qui en vient ne remplace le service ouvert sans un geste de l'opérateur.
 - Aucun secret (mot de passe, clé privée, signature, secret de jumelage, clé de diffusion) dans le journal, les exports ou le dépôt.
 - Lyne ne fournit ni traduction biblique ni parole de chant : l'organisation importe ce qu'elle a le droit d'utiliser. Les contenus d'exemple sont originaux ou fictifs.

@@ -1,6 +1,6 @@
 # Matrice de compatibilité
 
-**Version de la matrice : 0.3 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4).**
+**Version de la matrice : 0.4 — 10 décembre 2026 (Phase 2, étapes 2.1 à 2.4 et synchronisation de Lyne Studio).**
 
 Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du cahier des charges :
 
@@ -25,9 +25,9 @@ Seul ce qui a été essayé figure ici comme validé. Les statuts sont ceux du c
 
 | Système | Statut | Détail |
 | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1 et des étapes 2.1 à 2.4 | 185 cas de tests (13 suites) et 28 essais de bout en bout sur la vraie application, tous réussis ; compilation « publication » depuis zéro vérifiée |
+| macOS 27.2.1, Apple Silicon | **Validé** pour le périmètre des Phases 0 et 1, des étapes 2.1 à 2.4 et de la synchronisation | 229 cas de tests (18 suites) et 29 essais de bout en bout sur la vraie application (28 réussis, 1 réservé au script de synchronisation, qui le réussit) ; compilation « publication » depuis zéro vérifiée |
 | macOS sur Intel, versions antérieures de macOS | Non essayé | — |
-| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible. La vérification des signatures d'appareils n'y est pas écrite : la télécommande y resterait fermée. Repli : aucun |
+| Windows 10 / 11 | **Non pris en charge à ce jour** | Jamais compilé ni exécuté : aucun poste Windows disponible. La vérification des signatures d'appareils et le magasin de la clé du poste n'y sont pas écrits : la télécommande et la synchronisation y resteraient fermées. Repli : aucun |
 
 ## Écrans et sorties
 
@@ -101,10 +101,20 @@ QR code de jumelage : généré par Lyne Studio et relu dans les tests par le d�
 
 | Environnement | Fonctions essayées | Statut |
 | --- | --- | --- |
-| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 61 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
+| PostgreSQL 16.13 (Homebrew) sur le poste de référence, grappe de développement locale | 65 essais : session, cloisonnement entre organisations, rôles, révisions immuables et audit en ajout seul (déclencheurs), conflits, idempotence, médias, synchronisation signée des postes, accès simultanés | **Validé** sur ce poste |
 | Autres versions de PostgreSQL, autre système | — | Non essayé |
 | Hébergement réel, mandataire TLS, stockage objet, charge | — | Non essayé : l'API n'a jamais été déployée |
-| Poste Lyne Studio réel se synchronisant | — | Non essayé : le client de synchronisation n'est pas écrit ; les postes des essais sont simulés |
+
+## Synchronisation de Lyne Studio avec Lyne Admin
+
+| Environnement | Fonctions essayées | Statut |
+| --- | --- | --- |
+| Deux postes du moteur de Lyne Studio contre l'API réelle (serveur de développement de Django 5.2.20, PostgreSQL 16.13), sur le poste de référence, par `http://127.0.0.1` | Inscription par clé publique, service reçu identique (nombres, accents, émoji), aller-retour, conflit 409 et ses deux issues, réponse perdue sans doublon, publications hors ligne envoyées au retour du réseau après redémarrage, longue file, cloisonnement entre organisations, révocation | **Validé** sur ce poste |
+| La vraie application Lyne Studio, par son écran « Lyne Admin », contre la même API | Inscription, publication, modification vue, republication (révision 2), retrait du lien | **Validé** sur ce poste |
+| Clé du poste dans un trousseau macOS (fichier à part, Security.framework de macOS 27.2.1) | Création non exportable, signature acceptée par le serveur, relecture après redémarrage, destruction | **Validé** dans un trousseau d'essai |
+| Clé du poste dans le Trousseau de la session d'un utilisateur | — | **Non essayé** : les essais n'écrivent pas dans votre Trousseau. Même code, autre trousseau |
+| Serveur hébergé, HTTPS avec certificat public, mandataire TLS, latence réelle | — | **Non essayé** |
+| Mise en veille de l'écran du Mac | Constat : écran éteint, aucune image vidéo n'est livrée, l'import d'une vidéo échoue | **Limite connue** : Lyne Studio n'empêche pas encore la veille |
 
 ## Consoles audio, caméras, commutateurs vidéo
 
@@ -124,3 +134,4 @@ Aucun adaptateur écrit, aucun matériel essayé. Les modèles pilotes restent �
 | 0.1 | 2026-12-09 | Première matrice, fin de Phase 0 |
 | 0.2 | 2026-12-10 | Fin de Phase 1 : retour scène sur un second écran virtuel, conversion hors direct par ffmpeg, télécommande Lyne Remote |
 | 0.3 | 2026-12-10 | Phase 2, étapes 2.1 à 2.4 : télécommande en protocole 2, liaison chiffrée essayée avec une autorité de test, API Lyne Admin sur PostgreSQL |
+| 0.4 | 2026-12-10 | Synchronisation de Lyne Studio avec Lyne Admin, essayée contre la vraie API sur ce poste ; constat sur la veille de l'écran |
