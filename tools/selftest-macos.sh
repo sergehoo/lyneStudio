@@ -123,8 +123,17 @@ STATUS_PREPARE=$?
 "$APP" --selftest "$RESTART" --selftest-phase reopen > "$RESTART/reopen.log" 2>&1
 STATUS_REOPEN=$?
 
+# --- Parcours de la régie par de vrais clics, dans sa propre bibliothèque --------------
+# Pendant cette phase, la fenêtre d'essai écarte la souris et le clavier réels : seuls comptent
+# les clics du parcours.
+INTERFACE="$OUT/interface"
+rm -rf "$INTERFACE"
+mkdir -p "$INTERFACE"
+"$APP" --selftest "$INTERFACE" --selftest-samples "$SAMPLES" --selftest-phase interface > "$INTERFACE/interface.log" 2>&1
+STATUS_INTERFACE=$?
+
 echo
-grep -hE "^\[(OK|ÉCHEC|NON ESSAYÉ)\]|essais," "$LOG" "$RESTART/prepare.log" "$RESTART/reopen.log"
+grep -hE "^\[(OK|ÉCHEC|NON ESSAYÉ)\]|essais," "$LOG" "$RESTART/prepare.log" "$RESTART/reopen.log" "$INTERFACE/interface.log"
 echo "Captures et rapports : $OUT"
 
-[ "$STATUS_MAIN" -eq 0 ] && [ "$STATUS_PREPARE" -eq 0 ] && [ "$STATUS_REOPEN" -eq 0 ]
+[ "$STATUS_MAIN" -eq 0 ] && [ "$STATUS_PREPARE" -eq 0 ] && [ "$STATUS_REOPEN" -eq 0 ] && [ "$STATUS_INTERFACE" -eq 0 ]

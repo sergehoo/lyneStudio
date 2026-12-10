@@ -45,7 +45,25 @@ void ShortcutSettings::load()
 
 QString ShortcutSettings::displayText(const QString &sequence)
 {
-    return QKeySequence::fromString(sequence, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+    QString text = QKeySequence::fromString(sequence, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+    // Noms de touches que le système laisse en anglais : dits comme sur un clavier français.
+    static const QList<QPair<QString, QString>> names {
+        { QStringLiteral("Space"), QStringLiteral("Espace") },       { QStringLiteral("Return"), QStringLiteral("Entrée") },
+        { QStringLiteral("Enter"), QStringLiteral("Entrée") },       { QStringLiteral("Escape"), QStringLiteral("Échap") },
+        { QStringLiteral("Esc"), QStringLiteral("Échap") },          { QStringLiteral("Backspace"), QStringLiteral("Retour arrière") },
+        { QStringLiteral("PgDown"), QStringLiteral("Page suivante") }, { QStringLiteral("PgUp"), QStringLiteral("Page précédente") },
+        { QStringLiteral("Right"), QStringLiteral("→") },            { QStringLiteral("Left"), QStringLiteral("←") },
+        { QStringLiteral("Up"), QStringLiteral("↑") },               { QStringLiteral("Down"), QStringLiteral("↓") },
+        { QStringLiteral("Del"), QStringLiteral("Suppr") },          { QStringLiteral("Shift"), QStringLiteral("Maj") },
+    };
+    QStringList keys = text.split(QLatin1Char('+'), Qt::KeepEmptyParts);
+    for (QString &key : keys) {
+        for (const auto &name : names) {
+            if (key == name.first)
+                key = name.second;
+        }
+    }
+    return keys.join(QLatin1Char('+'));
 }
 
 QVariantList ShortcutSettings::actions() const
@@ -68,6 +86,14 @@ QVariantMap ShortcutSettings::sequences() const
     QVariantMap map;
     for (const Action &action : m_actions)
         map.insert(action.key, action.sequence);
+    return map;
+}
+
+QVariantMap ShortcutSettings::labels() const
+{
+    QVariantMap map;
+    for (const Action &action : m_actions)
+        map.insert(action.key, displayText(action.sequence));
     return map;
 }
 

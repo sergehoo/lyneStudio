@@ -1,3 +1,4 @@
+#include "app/CommandHelp.h"
 #include "app/StudioController.h"
 #include "cloud/CloudSync.h"
 #include "cloud/HttpCloudBackend.h"
@@ -17,6 +18,7 @@
 #include "hardware/encoders/ObsWebSocketAdapter.h"
 #include "media/MediaCapabilities.h"
 #include "media/MediaEngine.h"
+#include "media/MediaPoster.h"
 #include "media/MediaLab.h"
 #include "media/MediaProbe.h"
 #include "outputs/NativeWindowTools.h"
@@ -87,8 +89,8 @@ int main(int argc, char *argv[])
     const QCommandLineOption obsPasswordOption(QStringLiteral("selftest-obs-password"),
         QStringLiteral("Autotest : mot de passe OBS WebSocket (jamais journalisé)."), QStringLiteral("mot-de-passe"));
     const QCommandLineOption phaseOption(QStringLiteral("selftest-phase"),
-        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte), « reopen » (rouvre et vérifie) "
-                       "ou « cloud » (Lyne Admin seulement)."),
+        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte), « reopen » (rouvre et vérifie), "
+                       "« cloud » (Lyne Admin seulement) ou « interface » (parcours de la régie par de vrais clics)."),
         QStringLiteral("phase"), QStringLiteral("all"));
     const QCommandLineOption apiUrlOption(QStringLiteral("selftest-api-url"),
         QStringLiteral("Autotest : adresse d'une API Lyne Admin d'essai. Le mot de passe du compte est lu dans LYNE_E2E_PASSWORD."),
@@ -278,6 +280,9 @@ int main(int argc, char *argv[])
     QObject::connect(&live, &LiveSession::changed, &displayAwake, updateDisplayAwake);
 
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);  // le moteur en devient propriétaire
+    // Vignettes des vidéos, gardées à côté de la bibliothèque du poste.
+    engine.addImageProvider(QStringLiteral("poster"), new MediaPosterProvider(dataDir + QStringLiteral("/vignettes")));
+    CommandHelp commandHelp;
 
     const char *uri = "Lyne.Backend";
     qmlRegisterAnonymousType<VariantListModel>(uri, 1);
@@ -300,6 +305,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "DisplayAwake", &displayAwake);
     qmlRegisterSingletonInstance(uri, 1, 0, "ObsAdapter", &obs);
     qmlRegisterSingletonInstance(uri, 1, 0, "SystemMonitor", &monitor);
+    qmlRegisterSingletonInstance(uri, 1, 0, "CommandHelp", &commandHelp);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
@@ -308,6 +314,7 @@ int main(int argc, char *argv[])
         return 1;
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    commandHelp.watch(mainWindow);
     audienceOutput.setControlWindow(mainWindow);
     stageOutput.setControlWindow(mainWindow);
     testOutput.setControlWindow(mainWindow);

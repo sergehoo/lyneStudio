@@ -3,9 +3,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Barre de commande directe. Les boutons de secours (Effacer tout, Sécurité,
-// Noir) forment un groupe fixe à droite, visible en permanence ; les autres
-// commandes passent à la ligne quand la fenêtre est étroite.
+// Barre de commande du direct, rangée par gestes : enchaîner, piloter le média
+// à l'antenne, effacer, matériel. Les secours (Effacer tout, Sécurité, Noir)
+// forment un groupe fixe à droite, visible en permanence ; les autres groupes
+// passent à la ligne ensemble quand la fenêtre est étroite, jamais un bouton
+// tout seul. Une commande grisée dit pourquoi au survol et au clic.
 Rectangle {
     id: root
 
@@ -13,17 +15,34 @@ Rectangle {
     radius: Theme.radius
     border.width: 1
     border.color: Theme.border
-    implicitHeight: row.implicitHeight + 20
+    implicitHeight: row.implicitHeight + 16
 
     function formatTime(ms) {
         const total = Math.max(0, Math.floor(ms / 1000))
         return Math.floor(total / 60) + ":" + (total % 60 < 10 ? "0" : "") + (total % 60)
     }
 
-    component Separator: Item {
-        width: 9
-        height: 32
-        Rectangle { anchors.centerIn: parent; width: 1; height: 26; color: Theme.border }
+    // Un geste de régie : un petit titre, puis ses commandes.
+    component Group: Column {
+        property string label: ""
+        property color tone: Theme.textDim
+        default property alias commands: commandRow.data
+
+        spacing: 3
+
+        Text {
+            text: parent.label
+            color: parent.tone
+            font.pixelSize: 9
+            font.weight: Font.Bold
+            font.letterSpacing: 1
+            font.capitalization: Font.AllUppercase
+        }
+
+        Row {
+            id: commandRow
+            spacing: 6
+        }
     }
 
     RowLayout {
@@ -33,157 +52,183 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 10
         anchors.rightMargin: 10
-        spacing: 12
+        spacing: 14
 
         Flow {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 18
 
-            // --- Navigation -----------------------------------------------------------
-            LButton {
-                objectName: "previousButton"
-                text: qsTr("◀ Précédent")
-                hint: qsTr("Diapositive précédente (%1)").arg(Shortcuts.sequences.previous)
-                enabled: Live.hasPrevious
-                disabledReason: Live.serviceOpen ? qsTr("Première diapositive déjà affichée") : qsTr("Aucun service ouvert")
-                onClicked: Live.previous()
+            // --- Enchaîner ------------------------------------------------------------
+            Group {
+                label: qsTr("Enchaînement")
+
+                LButton {
+                    objectName: "previousButton"
+                    text: qsTr("◀ Précédent")
+                    hint: qsTr("Diapositive précédente (%1)").arg(Shortcuts.labels.previous)
+                    enabled: Live.hasPrevious
+                    disabledReason: Live.serviceOpen ? qsTr("La première diapositive est déjà affichée") : qsTr("Aucun service ouvert")
+                    onClicked: Live.previous()
+                }
+
+                LButton {
+                    objectName: "nextButton"
+                    text: qsTr("Suivant ▶")
+                    hint: qsTr("Diapositive suivante (%1)").arg(Shortcuts.labels.next)
+                    primary: enabled
+                    accent: Theme.preview
+                    enabled: Live.hasNext
+                    disabledReason: Live.serviceOpen ? qsTr("Fin du déroulé : il n'y a plus de diapositive après celle-ci")
+                                                     : qsTr("Aucun service ouvert")
+                    onClicked: Live.next()
+                }
+
+                LButton {
+                    objectName: "sendLiveButton"
+                    text: Live.rehearsal ? qsTr("Répéter la sélection") : qsTr("Envoyer en direct")
+                    hint: qsTr("Envoie la diapositive sélectionnée à l'antenne (%1)").arg(Shortcuts.labels.sendLive)
+                    primary: enabled && !Live.rehearsal
+                    accent: Theme.live
+                    enabled: Live.selectedItem >= 0 && Live.selectedItemKind !== "section" && Live.slides.count > 0
+                    disabledReason: !Live.serviceOpen ? qsTr("Aucun service ouvert")
+                                  : (Live.selectedItem < 0 ? qsTr("Sélectionnez d'abord un élément du déroulé")
+                                  : (Live.selectedItemKind === "section" ? qsTr("Une section n'a pas de diapositive : sélectionnez un élément")
+                                                                         : qsTr("Cet élément n'a pas encore de diapositive")))
+                    onClicked: Live.sendSelectionLive()
+                }
+
+                LButton {
+                    objectName: "rehearsalButton"
+                    text: qsTr("Répétition")
+                    hint: qsTr("Enchaîner les diapositives sans rien envoyer aux sorties publiques (%1)").arg(Shortcuts.labels.rehearsal)
+                    active: Live.rehearsal
+                    accent: Theme.preview
+                    enabled: Live.serviceOpen
+                    disabledReason: qsTr("Aucun service ouvert")
+                    onClicked: Live.rehearsal = !Live.rehearsal
+                }
             }
 
-            LButton {
-                objectName: "nextButton"
-                text: qsTr("Suivant ▶")
-                hint: qsTr("Diapositive suivante (%1)").arg(Shortcuts.sequences.next)
-                primary: enabled
-                accent: Theme.preview
-                enabled: Live.hasNext
-                disabledReason: Live.serviceOpen ? qsTr("Fin du déroulé") : qsTr("Aucun service ouvert")
-                onClicked: Live.next()
+            // --- Média à l'antenne -----------------------------------------------------
+            Group {
+                label: qsTr("Média à l'antenne")
+
+                LButton {
+                    objectName: "playButton"
+                    text: MediaEngine.state === "playing" ? qsTr("Pause") : qsTr("Lecture")
+                    hint: qsTr("Lecture ou pause du média à l'antenne (%1)").arg(Shortcuts.labels.playPause)
+                    active: MediaEngine.state === "playing"
+                    accent: Theme.ok
+                    enabled: MediaEngine.loaded
+                    disabledReason: qsTr("Aucun média à l'antenne : envoyez d'abord en direct un élément vidéo ou audio")
+                    onClicked: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
+                }
+
+                LButton {
+                    objectName: "stopButton"
+                    text: qsTr("Arrêt")
+                    hint: qsTr("Arrête le média et revient à son début")
+                    enabled: MediaEngine.loaded && MediaEngine.state !== "stopped"
+                    disabledReason: MediaEngine.loaded ? qsTr("Le média est déjà arrêté") : qsTr("Aucun média à l'antenne")
+                    onClicked: MediaEngine.stop()
+                }
+
+                Text {
+                    visible: MediaEngine.loaded
+                    height: 32
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.formatTime(MediaEngine.position) + " / " + root.formatTime(MediaEngine.duration)
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                    font.family: Theme.mono
+                }
+
+                Slider {
+                    visible: MediaEngine.loaded
+                    width: 80
+                    height: 32
+                    from: 0
+                    to: 1
+                    value: MediaEngine.volume
+                    onMoved: MediaEngine.volume = value
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Volume du média (distinct du mixage de la console)")
+                }
+
+                Text {
+                    visible: MediaEngine.error.length > 0
+                    width: Math.min(implicitWidth, 280)
+                    height: 32
+                    verticalAlignment: Text.AlignVCenter
+                    text: MediaEngine.error
+                    color: Theme.error
+                    font.pixelSize: Theme.fontSmall
+                    elide: Text.ElideRight
+                }
             }
 
-            LButton {
-                objectName: "sendLiveButton"
-                text: Live.rehearsal ? qsTr("Répéter la sélection") : qsTr("Envoyer en direct")
-                hint: qsTr("Envoie la diapositive sélectionnée (%1)").arg(Shortcuts.sequences.sendLive)
-                primary: enabled && !Live.rehearsal
-                accent: Theme.live
-                enabled: Live.selectedItem >= 0 && Live.selectedItemKind !== "section" && Live.slides.count > 0
-                disabledReason: qsTr("Sélectionnez un élément du déroulé qui a des diapositives")
-                onClicked: Live.sendSelectionLive()
+            // --- Effacer un calque, sans quitter la diapositive -----------------------------
+            Group {
+                label: qsTr("Effacer")
+
+                LButton {
+                    objectName: "clearTextButton"
+                    text: qsTr("Texte")
+                    hint: qsTr("Masque le texte à l'antenne ; le fond et le média restent (%1)").arg(Shortcuts.labels.clearText)
+                    active: Live.textCleared
+                    enabled: Live.onAir
+                    disabledReason: qsTr("Rien à l'antenne")
+                    onClicked: Live.setTextCleared(!Live.textCleared)
+                }
+
+                LButton {
+                    objectName: "clearMediaButton"
+                    text: qsTr("Média")
+                    hint: qsTr("Masque l'image ou la vidéo à l'antenne ; le texte reste")
+                    active: Live.mediaCleared
+                    enabled: Live.onAir
+                    disabledReason: qsTr("Rien à l'antenne")
+                    onClicked: Live.setMediaCleared(!Live.mediaCleared)
+                }
             }
 
-            LButton {
-                text: qsTr("Répétition")
-                hint: qsTr("Enchaîner les diapositives sans rien envoyer aux sorties publiques (%1)").arg(Shortcuts.sequences.rehearsal)
-                active: Live.rehearsal
-                accent: Theme.preview
-                enabled: Live.serviceOpen
-                disabledReason: qsTr("Aucun service ouvert")
-                onClicked: Live.rehearsal = !Live.rehearsal
-            }
+            // --- Matériel : seulement ce qui existe, le reste dit ce qui manque ---------------
+            Group {
+                label: qsTr("Matériel (non piloté)")
 
-            Separator { }
+                LButton {
+                    objectName: "muteProgramButton"
+                    text: qsTr("Muet programme")
+                    enabled: false
+                    disabledReason: qsTr("Non pris en charge : aucune console audio ni aucun encodeur n'est piloté par Lyne Studio. Le volume du média se règle dans « Média à l'antenne ».")
+                }
 
-            // --- Média du direct ----------------------------------------------------------
-            LButton {
-                text: MediaEngine.state === "playing" ? qsTr("Pause") : qsTr("Lecture")
-                hint: qsTr("Lecture ou pause du média à l'antenne (%1)").arg(Shortcuts.sequences.playPause)
-                active: MediaEngine.state === "playing"
-                accent: Theme.live
-                enabled: MediaEngine.loaded
-                disabledReason: qsTr("Aucun média à l'antenne")
-                onClicked: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
-            }
-
-            LButton {
-                text: qsTr("Arrêt")
-                enabled: MediaEngine.loaded && MediaEngine.state !== "stopped"
-                disabledReason: qsTr("Aucun média en lecture")
-                onClicked: MediaEngine.stop()
-            }
-
-            Text {
-                visible: MediaEngine.loaded
-                height: 32
-                verticalAlignment: Text.AlignVCenter
-                text: root.formatTime(MediaEngine.position) + " / " + root.formatTime(MediaEngine.duration)
-                color: Theme.textDim
-                font.pixelSize: Theme.fontSmall
-                font.family: "Menlo"
-            }
-
-            Slider {
-                visible: MediaEngine.loaded
-                width: 80
-                height: 32
-                from: 0
-                to: 1
-                value: MediaEngine.volume
-                onMoved: MediaEngine.volume = value
-                ToolTip.visible: hovered
-                ToolTip.delay: 400
-                ToolTip.text: qsTr("Volume du média (distinct du mixage de la console)")
-            }
-
-            Text {
-                visible: MediaEngine.error.length > 0
-                width: Math.min(implicitWidth, 280)
-                height: 32
-                verticalAlignment: Text.AlignVCenter
-                text: MediaEngine.error
-                color: Theme.error
-                font.pixelSize: Theme.fontSmall
-                elide: Text.ElideRight
-            }
-
-            Separator { }
-
-            // --- Effacements ----------------------------------------------------------------
-            LButton {
-                text: qsTr("Effacer texte")
-                active: Live.textCleared
-                enabled: Live.onAir
-                disabledReason: qsTr("Rien à l'antenne")
-                onClicked: Live.setTextCleared(!Live.textCleared)
-            }
-
-            LButton {
-                text: qsTr("Effacer média")
-                active: Live.mediaCleared
-                enabled: Live.onAir
-                disabledReason: qsTr("Rien à l'antenne")
-                onClicked: Live.setMediaCleared(!Live.mediaCleared)
-            }
-
-            // Commandes matérielles annoncées par le cahier des charges, pas
-            // encore réalisées : visibles, désactivées, et elles disent pourquoi.
-            LButton {
-                text: qsTr("Muet programme")
-                enabled: false
-                disabledReason: qsTr("Demande une console audio ou un encodeur piloté : prévu en Phase 2")
-            }
-
-            LButton {
-                text: qsTr("Caméra secours")
-                enabled: false
-                disabledReason: qsTr("Demande un commutateur vidéo piloté : prévu en Phase 2")
+                LButton {
+                    objectName: "backupCameraButton"
+                    text: qsTr("Caméra secours")
+                    enabled: false
+                    disabledReason: qsTr("Non pris en charge : aucun commutateur vidéo n'est piloté par Lyne Studio.")
+                }
             }
         }
 
         // --- Secours, toujours visibles -------------------------------------------------------
-        Row {
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 8
+        Group {
+            Layout.alignment: Qt.AlignTop
+            label: qsTr("Secours")
 
             LButton {
                 objectName: "clearAllButton"
                 text: qsTr("Effacer tout")
-                hint: qsTr("Vide la sortie ; le déroulé et la position sont conservés")
+                hint: qsTr("Vide la sortie ; le déroulé et la position sont conservés (%1)").arg(Shortcuts.labels.clearAll)
                 onClicked: Live.clearAll()
             }
 
             LButton {
                 objectName: "safetyButton"
-                text: qsTr("Sécurité  %1").arg(Shortcuts.sequences.safety)
+                text: qsTr("Sécurité  %1").arg(Shortcuts.labels.safety)
+                hint: qsTr("Recouvre l'antenne par la diapositive de sécurité ; un second appui la retire")
                 active: Live.safety
                 accent: Theme.warn
                 onClicked: Live.toggleSafety()
@@ -191,7 +236,8 @@ Rectangle {
 
             LButton {
                 objectName: "blackButton"
-                text: qsTr("Noir  %1").arg(Shortcuts.sequences.black)
+                text: qsTr("Noir  %1").arg(Shortcuts.labels.black)
+                hint: qsTr("Écran noir à l'antenne ; un second appui rend l'image")
                 active: Live.black
                 accent: Theme.live
                 onClicked: Live.toggleBlack()

@@ -86,6 +86,8 @@ Flickable {
                 Layout.fillWidth: true
                 text: qsTr("Ouvrir au réseau local, en liaison chiffrée")
                 enabled: !ControlServer.listening && ControlServer.lanAvailable
+                disabledReason: ControlServer.listening ? qsTr("Arrêtez d'abord le serveur pour changer ce réglage")
+                                                        : ControlServer.lanUnavailableReason
                 checked: ControlServer.lanEnabled
             }
 

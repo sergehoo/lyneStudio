@@ -4,8 +4,12 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Fenêtre principale de Lyne Studio : bibliothèque, déroulé, diapositives,
-// aperçus, inspecteur et barre de commande directe.
+// Fenêtre principale de Lyne Studio. De gauche à droite : Bibliothèque (ce
+// qu'on peut ajouter), Déroulé (l'ordre de passage), Édition (les diapositives
+// de l'élément choisi) au-dessus des moniteurs EN DIRECT et SUIVANT, puis
+// Inspecteur (les propriétés). En bas, la barre de commande du direct et la
+// barre d'état. Les zones latérales se replient en un rail à leur nom ;
+// l'inspecteur se replie de lui-même quand la fenêtre est étroite.
 ApplicationWindow {
     id: window
 
@@ -17,8 +21,12 @@ ApplicationWindow {
     color: Theme.bg
     title: Live.serviceOpen ? qsTr("%1 — Lyne Studio").arg(Live.serviceName) : qsTr("Lyne Studio")
 
-    property bool showLibrary: true
-    property bool showInspector: true
+    // Zones latérales : 0 = automatique (selon la largeur de la fenêtre), 1 = montrée, 2 = repliée.
+    property int libraryChoice: 0
+    property int inspectorChoice: 0
+    readonly property bool narrow: width < 1360
+    readonly property bool showLibrary: libraryChoice === 0 ? true : libraryChoice === 1
+    readonly property bool showInspector: inspectorChoice === 0 ? !narrow : inspectorChoice === 1
     property bool showJournal: false
     property int copiedItem: -1
 
@@ -40,6 +48,17 @@ ApplicationWindow {
         function onNotice(level, text) {
             window.noticeLevel = level
             window.noticeText = text
+            noticeTimer.restart()
+        }
+    }
+
+    // Un clic sur une commande grisée reçoit une réponse : la raison, en clair.
+    Connections {
+        target: CommandHelp
+        function onRefused(label, reason) {
+            window.noticeLevel = "warning"
+            window.noticeText = label.length > 1 ? qsTr("« %1 » est indisponible : %2").arg(label).arg(reason)
+                                                 : qsTr("Commande indisponible : %1").arg(reason)
             noticeTimer.restart()
         }
     }
@@ -127,7 +146,7 @@ ApplicationWindow {
         Menu {
             title: qsTr("Fichier")
             MenuItem { text: qsTr("Nouveau service…"); onTriggered: newServiceDialog.ask("") }
-            MenuItem { text: qsTr("Ouvrir un service"); onTriggered: { window.showLibrary = true; library.currentTab = 0 } }
+            MenuItem { text: qsTr("Ouvrir un service"); onTriggered: { window.libraryChoice = 1; library.currentTab = 0 } }
             MenuItem {
                 text: qsTr("Enregistrer")
                 enabled: Live.serviceOpen
@@ -135,9 +154,9 @@ ApplicationWindow {
             }
             MenuItem { text: qsTr("Enregistrer sous…"); enabled: Live.serviceOpen; onTriggered: saveAsDialog.ask(qsTr("%1 (copie)").arg(Live.serviceName)) }
             MenuSeparator { }
-            MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.showLibrary = true; library.currentTab = 2 } }
+            MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 2 } }
             MenuItem { text: qsTr("Importer des paroles de chant…"); onTriggered: songDialog.edit("") }
-            MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.showLibrary = true; library.currentTab = 3 } }
+            MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 3 } }
             MenuSeparator { }
             MenuItem { text: qsTr("Importer un service (.lyne-show)…"); onTriggered: importShowDialog.open() }
             MenuItem { text: qsTr("Exporter le service (.lyne-show)…"); enabled: Live.serviceOpen; onTriggered: exportShowDialog.open() }
@@ -160,8 +179,8 @@ ApplicationWindow {
 
         Menu {
             title: qsTr("Affichage")
-            MenuItem { text: qsTr("Bibliothèque"); checkable: true; checked: window.showLibrary; onTriggered: window.showLibrary = !window.showLibrary }
-            MenuItem { text: qsTr("Inspecteur"); checkable: true; checked: window.showInspector; onTriggered: window.showInspector = !window.showInspector }
+            MenuItem { text: qsTr("Bibliothèque"); checkable: true; checked: window.showLibrary; onTriggered: window.libraryChoice = window.showLibrary ? 2 : 1 }
+            MenuItem { text: qsTr("Inspecteur"); checkable: true; checked: window.showInspector; onTriggered: window.inspectorChoice = window.showInspector ? 2 : 1 }
             MenuItem { text: qsTr("Journal technique"); checkable: true; checked: window.showJournal; onTriggered: window.showJournal = !window.showJournal }
             MenuSeparator { }
             MenuItem { text: qsTr("Configuration des écrans et retour scène…"); onTriggered: screenDialog.open() }
@@ -196,9 +215,9 @@ ApplicationWindow {
             title: qsTr("Régie AV")
             MenuItem { text: qsTr("Périphériques et connexion OBS…"); onTriggered: avDialog.open() }
             MenuSeparator { }
-            MenuItem { text: qsTr("Console audio — Phase 2"); enabled: false }
-            MenuItem { text: qsTr("Caméras et commutation — Phase 2"); enabled: false }
-            MenuItem { text: qsTr("Démarrer ou arrêter le direct — Phase 2"); enabled: false }
+            MenuItem { text: qsTr("Console audio — non prise en charge (aucun adaptateur)"); enabled: false }
+            MenuItem { text: qsTr("Caméras et commutation — non prises en charge (aucun adaptateur)"); enabled: false }
+            MenuItem { text: qsTr("Démarrer ou arrêter la diffusion — non pris en charge (OBS est seulement lu)"); enabled: false }
         }
 
         Menu {
@@ -206,7 +225,7 @@ ApplicationWindow {
             MenuItem { text: qsTr("Télécommande…"); onTriggered: remoteDialog.open() }
             MenuItem { text: qsTr("Lyne Admin…"); onTriggered: cloudDialog.open() }
             MenuItem { text: qsTr("Journal technique"); onTriggered: window.showJournal = true }
-            MenuItem { text: qsTr("Assistant IA — Phase 3"); enabled: false }
+            MenuItem { text: qsTr("Assistant IA — pas encore disponible (Phase 3)"); enabled: false }
         }
 
         Menu {
@@ -322,7 +341,6 @@ ApplicationWindow {
             onRemoteRequested: remoteDialog.open()
             onCloudRequested: cloudDialog.open()
             onAvRequested: avDialog.open()
-            onHelpRequested: shortcutsDialog.open()
         }
 
         // --- Bandeaux d'alerte ---------------------------------------------------------------
@@ -413,7 +431,22 @@ ApplicationWindow {
             LButton { text: "✕"; implicitWidth: 28; implicitHeight: 26; onClicked: window.noticeText = "" }
         }
 
-        // --- Zone de travail : panneaux redimensionnables et masquables -------------------------
+        // --- Zone de travail : panneaux redimensionnables ; les zones latérales se replient en rail ----
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Theme.gap - 2
+
+            CollapsedRail {
+                objectName: "libraryRail"
+                visible: !window.showLibrary
+                Layout.fillHeight: true
+                title: qsTr("Bibliothèque")
+                glyph: "›"
+                hint: qsTr("Rouvrir la bibliothèque")
+                onExpandRequested: window.libraryChoice = 1
+            }
+
         SplitView {
             id: workArea
             Layout.fillWidth: true
@@ -430,8 +463,12 @@ ApplicationWindow {
                 id: library
                 objectName: "libraryPanel"
                 visible: window.showLibrary
-                SplitView.preferredWidth: 320
+                SplitView.preferredWidth: window.narrow ? 280 : 320
                 SplitView.minimumWidth: 250
+                collapsible: true
+                collapseGlyph: "‹"
+                collapseHint: qsTr("Replier la bibliothèque pour laisser la place au direct")
+                onCollapseRequested: window.libraryChoice = 2
                 onNewServiceRequested: newServiceDialog.ask("")
                 onDeleteServiceRequested: (serviceId, name) => confirmDialog.ask(
                     qsTr("Supprimer ce service ?"),
@@ -447,7 +484,8 @@ ApplicationWindow {
 
             RundownPanel {
                 id: rundown
-                SplitView.preferredWidth: 300
+                objectName: "rundownPanel"
+                SplitView.preferredWidth: window.narrow ? 270 : 300
                 SplitView.minimumWidth: 240
                 onRemoveRequested: (index, title) => window.requestRemoveItem(index, title)
             }
@@ -464,13 +502,16 @@ ApplicationWindow {
                 }
 
                 SlidesPanel {
+                    objectName: "editionPanel"
                     SplitView.fillHeight: true
                     SplitView.minimumHeight: 180
                 }
 
                 PreviewPanel {
-                    SplitView.preferredHeight: 270
-                    SplitView.minimumHeight: 170
+                    objectName: "monitorsPanel"
+                    // Les moniteurs prennent la place que leur laisse la fenêtre, sans jamais étouffer l'édition.
+                    SplitView.preferredHeight: Math.max(200, Math.min(380, window.height * 0.3))
+                    SplitView.minimumHeight: 180
                 }
             }
 
@@ -479,6 +520,23 @@ ApplicationWindow {
                 visible: window.showInspector
                 SplitView.preferredWidth: 310
                 SplitView.minimumWidth: 260
+                collapsible: true
+                collapseGlyph: "›"
+                collapseHint: qsTr("Replier l'inspecteur")
+                onCollapseRequested: window.inspectorChoice = 2
+            }
+        }
+
+            CollapsedRail {
+                objectName: "inspectorRail"
+                visible: !window.showInspector
+                Layout.fillHeight: true
+                title: qsTr("Inspecteur")
+                glyph: "‹"
+                hint: window.narrow && window.inspectorChoice === 0
+                      ? qsTr("Inspecteur replié faute de place : cliquez pour l'ouvrir")
+                      : qsTr("Rouvrir l'inspecteur")
+                onExpandRequested: window.inspectorChoice = 1
             }
         }
 
@@ -491,20 +549,79 @@ ApplicationWindow {
         }
 
         // --- Barre d'état -------------------------------------------------------------------------
-        Text {
+        // Des segments qui passent à la ligne quand la fenêtre est étroite : rien n'est coupé. Quand la
+        // souris survole une commande grisée, la raison prend la place de l'état, sans rien déplacer.
+        Item {
+            id: statusBar
+            objectName: "statusBar"
             Layout.fillWidth: true
-            elide: Text.ElideRight
-            color: Journal.lastLevel === "erreur" ? Theme.error : Theme.textDim
-            font.pixelSize: Theme.fontSmall
-            text: qsTr("Écrans : %1%8  ·  %2  ·  %3  ·  Média : %4  ·  Télécommandes : %5  ·  %6  ·  %7")
-                      .arg(ScreenManager.count)
-                      .arg(AudienceOutput.statusText)
-                      .arg(StageOutput.statusText)
-                      .arg(MediaEngine.sourceName.length > 0 ? MediaEngine.sourceName : qsTr("aucun"))
-                      .arg(ControlServer.sessionCount)
-                      .arg(SystemMonitor.storageFreeText)
-                      .arg(Journal.lastMessage)
-                      .arg(DisplayAwake.active ? qsTr(" (veille empêchée)") : "")
+            implicitHeight: Math.max(statusFlow.implicitHeight, 16)
+
+            component Segment: Text {
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSmall
+                // Un segment plus large que la fenêtre se replie sur lui-même plutôt que d'être coupé.
+                width: Math.min(implicitWidth, statusBar.width)
+                wrapMode: Text.WordWrap
+            }
+
+            Flow {
+                id: statusFlow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 16
+                opacity: CommandHelp.hint.length > 0 ? 0 : 1
+
+                Segment { text: qsTr("Écrans : %1%2").arg(ScreenManager.count).arg(DisplayAwake.active ? qsTr(" (veille empêchée)") : "") }
+                Segment {
+                    text: AudienceOutput.statusText
+                    color: AudienceOutput.targetLost ? Theme.error : Theme.textDim
+                }
+                Segment {
+                    text: StageOutput.statusText
+                    color: StageOutput.targetLost ? Theme.error : Theme.textDim
+                }
+                Segment { text: qsTr("Média : %1").arg(MediaEngine.sourceName.length > 0 ? MediaEngine.sourceName : qsTr("aucun")) }
+                Segment {
+                    text: ControlServer.listening ? qsTr("Télécommandes connectées : %1").arg(ControlServer.sessionCount)
+                                                  : qsTr("Télécommande arrêtée")
+                }
+                Segment {
+                    visible: SystemMonitor.cpuPercent >= 0 || SystemMonitor.memoryMegabytes >= 0
+                    text: (SystemMonitor.cpuPercent >= 0 ? qsTr("CPU %1 %").arg(SystemMonitor.cpuPercent) : "")
+                          + (SystemMonitor.cpuPercent >= 0 && SystemMonitor.memoryMegabytes >= 0 ? " · " : "")
+                          + (SystemMonitor.memoryMegabytes >= 0 ? qsTr("%1 Mo").arg(SystemMonitor.memoryMegabytes) : "")
+                    color: SystemMonitor.cpuPercent > 85 ? Theme.warn : Theme.textDim
+                    font.family: Theme.mono
+                }
+                Segment {
+                    visible: SystemMonitor.storageFreeText.length > 0
+                    text: SystemMonitor.storageFreeText
+                    color: SystemMonitor.storageLow ? Theme.error : Theme.textDim
+                }
+                Segment {
+                    objectName: "journalSegment"
+                    visible: Journal.lastMessage.length > 0
+                    text: Journal.lastMessage
+                    color: Journal.lastLevel === "erreur" ? Theme.error : Theme.textDim
+                }
+            }
+
+            Text {
+                objectName: "commandHint"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: CommandHelp.hint.length > 0
+                text: CommandHelp.hintLabel.length > 1 ? qsTr("« %1 » est indisponible : %2").arg(CommandHelp.hintLabel).arg(CommandHelp.hint)
+                                                       : qsTr("Commande indisponible : %1").arg(CommandHelp.hint)
+                color: Theme.warn
+                font.pixelSize: Theme.fontSmall
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
         }
     }
 }

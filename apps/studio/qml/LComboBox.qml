@@ -5,6 +5,18 @@ import QtQuick.Controls.Basic
 ComboBox {
     id: control
 
+    // Grisée, la liste dit pourquoi (infobulle, barre d'état au survol, message au clic).
+    property string disabledReason: ""
+
+    HoverHandler {
+        id: reasonHover
+        enabled: !control.enabled && control.disabledReason.length > 0
+    }
+
+    ToolTip.visible: reasonHover.hovered
+    ToolTip.delay: 400
+    ToolTip.text: control.disabledReason
+
     implicitHeight: 32
     font.pixelSize: Theme.fontBase
 

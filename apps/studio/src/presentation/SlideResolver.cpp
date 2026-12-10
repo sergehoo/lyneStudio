@@ -98,6 +98,7 @@ QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObj
         background.insert(QStringLiteral("color"), QStringLiteral("#000000"));
         background.insert(QStringLiteral("mediaId"), mediaId);
         background.insert(QStringLiteral("mediaName"), asset.name);
+        background.insert(QStringLiteral("durationMs"), asset.durationMs);
         background.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
         background.insert(QStringLiteral("missing"), !found);
         if (!found)

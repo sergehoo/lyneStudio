@@ -94,25 +94,58 @@ Item {
         fillMode: VideoOutput.PreserveAspectFit
     }
 
-    // Vidéo ou audio hors antenne : repère pour l'opérateur.
-    Column {
+    // --- Média hors antenne, dans les aperçus de la régie -------------------------------
+    // Une vidéo y est montrée par une vraie image du fichier : la vignette ressemble à ce
+    // que montrera l'antenne. Rien de tout cela n'apparaît sur une sortie publique.
+    readonly property bool offAirMedia: root.operatorView && root.mediaVisible
+                                        && ((root.kind === "video" && !root.showVideo) || root.kind === "audio")
+
+    Image {
+        id: poster
+        anchors.fill: parent
+        readonly property bool wanted: root.offAirMedia && root.kind === "video" && (root.background.source || "").length > 0
+        visible: wanted && status === Image.Ready
+        source: wanted ? "image://poster/" + encodeURIComponent(root.background.source) : ""
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+    }
+
+    // Audio, ou vidéo dont le système n'a su tirer aucune image : le nom du média, sans image inventée.
+    Text {
         anchors.centerIn: parent
-        visible: root.operatorView && root.mediaVisible
-                 && ((root.kind === "video" && !root.showVideo) || root.kind === "audio")
-        spacing: 24
+        width: parent.width * 0.84
+        visible: root.offAirMedia && !poster.visible
+        text: root.background.mediaName || ""
+        color: "#d0d6e0"
+        font.pixelSize: 84
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+    }
+
+    // Repère : la nature du média et sa durée. Une étiquette, pas un bouton de lecture.
+    Rectangle {
+        visible: root.offAirMedia
+        x: 40
+        y: parent.height - height - 40
+        width: mediaTag.implicitWidth + 80
+        height: 148
+        radius: 22
+        color: "#d90e1013"
+        border.width: 4
+        border.color: "#55ffffff"
 
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.kind === "audio" ? "♪" : "▶"
-            color: "#d0d6e0"
-            font.pixelSize: 220
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.background.mediaName || ""
-            color: "#d0d6e0"
-            font.pixelSize: 64
+            id: mediaTag
+            anchors.centerIn: parent
+            readonly property int seconds: Math.round((root.background.durationMs || 0) / 1000)
+            text: (root.kind === "audio" ? qsTr("♪ Audio") : qsTr("Vidéo"))
+                  + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
+            color: "#eceef2"
+            font.pixelSize: 84
+            font.weight: Font.DemiBold
         }
     }
 

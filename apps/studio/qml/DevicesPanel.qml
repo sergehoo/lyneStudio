@@ -16,7 +16,7 @@ Item {
 
         Text {
             Layout.fillWidth: true
-            text: qsTr("Un port listé n'est pas un appareil reconnu : aucun protocole (VISCA, console…) n'est encore interrogé. Les consoles audio, caméras et processeurs LED n'ont pas d'adaptateur en Phase 0.")
+            text: qsTr("Un port listé n'est pas un appareil reconnu : aucun protocole (VISCA, console…) n'est interrogé. Consoles audio, caméras, commutateurs et processeurs LED ne sont pas pris en charge : aucun adaptateur n'existe, et rien n'est annoncé comme compatible sans essai sur le matériel réel.")
             color: Theme.textDim
             font.pixelSize: Theme.fontSmall
             wrapMode: Text.WordWrap

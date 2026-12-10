@@ -81,9 +81,11 @@ Panel {
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
+        // Le bas de l'inspecteur ne doit pas sembler coupé : la barre reste visible quand il y a une suite.
+        ScrollBar.vertical.policy: contentHeight > height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
 
         ColumnLayout {
-            width: scroll.availableWidth
+            width: scroll.availableWidth - (scroll.contentHeight > scroll.height + 1 ? 12 : 0)
             spacing: 6
 
             Caption {

@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 
+class QQuickItem;
 class QQuickWindow;
 
 namespace lyne {
@@ -38,7 +39,10 @@ class StudioController;
 //   prepare — crée le service, passe à l'antenne, puis quitte ;
 //   reopen  — nouveau processus sur la même bibliothèque : le service doit
 //             revenir à l'identique et la reprise être proposée ;
-//   cloud   — seulement Lyne Admin, contre une API d'essai (tools/sync-e2e.sh).
+//   cloud   — seulement Lyne Admin, contre une API d'essai (tools/sync-e2e.sh) ;
+//   interface — les parcours de la régie menés par de vrais clics de souris et de
+//             vraies frappes dans la fenêtre, avec un relevé des libellés coupés
+//             et des commandes grisées qui ne s'expliqueraient pas.
 class SelfTest : public QObject
 {
     Q_OBJECT
@@ -83,6 +87,11 @@ public:
     // Exécute le scénario puis quitte l'application (code 0 si tout passe).
     void run();
 
+protected:
+    // Pendant la phase « interface », la souris et le clavier réels sont tenus à l'écart de la fenêtre
+    // d'essai : seuls comptent les clics et les frappes du parcours.
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void record(const QString &name, bool ok, const QJsonObject &details = {});
     // Essai qui n'a pas pu être mené sur ce poste : noté à part, jamais compté comme réussi.
@@ -121,6 +130,21 @@ private:
     void stepHotplug();
     void stepPrepareForRestart();
     void stepVerifyAfterRestart();
+
+    // --- Phase « interface » : la régie pilotée comme par un opérateur ------------------
+    void stepInterface();
+    QQuickItem *uiItem(const QString &objectName) const;
+    // Bouton visible portant ce libellé, cherché dans la zone nommée (ou dans toute la fenêtre).
+    QQuickItem *uiButton(const QString &text, const QString &withinObjectName = {}) const;
+    QQuickItem *uiDelegate(const QString &listObjectName, int index) const;
+    bool uiShowsText(const QString &text, const QString &withinObjectName = {}) const;
+    // Vrai clic : l'événement passe par la fenêtre, comme celui de la souris.
+    bool uiClick(QQuickItem *item, int times = 1);
+    void uiHover(QQuickItem *item);
+    void uiType(const QString &text);
+    void uiResize(int width, int height);
+    // Relevé de ce que voit l'opérateur : libellés coupés, commandes grisées sans explication.
+    QJsonObject uiAudit() const;
 
     Context m_ctx;
     Options m_options;

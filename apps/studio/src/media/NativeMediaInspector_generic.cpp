@@ -11,4 +11,9 @@ MediaFileInfo inspectMediaFile(const QString &)
     return {};
 }
 
+QImage posterFrame(const QString &, int)
+{
+    return {};   // pas d'extraction native ici : la vignette reste un repère sans image
+}
+
 } // namespace lyne::native

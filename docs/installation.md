@@ -64,13 +64,14 @@ Options utiles :
 | `--capabilities` | Affiche en JSON ce que le backend multimédia du poste déclare décoder |
 | `--probe <fichier>` | Teste réellement le décodage d'un fichier et affiche le résultat en JSON |
 | `--selftest <dossier>` | Lance l'autotest de bout en bout (voir plus bas) |
+| `--selftest-phase interface` | Avec `--selftest` : seulement le parcours de la régie par de vrais clics (créer un service, organiser le déroulé, envoyer en direct, Noir, Sécurité, vidéo, fenêtre étroite), avec le relevé des libellés coupés et des commandes grisées sans explication |
 | `--check-display-awake <secondes>` | Garde les écrans allumés comme pendant un direct, puis dit en JSON si l'écran est resté allumé au-delà de son délai de veille. À lancer sans toucher au clavier ni à la souris, pendant plus longtemps que ce délai |
 
 Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 19 suites, 257 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 20 suites, 266 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -100,7 +101,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest (30 essais, dont un « non essayé » sans API d'essai) dure environ deux minutes, rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (40 essais, dont un « non essayé » sans API d'essai) dure environ quatre minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 

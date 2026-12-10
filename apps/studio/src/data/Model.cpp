@@ -233,7 +233,7 @@ int Service::totalSlides() const
 QString serviceStatusLabel(const QString &status)
 {
     if (status == QLatin1String("live"))
-        return tr("En direct");
+        return tr("En cours");
     if (status == QLatin1String("done"))
         return tr("Terminé");
     return tr("En préparation");

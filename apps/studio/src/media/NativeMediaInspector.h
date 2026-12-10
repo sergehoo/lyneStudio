@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QString>
 
 namespace lyne::native {
@@ -24,5 +25,11 @@ struct MediaFileInfo {
 };
 
 MediaFileInfo inspectMediaFile(const QString &path);
+
+// Une image de la vidéo, pour ses vignettes : prise un peu après le début (les
+// toutes premières images sont souvent noires), réduite à `maxWidth`. Image
+// nulle si le système ne sait pas en tirer une — jamais une image inventée.
+// Appelable hors du fil de l'interface ; ne dépend pas de l'état de l'écran.
+QImage posterFrame(const QString &path, int maxWidth);
 
 } // namespace lyne::native

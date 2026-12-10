@@ -29,7 +29,7 @@ Panel {
 
             property int current: 0
             readonly property var labels: [qsTr("Services"), qsTr("Chants"), qsTr("Bible"), qsTr("Médias"),
-                                           qsTr("Annonces"), qsTr("Thèmes"), qsTr("Périph.")]
+                                           qsTr("Annonces"), qsTr("Thèmes"), qsTr("Périphériques")]
 
             Repeater {
                 model: tabs.labels

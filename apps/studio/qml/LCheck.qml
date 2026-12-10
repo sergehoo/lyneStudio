@@ -1,9 +1,23 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// Case à cocher aux couleurs de la régie.
+// Case à cocher aux couleurs de la régie. Grisée, elle dit pourquoi via
+// `disabledReason` (infobulle, barre d'état au survol, message au clic).
 CheckBox {
     id: control
+
+    property string disabledReason: ""
+    property string hint: ""
+
+    HoverHandler {
+        id: hover
+        enabled: tipText.length > 0
+        readonly property string tipText: !control.enabled ? control.disabledReason : control.hint
+    }
+
+    ToolTip.visible: hover.hovered && hover.tipText.length > 0
+    ToolTip.delay: 400
+    ToolTip.text: hover.tipText
 
     font.pixelSize: Theme.fontBase
     spacing: 8

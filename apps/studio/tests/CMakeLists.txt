@@ -34,6 +34,8 @@ lyne_add_test(tst_sync_store)
 lyne_add_test(tst_cloud_sync)
 lyne_add_test(tst_cloud_http)
 lyne_add_test(tst_display_awake)
+lyne_add_test(tst_command_help)
+target_link_libraries(tst_command_help PRIVATE Qt6::QuickControls2)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

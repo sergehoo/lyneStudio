@@ -18,7 +18,7 @@ Item {
 
         LField {
             Layout.fillWidth: true
-            placeholderText: qsTr("Rechercher un titre, un auteur, des paroles…")
+            placeholderText: qsTr("Titre, auteur ou paroles…")
             onTextChanged: Studio.songSearch = text
         }
 

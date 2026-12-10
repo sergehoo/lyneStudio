@@ -127,4 +127,49 @@ MediaFileInfo inspectMediaFile(const QString &path)
     return info;
 }
 
+QImage posterFrame(const QString &path, int maxWidth)
+{
+    @autoreleasepool {
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path.toNSString()] options:nil];
+        if (!asset)
+            return {};
+        AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+        generator.appliesPreferredTrackTransform = YES;   // une vidéo tournée (téléphone) est montrée à l'endroit
+        generator.maximumSize = CGSizeMake(maxWidth, maxWidth);
+        const Float64 seconds = CMTimeGetSeconds(asset.duration);
+        const Float64 at = !(seconds > 0) ? 0.0 : (seconds > 4.0 ? 1.0 : seconds / 4.0);
+
+        __block CGImageRef picture = nullptr;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [generator generateCGImageAsynchronouslyForTime:CMTimeMakeWithSeconds(at, 600)
+                                      completionHandler:^(CGImageRef image, CMTime, NSError *) {
+            if (image)
+                picture = CGImageRetain(image);
+            dispatch_semaphore_signal(done);
+        }];
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC)) != 0) {
+            [generator cancelAllCGImageGeneration];
+            return {};
+        }
+        if (!picture)
+            return {};
+
+        const size_t width = CGImageGetWidth(picture);
+        const size_t height = CGImageGetHeight(picture);
+        QImage image(int(width), int(height), QImage::Format_RGBA8888_Premultiplied);
+        image.fill(Qt::black);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef context = CGBitmapContextCreate(image.bits(), width, height, 8, size_t(image.bytesPerLine()), space,
+                                                     kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        if (context)
+            CGContextDrawImage(context, CGRectMake(0, 0, width, height), picture);
+        const bool drawn = context != nullptr;
+        if (context)
+            CGContextRelease(context);
+        CGColorSpaceRelease(space);
+        CGImageRelease(picture);
+        return drawn ? image : QImage();
+    }
+}
+
 } // namespace lyne::native

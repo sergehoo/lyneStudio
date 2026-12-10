@@ -1,0 +1,656 @@
+// Phase « interface » de l'autotest : les parcours de la régie menés par de vrais clics.
+//
+// Les autres phases appellent les mêmes fonctions que les boutons. Celle-ci passe par les boutons
+// eux-mêmes : chaque clic est un événement de souris envoyé à la fenêtre, à l'endroit où le contrôle
+// est dessiné, et seulement s'il est réellement devant (un bouton caché par un dialogue ne se clique
+// pas). Un bouton mal relié, recouvert ou hors de la fenêtre fait donc échouer l'essai. La phase relève
+// aussi ce qu'un opérateur verrait de travers : libellés de commandes coupés, commandes grisées qui ne
+// disent pas pourquoi.
+
+#include "selftest/SelfTest.h"
+
+#include "app/CommandHelp.h"
+#include "app/StudioController.h"
+#include "data/Library.h"
+#include "media/MediaEngine.h"
+#include "media/NativeMediaInspector.h"
+#include "outputs/OutputController.h"
+#include "presentation/LiveSession.h"
+#include "presentation/ServiceDocument.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QStyleHints>
+#include <QThread>
+#include <QUrl>
+
+#include <functional>
+
+namespace lyne {
+
+namespace {
+
+bool waitFor(const std::function<bool()> &condition, int timeoutMs)
+{
+    QElapsedTimer clock;
+    clock.start();
+    while (!condition()) {
+        if (clock.elapsed() >= timeoutMs)
+            return false;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QThread::msleep(2);
+    }
+    return true;
+}
+
+void settle(int milliseconds = 120)
+{
+    waitFor([] { return false; }, milliseconds);
+}
+
+quint64 now()
+{
+    static QElapsedTimer clock;
+    if (!clock.isValid())
+        clock.start();
+    return quint64(clock.elapsed()) + 1000;
+}
+
+bool isButton(const QQuickItem *item)
+{
+    return item->inherits("QQuickAbstractButton");
+}
+
+// Tout ce qui est dessiné sous `root`, dans l'arbre visuel (lignes de liste et dialogues compris).
+void collect(QQuickItem *root, QList<QQuickItem *> *items)
+{
+    if (!root)
+        return;
+    for (QQuickItem *child : root->childItems()) {
+        items->append(child);
+        collect(child, items);
+    }
+}
+
+bool isInside(const QQuickItem *item, const QQuickItem *ancestor)
+{
+    for (; item; item = item->parentItem()) {
+        if (item == ancestor)
+            return true;
+    }
+    return false;
+}
+
+// L'élément est-il réellement à l'écran : visible, dans la fenêtre, dans chaque zone qui le découpe,
+// et devant tout le reste en son centre (ni recouvert par un dialogue, ni par un autre panneau) ?
+bool onScreen(const QQuickItem *item, QQuickWindow *window)
+{
+    if (!item || !item->isVisible() || item->width() <= 0 || item->height() <= 0)
+        return false;
+    const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    if (centre.x() < 0 || centre.y() < 0 || centre.x() > window->width() || centre.y() > window->height())
+        return false;
+    for (const QQuickItem *parent = item->parentItem(); parent; parent = parent->parentItem()) {
+        if (parent->opacity() <= 0.0)
+            return false;
+        if (parent->clip() && !parent->contains(parent->mapFromScene(centre)))
+            return false;
+    }
+    const QQuickItem *front = CommandHelp::itemAt(window->contentItem(), centre);
+    return front && (isInside(front, item) || isInside(item, front));
+}
+
+} // namespace
+
+bool SelfTest::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != m_ctx.mainWindow || !event->spontaneous())
+        return false;
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::Wheel:
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::NativeGesture:
+        return true;   // venu de l'opérateur, pas du parcours : écarté le temps de l'essai
+    default:
+        return false;
+    }
+}
+
+QQuickItem *SelfTest::uiItem(const QString &objectName) const
+{
+    QList<QQuickItem *> items;
+    collect(m_ctx.mainWindow->contentItem(), &items);
+    QQuickItem *hidden = nullptr;
+    for (QQuickItem *item : std::as_const(items)) {
+        if (item->objectName() != objectName)
+            continue;
+        if (item->isVisible())
+            return item;
+        hidden = item;
+    }
+    return hidden ? hidden : m_ctx.mainWindow->findChild<QQuickItem *>(objectName);
+}
+
+QQuickItem *SelfTest::uiButton(const QString &text, const QString &withinObjectName) const
+{
+    QQuickItem *root = withinObjectName.isEmpty() ? m_ctx.mainWindow->contentItem() : uiItem(withinObjectName);
+    QList<QQuickItem *> items;
+    collect(root, &items);
+    for (QQuickItem *item : std::as_const(items)) {
+        if (isButton(item) && item->property("text").toString() == text && onScreen(item, m_ctx.mainWindow))
+            return item;
+    }
+    return nullptr;
+}
+
+QQuickItem *SelfTest::uiDelegate(const QString &listObjectName, int index) const
+{
+    QList<QQuickItem *> items;
+    collect(uiItem(listObjectName), &items);
+    for (QQuickItem *item : std::as_const(items)) {
+        const QVariant value = item->property("index");
+        // Une ligne de liste : elle porte son rang et un champ propre au modèle (titre ou libellé).
+        if (value.isValid() && value.toInt() == index && (item->property("title").isValid() || item->property("label").isValid()))
+            return item;
+    }
+    return nullptr;
+}
+
+bool SelfTest::uiShowsText(const QString &text, const QString &withinObjectName) const
+{
+    QQuickItem *root = withinObjectName.isEmpty() ? m_ctx.mainWindow->contentItem() : uiItem(withinObjectName);
+    QList<QQuickItem *> items;
+    collect(root, &items);
+    for (const QQuickItem *item : std::as_const(items)) {
+        if (item->inherits("QQuickText") && item->property("text").toString().contains(text) && onScreen(item, m_ctx.mainWindow))
+            return true;
+    }
+    return false;
+}
+
+bool SelfTest::uiClick(QQuickItem *item, int times)
+{
+    if (!onScreen(item, m_ctx.mainWindow))
+        return false;
+    const QPointF scene = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    const QPointF global = m_ctx.mainWindow->mapToGlobal(scene);
+    for (int i = 0; i < times; ++i) {
+        QMouseEvent press(QEvent::MouseButtonPress, scene, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        press.setTimestamp(now());
+        QCoreApplication::sendEvent(m_ctx.mainWindow, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, scene, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        release.setTimestamp(now() + 20);
+        QCoreApplication::sendEvent(m_ctx.mainWindow, &release);
+        if (i + 1 < times)
+            settle(40);
+    }
+    // Deux clics voulus séparés ne doivent pas se lire comme un double-clic.
+    settle(times > 1 ? 200 : QGuiApplication::styleHints()->mouseDoubleClickInterval() + 80);
+    return true;
+}
+
+void SelfTest::uiHover(QQuickItem *item)
+{
+    const QPointF scene = item ? item->mapToScene(QPointF(item->width() / 2, item->height() / 2)) : QPointF(2, 2);
+    QMouseEvent move(QEvent::MouseMove, scene, m_ctx.mainWindow->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    move.setTimestamp(now());
+    QCoreApplication::sendEvent(m_ctx.mainWindow, &move);
+    settle(160);
+}
+
+void SelfTest::uiType(const QString &text)
+{
+    for (const QChar character : text) {
+        QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(character));
+        QCoreApplication::sendEvent(m_ctx.mainWindow, &press);
+        QKeyEvent release(QEvent::KeyRelease, 0, Qt::NoModifier, QString(character));
+        QCoreApplication::sendEvent(m_ctx.mainWindow, &release);
+    }
+    settle(80);
+}
+
+void SelfTest::uiResize(int width, int height)
+{
+    m_ctx.mainWindow->resize(width, height);
+    waitFor([&] { return m_ctx.mainWindow->width() == width && m_ctx.mainWindow->height() == height; }, 1500);
+    settle(350);
+}
+
+QJsonObject SelfTest::uiAudit() const
+{
+    QJsonArray cutCommands;      // libellé d'un bouton ou nom d'une zone coupé : à corriger
+    QJsonArray cutContent;       // contenu saisi par l'opérateur, trop long pour sa place : relevé pour information
+    QJsonArray muteCommands;     // commande grisée sans raison écrite
+    int commands = 0;
+    int disabled = 0;
+    QList<QQuickItem *> items;
+    collect(m_ctx.mainWindow->contentItem(), &items);
+    for (const QQuickItem *item : std::as_const(items)) {
+        if (!onScreen(item, m_ctx.mainWindow))
+            continue;
+        if (isButton(item) || item->inherits("QQuickComboBox")) {
+            ++commands;
+            if (!item->isEnabled()) {
+                ++disabled;
+                if (item->property("disabledReason").toString().trimmed().isEmpty())
+                    muteCommands.append(item->property("text").toString() + QStringLiteral(" [") + item->objectName() + QLatin1Char(']'));
+            }
+        }
+        if (item->inherits("QQuickText") && item->property("truncated").toBool()) {
+            const QString text = item->property("text").toString().left(80);
+            const QQuickItem *owner = item->parentItem();
+            const bool command = owner && (isButton(owner) || (owner->parentItem() && isButton(owner->parentItem())));
+            const bool zoneName = item->property("font").value<QFont>().capitalization() == QFont::AllUppercase;
+            if (command || zoneName)
+                cutCommands.append(text);
+            else
+                cutContent.append(text);
+        }
+    }
+    return {
+        { QStringLiteral("window"), QStringLiteral("%1x%2").arg(m_ctx.mainWindow->width()).arg(m_ctx.mainWindow->height()) },
+        { QStringLiteral("commandsOnScreen"), commands },
+        { QStringLiteral("disabledCommands"), disabled },
+        { QStringLiteral("disabledWithoutReason"), muteCommands },
+        { QStringLiteral("cutCommandLabels"), cutCommands },
+        { QStringLiteral("cutContentTexts"), cutContent },
+    };
+}
+
+void SelfTest::stepInterface()
+{
+    QQuickWindow *window = m_ctx.mainWindow;
+    LiveSession *live = m_ctx.live;
+    QJsonObject scratch;
+    window->installEventFilter(this);
+
+    // Chaque vérification est notée à part : le rapport dit laquelle a manqué, pas seulement « échec ».
+    QJsonObject details;
+    QJsonArray missed;
+    bool ok = true;
+    const auto begin = [&] {
+        details = {};
+        missed = {};
+        ok = true;
+    };
+    const auto check = [&](const QString &what, bool passed) {
+        if (!passed)
+            missed.append(what);
+        ok = ok && passed;
+        return passed;
+    };
+    const auto end = [&](const QString &name) {
+        if (!missed.isEmpty())
+            details.insert(QStringLiteral("missed"), missed);
+        record(name, ok, details);
+    };
+    const auto clean = [&](const QString &where, const QJsonObject &audit) {
+        details.insert(where, audit);
+        check(where + QStringLiteral(" : aucune commande grisée sans raison"), audit.value(QStringLiteral("disabledWithoutReason")).toArray().isEmpty());
+        check(where + QStringLiteral(" : aucun libellé de commande coupé"), audit.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty());
+    };
+    const Service &service = m_ctx.document->service();
+
+    // --- 1. Fenêtre vide : zones nommées, et des commandes grisées qui s'expliquent ---------------
+    begin();
+    uiResize(1470, 880);
+    {
+        QJsonArray titles;
+        for (const QString &zone : { QStringLiteral("libraryPanel"), QStringLiteral("rundownPanel"), QStringLiteral("editionPanel"),
+                                     QStringLiteral("inspectorPanel") }) {
+            const QQuickItem *panel = uiItem(zone);
+            const QString title = panel ? panel->property("title").toString() : QString();
+            titles.append(title);
+            check(QStringLiteral("zone ") + zone + QStringLiteral(" nommée et visible"), panel && panel->isVisible() && !title.isEmpty());
+        }
+        details.insert(QStringLiteral("zones"), titles);
+        const QQuickItem *liveMonitor = uiItem(QStringLiteral("liveMonitor"));
+        const QQuickItem *nextMonitor = uiItem(QStringLiteral("nextMonitor"));
+        check(QStringLiteral("moniteur EN DIRECT"), liveMonitor && liveMonitor->property("zone").toString() == QLatin1String("EN DIRECT"));
+        check(QStringLiteral("moniteur SUIVANT"), nextMonitor && nextMonitor->property("zone").toString() == QLatin1String("SUIVANT"));
+        check(QStringLiteral("barre supérieure sur une seule ligne"),
+              uiItem(QStringLiteral("roomChip")) && uiItem(QStringLiteral("newServiceButton"))
+                  && qAbs(uiItem(QStringLiteral("roomChip"))->mapToScene(QPointF(0, 0)).y()
+                          - uiItem(QStringLiteral("newServiceButton"))->mapToScene(QPointF(0, 0)).y()) < 4);
+
+        // Survol d'une commande grisée : la raison s'affiche dans la barre d'état.
+        QQuickItem *play = uiItem(QStringLiteral("playButton"));
+        uiHover(play);
+        const QQuickItem *hint = uiItem(QStringLiteral("commandHint"));
+        details.insert(QStringLiteral("hintOnHover"), hint ? hint->property("text").toString() : QString());
+        check(QStringLiteral("raison affichée au survol"),
+              play && !play->isEnabled() && hint && hint->isVisible()
+                  && hint->property("text").toString().contains(play->property("disabledReason").toString()));
+        capture(window, QStringLiteral("i00-vide-raison-au-survol.png"), &scratch);
+
+        // Clic sur cette commande : une réponse, et rien d'autre ne bouge.
+        const QPointF centre = play ? play->mapToScene(QPointF(play->width() / 2, play->height() / 2)) : QPointF();
+        QMouseEvent press(QEvent::MouseButtonPress, centre, window->mapToGlobal(centre), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, centre, window->mapToGlobal(centre), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &release);
+        settle(300);
+        const QQuickItem *notice = uiItem(QStringLiteral("noticeBanner"));
+        details.insert(QStringLiteral("answerOnClick"), notice ? notice->property("message").toString() : QString());
+        check(QStringLiteral("réponse au clic sur une commande grisée"),
+              notice && notice->isVisible() && notice->property("message").toString().contains(QStringLiteral("indisponible")));
+        check(QStringLiteral("le clic n'a rien déclenché"), !live->isServiceOpen() && !m_ctx.media->isLoaded());
+        uiHover(nullptr);
+        clean(QStringLiteral("fenêtre vide"), uiAudit());
+    }
+    end(QStringLiteral("Interface : zones nommées, commande grisée expliquée au survol et au clic"));
+
+    // --- 2. Créer puis renommer un service, à la souris et au clavier ---------------------------
+    begin();
+    {
+        // Diagnostic : ce que l'essai voit à l'endroit du bouton.
+        const QQuickItem *button = uiItem(QStringLiteral("newServiceButton"));
+        if (button) {
+            const QPointF centre = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            const QQuickItem *front = CommandHelp::itemAt(window->contentItem(), centre);
+            QStringList chain;
+            for (const QQuickItem *item = front; item && chain.size() < 6; item = item->parentItem())
+                chain << QString::fromLatin1(item->metaObject()->className()) + QLatin1Char('#') + item->objectName();
+            details.insert(QStringLiteral("diagnostic"), QStringLiteral("bouton %1x%2 visible=%3 centre=%4,%5 devant=%6")
+                .arg(button->width()).arg(button->height()).arg(button->isVisible()).arg(centre.x()).arg(centre.y()).arg(chain.join(QStringLiteral(" < "))));
+        }
+    }
+    check(QStringLiteral("clic sur « Nouveau service »"), uiClick(uiItem(QStringLiteral("newServiceButton"))));
+    check(QStringLiteral("le dialogue demande un nom"), uiItem(QStringLiteral("promptField")) && uiItem(QStringLiteral("promptField"))->isVisible());
+    uiType(QStringLiteral("Culte d'essai — interface"));
+    check(QStringLiteral("clic sur « Créer »"), uiClick(uiButton(QStringLiteral("Créer"))));
+    check(QStringLiteral("service ouvert sous le nom saisi"), live->isServiceOpen() && live->serviceName() == QStringLiteral("Culte d'essai — interface"));
+    check(QStringLiteral("clic sur « Renommer »"), uiClick(uiItem(QStringLiteral("renameServiceButton"))));
+    uiType(QStringLiteral("Culte renommé"));
+    QQuickItem *confirmRename = nullptr;
+    {
+        // Deux boutons portent ce mot : celui de la barre, recouvert par le dialogue, ne se clique pas.
+        QList<QQuickItem *> items;
+        collect(window->contentItem(), &items);
+        for (QQuickItem *item : std::as_const(items)) {
+            if (isButton(item) && item->property("text").toString() == QLatin1String("Renommer") && onScreen(item, window)
+                && item->objectName() != QLatin1String("renameServiceButton"))
+                confirmRename = item;
+        }
+    }
+    check(QStringLiteral("clic sur « Renommer » du dialogue"), uiClick(confirmRename));
+    details.insert(QStringLiteral("serviceName"), live->serviceName());
+    check(QStringLiteral("service renommé"), live->serviceName() == QStringLiteral("Culte renommé"));
+    end(QStringLiteral("Interface : service créé puis renommé depuis la barre supérieure"));
+
+    // --- 3. Organiser le déroulé ----------------------------------------------------------------------
+    begin();
+    check(QStringLiteral("+ Section"), uiClick(uiItem(QStringLiteral("addSectionButton"))) && service.items.size() == 1);
+    check(QStringLiteral("+ Élément libre"), uiClick(uiItem(QStringLiteral("addFreeItemButton"))) && service.items.size() == 2);
+    check(QStringLiteral("+ Élément libre (second)"), uiClick(uiItem(QStringLiteral("addFreeItemButton"))) && service.items.size() == 3);
+    check(QStringLiteral("la première ligne est la section"), service.items.value(0).kind == QLatin1String("section"));
+    check(QStringLiteral("clic sur la troisième ligne : sélection"), uiClick(uiDelegate(QStringLiteral("rundownList"), 2)) && live->selectedItem() == 2);
+    {
+        const QString moved = service.items.value(2).id;
+        check(QStringLiteral("▲ : l'élément monte"), uiClick(uiButton(QStringLiteral("▲"), QStringLiteral("rundownPanel")))
+                                                          && service.items.value(1).id == moved && live->selectedItem() == 1);
+    }
+    check(QStringLiteral("Dupliquer"), uiClick(uiItem(QStringLiteral("duplicateItemButton"))) && service.items.size() == 4);
+    check(QStringLiteral("Supprimer"), uiClick(uiItem(QStringLiteral("removeItemButton"))) && service.items.size() == 3);
+    // Une section n'a pas de diapositive : « Envoyer en direct » le dit au lieu de ne rien faire.
+    check(QStringLiteral("clic sur la section"), uiClick(uiDelegate(QStringLiteral("rundownList"), 0)) && live->selectedItem() == 0);
+    {
+        const QQuickItem *send = uiItem(QStringLiteral("sendLiveButton"));
+        details.insert(QStringLiteral("sectionReason"), send ? send->property("disabledReason").toString() : QString());
+        check(QStringLiteral("« Envoyer en direct » explique qu'une section n'a pas de diapositive"),
+              send && !send->isEnabled() && send->property("disabledReason").toString().contains(QStringLiteral("section")));
+    }
+    details.insert(QStringLiteral("items"), int(service.items.size()));
+    end(QStringLiteral("Interface : sections et éléments ajoutés, déplacés, dupliqués, supprimés"));
+
+    // --- 4. Bibliothèque : chants et médias ajoutés au déroulé --------------------------------------------
+    begin();
+    QString videoId;
+    {
+        // Les fichiers s'importent par un dialogue du système, qu'un essai ne peut pas piloter : l'import
+        // passe ici par les fonctions que ce dialogue appelle ; tout le reste se fait à la souris.
+        const QVariantMap text = m_ctx.studio->readTextFile(QUrl::fromLocalFile(sample(QStringLiteral("chants/chant-exemple.txt"))));
+        check(QStringLiteral("chant d'exemple enregistré"),
+              m_ctx.studio->saveSong({}, text.value(QStringLiteral("text")).toString(), QStringLiteral("owned")).value(QStringLiteral("ok")).toBool());
+        QString imageId;
+        QString message;
+        check(QStringLiteral("image importée"), importMedia(sample(QStringLiteral("media/lyne-mire.png")), false, &imageId, &message));
+        check(QStringLiteral("vidéo importée"), importMedia(sample(QStringLiteral("media/lyne-mire-h264-aac.mp4")), true, &videoId, &message));
+        details.insert(QStringLiteral("videoImport"), message);
+
+        uiClick(uiDelegate(QStringLiteral("rundownList"), 2));
+        const int before = int(service.items.size());
+        check(QStringLiteral("onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+        check(QStringLiteral("« + » ajoute le chant au déroulé"),
+              uiClick(uiButton(QStringLiteral("+"), QStringLiteral("libraryPanel"))) && service.items.size() == before + 1
+                  && service.items.value(live->selectedItem()).kind == QLatin1String("song"));
+        check(QStringLiteral("onglet Médias"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        m_ctx.studio->setProperty("mediaSearch", QStringLiteral("h264"));
+        settle(250);
+        check(QStringLiteral("« + » ajoute la vidéo au déroulé"),
+              uiClick(uiButton(QStringLiteral("+"), QStringLiteral("libraryPanel"))) && service.items.size() == before + 2
+                  && service.items.value(live->selectedItem()).kind == QLatin1String("media"));
+        m_ctx.studio->setProperty("mediaSearch", QString());
+        check(QStringLiteral("onglet Périphériques, nom entier"), uiClick(uiButton(QStringLiteral("Périphériques"), QStringLiteral("libraryPanel"))));
+        check(QStringLiteral("retour à l'onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+        details.insert(QStringLiteral("items"), int(service.items.size()));
+    }
+    end(QStringLiteral("Interface : chant et vidéo ajoutés au déroulé depuis la bibliothèque"));
+
+    const auto indexOfKind = [&](const QString &kind) {
+        int found = -1;
+        for (int i = 0; i < service.items.size(); ++i) {
+            if (service.items.at(i).kind == kind)
+                found = i;
+        }
+        return found;
+    };
+
+    // --- 5. Prévisualiser, envoyer en direct, enchaîner --------------------------------------------------
+    begin();
+    {
+        const int song = indexOfKind(QStringLiteral("song"));
+        check(QStringLiteral("clic sur le chant dans le déroulé"), song >= 0 && uiClick(uiDelegate(QStringLiteral("rundownList"), song)) && live->selectedItem() == song);
+        const QQuickItem *edition = uiItem(QStringLiteral("editionPanel"));
+        check(QStringLiteral("la zone Édition annonce l'élément choisi"), edition && edition->property("subtitle").toString() == service.items.value(song).title);
+        check(QStringLiteral("clic sur la 2e vignette : sélection, rien à l'antenne"),
+              uiClick(uiDelegate(QStringLiteral("slideGrid"), 1)) && live->selectedSlide() == 1 && !live->isOnAir());
+        check(QStringLiteral("moniteur EN DIRECT vide avant l'envoi"), uiShowsText(QStringLiteral("Rien à l'antenne"), QStringLiteral("liveMonitor")));
+        check(QStringLiteral("« Envoyer en direct »"), uiClick(uiItem(QStringLiteral("sendLiveButton"))) && live->isOnAir()
+                                                           && live->liveItem() == song && live->liveSlide() == 1);
+        check(QStringLiteral("« Suivant »"), uiClick(uiItem(QStringLiteral("nextButton"))) && live->liveSlide() == 2);
+        check(QStringLiteral("« Précédent »"), uiClick(uiItem(QStringLiteral("previousButton"))) && live->liveSlide() == 1);
+        {
+            QQuickItem *first = uiDelegate(QStringLiteral("slideGrid"), 0);
+            const bool visible = onScreen(first, window);
+            const bool clicked = uiClick(first, 2);
+            details.insert(QStringLiteral("doubleClick"), QStringLiteral("vignette visible=%1 clic=%2 sélection=%3 antenne=%4")
+                .arg(visible).arg(clicked).arg(live->selectedSlide()).arg(live->liveSlide()));
+            check(QStringLiteral("double-clic sur une vignette : à l'antenne"), clicked && live->liveSlide() == 0);
+        }
+        // En enchaînant, la vignette à l'antenne reste visible dans la zone Édition, sans défilement à la main.
+        {
+            bool kept = true;
+            QJsonArray trail;
+            const int last = int(service.items.value(song).slides.size()) - 1;
+            while (live->liveItem() == song && live->liveSlide() < last) {
+                const int before = live->liveSlide();
+                uiClick(uiItem(QStringLiteral("nextButton")));
+                settle(250);
+                if (live->liveSlide() == before)
+                    break;
+                const bool visible = onScreen(uiDelegate(QStringLiteral("slideGrid"), live->liveSlide()), window);
+                trail.append(QStringLiteral("diapositive %1 : %2").arg(live->liveSlide() + 1).arg(visible ? QStringLiteral("en vue") : QStringLiteral("hors de vue")));
+                kept = kept && visible;
+            }
+            details.insert(QStringLiteral("liveThumbnailTrail"), trail);
+            check(QStringLiteral("la vignette à l'antenne reste en vue quand on enchaîne"), kept && live->liveItem() == song && live->liveSlide() == last);
+        }
+        // Vignettes plus petites : tout le chant tient à l'écran ; puis retour à la taille d'origine.
+        check(QStringLiteral("vignettes plus petites"), uiClick(uiItem(QStringLiteral("smallerThumbnailsButton")))
+                                                            && onScreen(uiDelegate(QStringLiteral("slideGrid"), 0), window)
+                                                            && onScreen(uiDelegate(QStringLiteral("slideGrid"), 4), window));
+        check(QStringLiteral("vignettes à leur taille d'origine"), uiClick(uiItem(QStringLiteral("largerThumbnailsButton"))));
+
+        // Aucune sortie n'est ouverte : la pastille « Salle » le dit, au lieu de laisser croire que la salle voit le direct.
+        const QQuickItem *room = uiItem(QStringLiteral("roomChip"));
+        const QQuickItem *stream = uiItem(QStringLiteral("streamChip"));
+        details.insert(QStringLiteral("roomChip"), room ? room->property("label").toString() : QString());
+        details.insert(QStringLiteral("streamChip"), stream ? stream->property("label").toString() : QString());
+        check(QStringLiteral("pastille Salle : sortie fermée, non pleine"),
+              room && room->property("label").toString() == QStringLiteral("sortie fermée") && !room->property("filled").toBool());
+        check(QStringLiteral("pastille Streaming : non relié, distincte de la salle"),
+              stream && stream->property("label").toString() == QStringLiteral("non relié"));
+        capture(window, QStringLiteral("i01-en-direct.png"), &scratch);
+    }
+    end(QStringLiteral("Interface : prévisualisation, envoi en direct, suivant, précédent, double-clic"));
+
+    // --- 6. Noir, Sécurité, effacements ---------------------------------------------------------------------
+    begin();
+    check(QStringLiteral("Noir"), uiClick(uiItem(QStringLiteral("blackButton"))) && live->isBlack());
+    check(QStringLiteral("NOIR affiché sur le moniteur EN DIRECT"), uiShowsText(QStringLiteral("NOIR"), QStringLiteral("liveMonitor")));
+    if (live->isBlack())
+        check(QStringLiteral("Noir retiré"), uiClick(uiItem(QStringLiteral("blackButton"))) && !live->isBlack());
+    check(QStringLiteral("Sécurité"), uiClick(uiItem(QStringLiteral("safetyButton"))) && live->isSafety());
+    check(QStringLiteral("SÉCURITÉ affichée sur le moniteur EN DIRECT"), uiShowsText(QStringLiteral("SÉCURITÉ"), QStringLiteral("liveMonitor")));
+    capture(window, QStringLiteral("i02-securite.png"), &scratch);
+    if (live->isSafety())
+        check(QStringLiteral("Sécurité retirée"), uiClick(uiItem(QStringLiteral("safetyButton"))) && !live->isSafety());
+    check(QStringLiteral("Effacer le texte"), uiClick(uiItem(QStringLiteral("clearTextButton"))) && live->isTextCleared()
+                                                  && uiShowsText(QStringLiteral("TEXTE EFFACÉ"), QStringLiteral("liveMonitor")));
+    if (live->isTextCleared())
+        check(QStringLiteral("texte rendu"), uiClick(uiItem(QStringLiteral("clearTextButton"))) && !live->isTextCleared());
+    check(QStringLiteral("Effacer le média"), uiClick(uiItem(QStringLiteral("clearMediaButton"))) && live->isMediaCleared());
+    if (live->isMediaCleared())
+        check(QStringLiteral("média rendu"), uiClick(uiItem(QStringLiteral("clearMediaButton"))) && !live->isMediaCleared());
+    {
+        const int item = live->liveItem();
+        check(QStringLiteral("Effacer tout"), uiClick(uiItem(QStringLiteral("clearAllButton"))));
+        details.insert(QStringLiteral("onAirAfterClearAll"), live->isOnAir());
+        details.insert(QStringLiteral("positionKept"), live->liveItem() == item);
+    }
+    end(QStringLiteral("Interface : Noir, Sécurité et effacements agissent et s'affichent sur le moniteur EN DIRECT"));
+
+    // --- 7. Vidéo : vignette fidèle à l'antenne, lecture, pause, arrêt ------------------------------------
+    begin();
+    {
+        const int video = indexOfKind(QStringLiteral("media"));
+        check(QStringLiteral("clic sur la vidéo dans le déroulé"), video >= 0 && uiClick(uiDelegate(QStringLiteral("rundownList"), video)));
+        // La vignette de la zone Édition montre une vraie image de la vidéo (plus une icône de lecture sur fond noir).
+        const auto posterReady = [&] {
+            QList<QQuickItem *> items;
+            collect(uiItem(QStringLiteral("slideGrid")), &items);
+            for (const QQuickItem *item : std::as_const(items)) {
+                if (item->property("source").toString().startsWith(QLatin1String("image://poster/")) && item->property("status").toInt() == 1
+                    && item->isVisible())
+                    return true;
+            }
+            return false;
+        };
+        // Sur un poste qui ne sait pas tirer une image d'une vidéo, la vignette garde son repère sans image.
+        const bool posterUnavailable = native::posterFrame(m_ctx.library->mediaAsset(videoId).path, 64).isNull();
+        const bool poster = waitFor(posterReady, posterUnavailable ? 500 : 10000);
+        details.insert(QStringLiteral("thumbnailShowsAPictureOfTheVideo"), poster);
+        if (posterUnavailable)
+            skip(QStringLiteral("Interface : vignette vidéo"), QStringLiteral("ce poste ne sait pas tirer une image d'une vidéo"));
+        else
+            check(QStringLiteral("la vignette montre une image de la vidéo"), poster);
+        settle(300);
+        capture(window, QStringLiteral("i03-video-avant-direct.png"), &scratch);
+
+        check(QStringLiteral("« Envoyer en direct » sur la vidéo"), uiClick(uiItem(QStringLiteral("sendLiveButton"))) && live->liveItem() == video);
+        check(QStringLiteral("la vidéo se lit à l'antenne"),
+              waitFor([&] { return m_ctx.media->isLoaded() && m_ctx.media->stateName() == QLatin1String("playing"); }, 10000));
+        waitFor([&] { return m_ctx.media->framesDelivered() >= 3; }, 6000);
+        capture(window, QStringLiteral("i04-video-en-direct.png"), &scratch);
+        QQuickItem *play = uiItem(QStringLiteral("playButton"));
+        check(QStringLiteral("le bouton propose « Pause »"), play && play->isEnabled() && play->property("text").toString() == QLatin1String("Pause"));
+        check(QStringLiteral("Pause"), uiClick(play) && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("paused"); }, 3000));
+        check(QStringLiteral("le bouton propose « Lecture »"), play && play->property("text").toString() == QLatin1String("Lecture"));
+        check(QStringLiteral("Lecture"), uiClick(play) && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("playing"); }, 3000));
+        check(QStringLiteral("Arrêt"), uiClick(uiItem(QStringLiteral("stopButton")))
+                                           && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("stopped"); }, 3000));
+        const QQuickItem *stop = uiItem(QStringLiteral("stopButton"));
+        check(QStringLiteral("« Arrêt » grisé dit que le média est déjà arrêté"),
+              stop && !stop->isEnabled() && !stop->property("disabledReason").toString().isEmpty());
+        details.insert(QStringLiteral("mediaState"), m_ctx.media->stateName());
+        clean(QStringLiteral("vidéo à l'antenne"), uiAudit());
+    }
+    end(QStringLiteral("Interface : vignette de la vidéo fidèle à l'antenne, lecture, pause et arrêt"));
+
+    // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
+    begin();
+    {
+        const auto collapseButtonOf = [&](const QString &panel) {
+            QList<QQuickItem *> items;
+            collect(uiItem(panel), &items);
+            QQuickItem *found = nullptr;
+            for (QQuickItem *item : std::as_const(items)) {
+                if (item->objectName() == QLatin1String("collapseButton") && item->isVisible())
+                    found = item;
+            }
+            return found;
+        };
+        uiResize(1180, 720);
+        const QQuickItem *inspector = uiItem(QStringLiteral("inspectorPanel"));
+        // Faute de place, l'inspecteur se replie de lui-même : il reste à portée par son rail.
+        check(QStringLiteral("fenêtre étroite : inspecteur replié de lui-même, rail visible"),
+              inspector && !inspector->isVisible() && uiItem(QStringLiteral("inspectorRail")) && uiItem(QStringLiteral("inspectorRail"))->isVisible());
+        clean(QStringLiteral("fenêtre 1180 x 720"), uiAudit());
+        capture(window, QStringLiteral("i05-fenetre-etroite-1180.png"), &scratch);
+        check(QStringLiteral("clic sur le rail : l'inspecteur revient"), uiClick(uiItem(QStringLiteral("inspectorRail"))) && inspector && inspector->isVisible());
+        clean(QStringLiteral("fenêtre 1180 x 720 avec l'inspecteur"), uiAudit());
+        capture(window, QStringLiteral("i06-fenetre-etroite-inspecteur.png"), &scratch);
+        // Repli voulu par l'opérateur : il tient quand la fenêtre s'agrandit.
+        check(QStringLiteral("repli de l'inspecteur par son bouton"), uiClick(collapseButtonOf(QStringLiteral("inspectorPanel"))) && inspector && !inspector->isVisible());
+        uiResize(1470, 880);
+        check(QStringLiteral("le repli voulu tient dans une fenêtre large"), inspector && !inspector->isVisible());
+        check(QStringLiteral("retour de l'inspecteur"), uiClick(uiItem(QStringLiteral("inspectorRail"))) && inspector && inspector->isVisible());
+        const QQuickItem *library = uiItem(QStringLiteral("libraryPanel"));
+        check(QStringLiteral("repli de la bibliothèque"), uiClick(collapseButtonOf(QStringLiteral("libraryPanel"))) && library && !library->isVisible());
+        capture(window, QStringLiteral("i07-bibliotheque-repliee.png"), &scratch);
+        check(QStringLiteral("retour de la bibliothèque"), uiClick(uiItem(QStringLiteral("libraryRail"))) && library && library->isVisible());
+        clean(QStringLiteral("fenêtre 1470 x 880"), uiAudit());
+        capture(window, QStringLiteral("i08-fenetre-1470.png"), &scratch);
+    }
+    end(QStringLiteral("Interface : fenêtre étroite sans libellé de commande coupé, zones repliables"));
+
+    // --- 9. Réglages : les pastilles et les boutons ouvrent le bon dialogue --------------------------------
+    begin();
+    {
+        const auto opensAndCloses = [&](const QString &what, QQuickItem *opener, const QString &marker) {
+            const bool clicked = uiClick(opener);
+            const bool opened = clicked && waitFor([&] { return uiShowsText(marker); }, 2000);
+            if (opened && what == QStringLiteral("bouton Écrans"))
+                capture(window, QStringLiteral("i09-dialogue-ecrans.png"), &scratch);
+            if (opened)
+                clean(what, uiAudit());
+            const bool closed = opened && uiClick(uiButton(QStringLiteral("Fermer"))) && waitFor([&] { return !uiShowsText(marker); }, 2000);
+            check(what + QStringLiteral(" : ouvre et ferme « ") + marker + QStringLiteral(" »"), opened && closed);
+        };
+        opensAndCloses(QStringLiteral("bouton Écrans"), uiItem(QStringLiteral("screensButton")), QStringLiteral("Configuration des écrans"));
+        opensAndCloses(QStringLiteral("pastille Salle"), uiItem(QStringLiteral("roomChip")), QStringLiteral("Configuration des écrans"));
+        opensAndCloses(QStringLiteral("bouton Régie AV"), uiItem(QStringLiteral("avButton")), QStringLiteral("Régie audiovisuelle"));
+        opensAndCloses(QStringLiteral("pastille Streaming"), uiItem(QStringLiteral("streamChip")), QStringLiteral("Régie audiovisuelle"));
+        opensAndCloses(QStringLiteral("bouton Télécommande"), uiItem(QStringLiteral("remoteButton")), QStringLiteral("Télécommandes Lyne Remote"));
+        opensAndCloses(QStringLiteral("bouton Lyne Admin"), uiItem(QStringLiteral("cloudButton")), QStringLiteral("Lyne Admin — synchronisation"));
+    }
+    end(QStringLiteral("Interface : Écrans, Régie AV, Télécommande et Lyne Admin s'ouvrent et se ferment"));
+}
+
+} // namespace lyne

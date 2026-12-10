@@ -46,7 +46,7 @@ LDialog {
             ObsPanel { }
 
             Text {
-                text: qsTr("Console audio\n\nAucun adaptateur de console n'existe encore. Il sera écrit en Phase 2 pour le modèle pilote que vous aurez choisi, puis essayé sur le matériel réel avant d'être annoncé comme pris en charge.\n\nLe volume des médias lus par Lyne se règle déjà depuis la barre de commande ; il reste distinct du mixage de la console.")
+                text: qsTr("Console audio — non prise en charge\n\nAucun adaptateur de console n'existe : Lyne Studio ne commande ni ne lit aucune console. Un adaptateur ne sera annoncé qu'après avoir été écrit pour un modèle précis et essayé sur le matériel réel.\n\nLe volume des médias lus par Lyne se règle depuis la barre de commande (« Média à l'antenne ») ; il reste distinct du mixage de la console.")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontBase
                 wrapMode: Text.WordWrap
@@ -54,7 +54,7 @@ LDialog {
             }
 
             Text {
-                text: qsTr("Caméras et commutateurs vidéo\n\nAucun adaptateur de caméra ni de commutateur n'existe encore. Il sera écrit en Phase 2 (ONVIF, VISCA sur IP, NDI ou interface constructeur selon le modèle pilote retenu), puis essayé sur le matériel réel.")
+                text: qsTr("Caméras et commutateurs vidéo — non pris en charge\n\nAucun adaptateur de caméra ni de commutateur n'existe : Lyne Studio ne pilote aucune caméra et ne commute aucune source. Un adaptateur (ONVIF, VISCA sur IP, NDI ou interface constructeur) ne sera annoncé qu'après avoir été écrit pour un modèle précis et essayé sur le matériel réel.")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontBase
                 wrapMode: Text.WordWrap

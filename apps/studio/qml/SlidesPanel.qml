@@ -3,17 +3,39 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Vignettes de l'élément sélectionné. Clic : sélectionner la diapositive.
-// Double-clic : l'envoyer à l'antenne.
+// Zone d'édition : les diapositives de l'élément sélectionné dans le déroulé.
+// Clic : sélectionner la diapositive (l'inspecteur la détaille). Double-clic :
+// l'envoyer à l'antenne.
 Panel {
     id: root
 
-    title: Live.selectedItem >= 0 ? Live.selectedItemTitle : qsTr("Diapositives")
-    badge: Live.selectedItem >= 0 ? qsTr("%n diapositive(s)", "", Live.slides.count) : ""
+    title: qsTr("Édition")
+    subtitle: Live.selectedItem >= 0 ? Live.selectedItemTitle : ""
+    badge: Live.selectedItem >= 0 && Live.selectedItemKind !== "section" ? qsTr("%n diapositive(s)", "", Live.slides.count) : ""
+    accent: Theme.selection
 
     readonly property int item: Live.selectedItem
     readonly property int slide: Live.selectedSlide
     readonly property bool editable: item >= 0 && Live.selectedItemKind !== "section"
+
+    // Taille des vignettes : petites pour voir tout un chant d'un coup d'œil, grandes pour relire le texte.
+    property int thumbnailSize: 1
+    readonly property var thumbnailWidths: [150, 210, 300]
+
+    // La diapositive à l'antenne reste en vue quand on enchaîne avec « Suivant ». Un simple clic de
+    // sélection, lui, ne fait jamais défiler la grille : rien ne bouge sous la souris entre deux clics.
+    property int shownLiveSlide: -1
+    Connections {
+        target: Live
+        function onChanged() {
+            const liveHere = Live.liveItem === Live.selectedItem ? Live.liveSlide : -1
+            if (liveHere === root.shownLiveSlide)
+                return
+            root.shownLiveSlide = liveHere
+            if (liveHere >= 0)
+                grid.positionViewAtIndex(liveHere, GridView.Contain)
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -24,7 +46,8 @@ Panel {
             spacing: 6
 
             LButton {
-                text: qsTr("Ajouter")
+                objectName: "addSlideButton"
+                text: qsTr("+ Diapositive")
                 hint: qsTr("Ajouter une diapositive de texte après la diapositive sélectionnée")
                 enabled: root.editable
                 disabledReason: qsTr("Sélectionnez un élément du déroulé (pas une section)")
@@ -64,10 +87,34 @@ Panel {
                 onClicked: Studio.moveSlide(root.item, root.slide, root.slide + 1)
             }
 
+            LButton {
+                objectName: "smallerThumbnailsButton"
+                text: "−"
+                implicitWidth: 30
+                font.pixelSize: 16
+                hint: qsTr("Vignettes plus petites : davantage de diapositives visibles")
+                enabled: root.thumbnailSize > 0
+                disabledReason: qsTr("Les vignettes sont déjà à leur plus petite taille")
+                onClicked: root.thumbnailSize -= 1
+            }
+
+            LButton {
+                objectName: "largerThumbnailsButton"
+                text: "+"
+                implicitWidth: 30
+                font.pixelSize: 16
+                hint: qsTr("Vignettes plus grandes : texte plus lisible")
+                enabled: root.thumbnailSize < root.thumbnailWidths.length - 1
+                disabledReason: qsTr("Les vignettes sont déjà à leur plus grande taille")
+                onClicked: root.thumbnailSize += 1
+            }
+
             Text {
+                // Dans une fenêtre basse, la place va aux vignettes : le rappel reste dans les infobulles.
+                visible: root.height >= 300
                 height: 32
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("Double-clic : envoyer en direct")
+                text: qsTr("Clic : sélectionner · Double-clic : envoyer en direct")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSmall
             }
@@ -82,8 +129,8 @@ Panel {
             model: Live.slides
             boundsBehavior: Flickable.StopAtBounds
 
-            // Entre 2 et 6 vignettes par ligne selon la largeur disponible.
-            readonly property int columns: Math.max(2, Math.min(6, Math.floor(width / 210)))
+            // Autant de vignettes par ligne que la largeur le permet, à la taille choisie (au moins deux).
+            readonly property int columns: Math.max(2, Math.min(8, Math.floor(width / root.thumbnailWidths[root.thumbnailSize])))
             cellWidth: Math.floor(width / columns)
             cellHeight: Math.floor((cellWidth - 12) * 9 / 16) + 34
 

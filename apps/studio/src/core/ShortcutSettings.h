@@ -19,6 +19,8 @@ class ShortcutSettings : public QObject
     Q_PROPERTY(QVariantList actions READ actions NOTIFY changed)
     // Touches par action, pour les éléments Shortcut de l'interface.
     Q_PROPERTY(QVariantMap sequences READ sequences NOTIFY changed)
+    // Les mêmes, telles qu'on les lit sur le clavier (« → », « Espace ») : pour les afficher.
+    Q_PROPERTY(QVariantMap labels READ labels NOTIFY changed)
 
 public:
     explicit ShortcutSettings(Library *library, QObject *parent = nullptr);
@@ -28,6 +30,7 @@ public:
 
     QVariantList actions() const;
     QVariantMap sequences() const;
+    QVariantMap labels() const;
     QString sequence(const QString &key) const;
 
     // Renvoie un message d'erreur, ou une chaîne vide si le raccourci est accepté.

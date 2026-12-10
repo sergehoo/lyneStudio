@@ -43,7 +43,8 @@ Panel {
             spacing: 6
 
             LButton {
-                text: qsTr("Section")
+                objectName: "addSectionButton"
+                text: qsTr("+ Section")
                 hint: qsTr("Ajouter un titre de section après l'élément sélectionné")
                 enabled: Live.serviceOpen
                 disabledReason: qsTr("Ouvrez ou créez d'abord un service")
@@ -51,8 +52,9 @@ Panel {
             }
 
             LButton {
-                text: qsTr("Libre")
-                hint: qsTr("Ajouter un élément libre avec une diapositive vide")
+                objectName: "addFreeItemButton"
+                text: qsTr("+ Élément libre")
+                hint: qsTr("Ajouter un élément libre avec une diapositive vide (texte, image ou annonce à composer)")
                 enabled: Live.serviceOpen
                 disabledReason: qsTr("Ouvrez ou créez d'abord un service")
                 onClicked: Studio.addFreeItem(qsTr("Élément libre"))
@@ -77,17 +79,20 @@ Panel {
             }
 
             LButton {
+                objectName: "duplicateItemButton"
                 text: qsTr("Dupliquer")
+                hint: qsTr("Copier l'élément sélectionné juste après lui")
                 enabled: Live.selectedItem >= 0
-                disabledReason: qsTr("Sélectionnez un élément")
+                disabledReason: Live.serviceOpen ? qsTr("Sélectionnez un élément du déroulé") : qsTr("Aucun service ouvert")
                 onClicked: Studio.duplicateItem(Live.selectedItem)
             }
 
             LButton {
+                objectName: "removeItemButton"
                 text: qsTr("Supprimer")
                 hint: qsTr("Retirer du déroulé (annulable avec Édition > Annuler)")
                 enabled: Live.selectedItem >= 0
-                disabledReason: qsTr("Sélectionnez un élément")
+                disabledReason: Live.serviceOpen ? qsTr("Sélectionnez un élément du déroulé") : qsTr("Aucun service ouvert")
                 onClicked: root.removeRequested(Live.selectedItem, Live.selectedItemTitle)
             }
         }
@@ -102,6 +107,20 @@ Panel {
             spacing: 4
             model: Live.rundown
             boundsBehavior: Flickable.StopAtBounds
+
+            // L'élément à l'antenne reste en vue quand le direct avance (jamais sur un simple clic).
+            property int shownLiveItem: -1
+            Connections {
+                target: Live
+                function onChanged() {
+                    const liveItem = Live.onAir ? Live.liveItem : -1
+                    if (liveItem === list.shownLiveItem)
+                        return
+                    list.shownLiveItem = liveItem
+                    if (liveItem >= 0)
+                        Qt.callLater(() => list.positionViewAtIndex(liveItem, ListView.Contain))
+                }
+            }
 
             // Position de défilement conservée quand la liste est reconstruite.
             property real savedY: 0
@@ -134,7 +153,8 @@ Panel {
                 readonly property bool isSection: kind === "section"
 
                 width: list.width - 10
-                height: isSection ? 30 : 46
+                // Un titre long tient sur deux lignes plutôt que d'être coupé.
+                height: isSection ? 30 : Math.max(46, labels.implicitHeight + 14)
 
                 Rectangle {
                     anchors.fill: parent
@@ -196,6 +216,7 @@ Panel {
                         }
 
                         ColumnLayout {
+                            id: labels
                             Layout.fillWidth: true
                             spacing: 0
 
@@ -208,12 +229,16 @@ Panel {
                                 font.capitalization: row.isSection ? Font.AllUppercase : Font.MixedCase
                                 font.letterSpacing: row.isSection ? 1 : 0
                                 elide: Text.ElideRight
+                                wrapMode: row.isSection ? Text.NoWrap : Text.Wrap
+                                maximumLineCount: row.isSection ? 1 : 2
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 visible: !row.isSection
                                 elide: Text.ElideRight
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
                                 font.pixelSize: Theme.fontSmall
                                 color: row.warning.length > 0 ? Theme.error : Theme.textDim
                                 text: row.warning.length > 0
@@ -224,12 +249,24 @@ Panel {
                             }
                         }
 
-                        Text {
+                        // Le même repère que sur les moniteurs : rouge plein à l'antenne, ambre pour la suite.
+                        Rectangle {
                             visible: row.live || row.next
-                            text: row.live ? (Live.rehearsal ? qsTr("RÉPÉT.") : qsTr("DIRECT")) : qsTr("SUIVANT")
-                            color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : Theme.preview
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
+                            Layout.preferredWidth: stateTag.implicitWidth + 10
+                            Layout.preferredHeight: 16
+                            radius: 3
+                            color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : "transparent"
+                            border.width: 1
+                            border.color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : Theme.preview
+
+                            Text {
+                                id: stateTag
+                                anchors.centerIn: parent
+                                text: row.live ? (Live.rehearsal ? qsTr("RÉPÉTITION") : qsTr("EN DIRECT")) : qsTr("SUIVANT")
+                                color: row.live ? (Live.rehearsal ? Theme.onBright : "white") : Theme.preview
+                                font.pixelSize: 9
+                                font.weight: Font.Bold
+                            }
                         }
                     }
                 }

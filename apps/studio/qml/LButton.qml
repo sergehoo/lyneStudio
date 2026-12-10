@@ -14,8 +14,9 @@ Button {
     property string hint: ""
 
     implicitHeight: 32
-    leftPadding: 12
-    rightPadding: 12
+    // Un glyphe seul (▲, ✕, +) tient dans un bouton étroit : des marges de mot le couperaient.
+    leftPadding: text.length <= 2 ? 3 : 12
+    rightPadding: text.length <= 2 ? 3 : 12
     font.pixelSize: Theme.fontBase
     hoverEnabled: true
 

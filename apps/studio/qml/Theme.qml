@@ -4,7 +4,9 @@ import QtQuick
 
 // Jetons visuels de Lyne Studio. Le code couleur est celui du cahier des
 // charges : rouge = direct, ambre = aperçu/suivant, bleu = sélection,
-// violet = suggestion de l'IA.
+// violet = suggestion de l'IA. S'y ajoutent : turquoise = diffusion en ligne
+// (jamais confondue avec la projection en salle), vert = en état de marche,
+// ambre clair = à surveiller, rouge clair = panne.
 QtObject {
     readonly property color bg: "#121418"
     readonly property color panel: "#1b1e24"
@@ -18,6 +20,9 @@ QtObject {
     readonly property color preview: "#f2a31b"
     readonly property color selection: "#3d8bfd"
     readonly property color ai: "#9b6dff"
+    readonly property color stream: "#22b8cf"
+    // Texte posé sur un aplat ambre ou turquoise : sombre, pour rester lisible.
+    readonly property color onBright: "#1a1200"
 
     readonly property color ok: "#35c27a"
     readonly property color warn: "#f2a31b"
@@ -28,4 +33,6 @@ QtObject {
     readonly property int fontSmall: 11
     readonly property int fontBase: 13
     readonly property int fontTitle: 15
+    readonly property int fontZone: 12      // nom d'une zone de la régie, en capitales
+    readonly property string mono: "Menlo"  // durées, compteurs, mesures
 }

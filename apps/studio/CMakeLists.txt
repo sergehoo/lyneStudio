@@ -82,6 +82,10 @@ set(LYNE_CORE_SOURCES
     src/media/MediaImporter.h
     src/media/MediaImporter.cpp
     src/media/NativeMediaInspector.h
+    src/media/MediaPoster.h
+    src/media/MediaPoster.cpp
+    src/app/CommandHelp.h
+    src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
     src/control/LocalControlServer.cpp
     src/control/RemoteHttpServer.h
@@ -135,6 +139,7 @@ qt_add_executable(lyne-studio
     src/main.cpp
     src/selftest/SelfTest.h
     src/selftest/SelfTest.cpp
+    src/selftest/SelfTestInterface.cpp
 )
 
 set(LYNE_QML_FILES
@@ -142,6 +147,7 @@ set(LYNE_QML_FILES
     qml/BoundArea.qml
     qml/BoundField.qml
     qml/CloudPanel.qml
+    qml/CollapsedRail.qml
     qml/CommandBar.qml
     qml/ConfirmDialog.qml
     qml/ControlPanel.qml
@@ -176,6 +182,7 @@ set(LYNE_QML_FILES
     qml/SlideLayer.qml
     qml/SlideView.qml
     qml/SlidesPanel.qml
+    qml/StateChip.qml
     qml/SongDialog.qml
     qml/StageView.qml
     qml/TestPattern.qml

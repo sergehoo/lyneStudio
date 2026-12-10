@@ -255,6 +255,11 @@ void SelfTest::run()
     waitUntil([] { return !native::isMainDisplayAsleep(); }, 8000);
 
     stepEnvironment();
+    if (m_options.phase == QLatin1String("interface")) {
+        stepInterface();
+        finish();
+        return;
+    }
     stepEmptyWindow();
     stepBuildService();
 
