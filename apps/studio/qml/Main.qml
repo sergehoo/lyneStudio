@@ -265,8 +265,8 @@ ApplicationWindow {
         id: remoteDialog
         objectName: "remoteDialog"
         title: qsTr("Télécommandes Lyne Remote")
-        width: 600
-        height: Math.min(720, window.height - 60)
+        width: 660
+        height: Math.min(820, window.height - 60)
         ControlPanel { anchors.fill: parent }
         actions: [ LButton { text: qsTr("Fermer"); onClicked: remoteDialog.close() } ]
     }
@@ -331,7 +331,7 @@ ApplicationWindow {
             message: qsTr("Média manquant à l'antenne : %1. La diapositive est affichée sans ce média.").arg(Live.programWarnings.join(", "))
         }
 
-        // Un appareil a donné le bon code : la décision se prend ici, sur le poste.
+        // Un appareil a présenté un secret de jumelage valide : la décision se prend ici, sur le poste.
         Banner {
             id: approvalBanner
             objectName: "approvalBanner"
@@ -340,28 +340,30 @@ ApplicationWindow {
 
             visible: request !== null
             tone: Theme.warn
-            message: request ? qsTr("Télécommande « %1 » (%2) : autoriser cet appareil ?").arg(request.name).arg(request.address) : ""
+            message: request ? qsTr("Télécommande « %1 »%2, depuis %3 : approuver cet appareil ?")
+                                   .arg(request.name).arg(request.platform.length > 0 ? " (" + request.platform + ")" : "").arg(request.address)
+                             : ""
 
             LButton {
                 text: qsTr("Régisseur")
-                hint: qsTr("Toutes les commandes")
+                hint: qsTr("Toutes les capacités de pilotage du direct")
                 primary: true
-                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "operator")
+                onClicked: ControlServer.approve(approvalBanner.request.pairingId, "operator")
             }
             LButton {
                 text: qsTr("Assistant")
-                hint: qsTr("Précédent et suivant uniquement")
-                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "assistant")
+                hint: qsTr("Précédent, suivant, noir et sécurité")
+                onClicked: ControlServer.approve(approvalBanner.request.pairingId, "assistant")
             }
             LButton {
                 text: qsTr("Lecture seule")
                 hint: qsTr("Voit le direct, ne commande rien")
-                onClicked: ControlServer.approve(approvalBanner.request.sessionId, "viewer")
+                onClicked: ControlServer.approve(approvalBanner.request.pairingId, "viewer")
             }
             LButton {
                 text: qsTr("Refuser")
                 accent: Theme.error
-                onClicked: ControlServer.refuse(approvalBanner.request.sessionId)
+                onClicked: ControlServer.refuse(approvalBanner.request.pairingId)
             }
         }
 

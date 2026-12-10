@@ -65,7 +65,8 @@ Item {
 
         Line {
             label: qsTr("Télécommandes")
-            value: ControlServer.listening ? qsTr("%1 jumelée(s)").arg(ControlServer.sessionCount) : qsTr("serveur arrêté")
+            value: ControlServer.listening ? qsTr("%1 jumelée(s), %2 connectée(s)").arg(ControlServer.deviceCount).arg(ControlServer.sessionCount)
+                                           : qsTr("serveur arrêté, %1 jumelée(s)").arg(ControlServer.deviceCount)
             tone: ControlServer.listening ? Theme.ok : Theme.textDim
         }
 

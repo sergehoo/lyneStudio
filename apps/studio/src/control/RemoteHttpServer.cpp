@@ -1,5 +1,6 @@
 #include "control/RemoteHttpServer.h"
 
+#include "control/TlsIdentity.h"
 #include "core/Journal.h"
 
 #include <QCoreApplication>
@@ -7,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QSslServer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
@@ -30,6 +32,8 @@ QByteArray statusText(int status)
         return "Method Not Allowed";
     case 413:
         return "Content Too Large";
+    case 421:
+        return "Misdirected Request";
     case 431:
         return "Request Header Fields Too Large";
     case 503:
@@ -109,10 +113,18 @@ int RemoteHttpServer::port() const
     return isListening() ? m_server->serverPort() : 0;
 }
 
-bool RemoteHttpServer::start(int port, bool lan)
+void RemoteHttpServer::setAllowedHosts(const QStringList &hosts)
+{
+    m_allowedHosts.clear();
+    for (const QString &host : hosts)
+        m_allowedHosts << host.toLower();
+}
+
+bool RemoteHttpServer::start(int port, const TlsIdentity *identity)
 {
     stop();
     m_errorText.clear();
+    m_secure = false;
 
     if (!hasContent()) {
         m_errorText = tr("Les fichiers de Lyne Remote sont absents de cette installation.");
@@ -120,21 +132,36 @@ bool RemoteHttpServer::start(int port, bool lan)
         return false;
     }
 
-    m_server = new QTcpServer(this);
-    connect(m_server, &QTcpServer::newConnection, this, &RemoteHttpServer::onNewConnection);
-    const QHostAddress bindAddress = lan ? QHostAddress(QHostAddress::AnyIPv4) : QHostAddress(QHostAddress::LocalHost);
+    QHostAddress bindAddress(QHostAddress::LocalHost);
+    if (identity) {
+        if (!identity->isValid()) {
+            m_errorText = tr("Identité TLS invalide : la page n'est pas servie sur le réseau local.");
+            emit listeningChanged();
+            return false;
+        }
+        auto *secureServer = new QSslServer(this);
+        secureServer->setSslConfiguration(identity->serverConfiguration());
+        m_server = secureServer;
+        m_secure = true;
+        bindAddress = QHostAddress(QHostAddress::AnyIPv4);
+    } else {
+        m_server = new QTcpServer(this);
+    }
+    connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &RemoteHttpServer::onNewConnection);
+
     if (!m_server->listen(bindAddress, quint16(port))) {
         m_errorText = tr("Impossible de servir Lyne Remote sur le port %1 : %2").arg(port).arg(m_server->errorString());
         logError(kCategory, m_errorText);
         m_server->deleteLater();
         m_server = nullptr;
+        m_secure = false;
         emit listeningChanged();
         return false;
     }
 
     logInfo(kCategory, tr("Lyne Remote servie sur le port %1 (%2).")
                            .arg(m_server->serverPort())
-                           .arg(lan ? tr("réseau local") : tr("ce poste uniquement")));
+                           .arg(m_secure ? tr("HTTPS, réseau local") : tr("ce poste uniquement")));
     emit listeningChanged();
     return true;
 }
@@ -153,6 +180,7 @@ void RemoteHttpServer::stop()
     m_server->close();
     m_server->deleteLater();
     m_server = nullptr;
+    m_secure = false;
     emit listeningChanged();
 }
 
@@ -235,6 +263,24 @@ void RemoteHttpServer::onReadyRead(QTcpSocket *socket)
         return;
     }
 
+    // L'en-tête Host doit désigner ce poste sous un nom attendu : une page
+    // d'un autre site qui ferait pointer son nom vers ce poste n'obtient rien.
+    if (!m_allowedHosts.isEmpty()) {
+        QString host;
+        const QList<QByteArray> lines = buffer.left(end).split('\n');
+        for (qsizetype i = 1; i < lines.size(); ++i) {
+            const QByteArray line = lines.at(i).trimmed();
+            if (line.size() > 5 && line.left(5).toLower() == "host:") {
+                host = QString::fromLatin1(line.mid(5).trimmed()).toLower();
+                break;
+            }
+        }
+        if (!m_allowedHosts.contains(host)) {
+            respondError(socket, 421, headOnly);
+            return;
+        }
+    }
+
     // La requête ne porte que le chemin : ce qui suit « ? » est ignoré.
     QByteArray rawPath = requestLine.at(1);
     const qsizetype query = rawPath.indexOf('?');
@@ -276,9 +322,13 @@ void RemoteHttpServer::respond(QTcpSocket *socket, int status, const QByteArray 
     head += "Cache-Control: no-cache\r\n";
     head += "X-Content-Type-Options: nosniff\r\n";
     head += "Referrer-Policy: no-referrer\r\n";
-    // La page ne charge que ses propres fichiers et ne parle qu'au poste.
-    head += "Content-Security-Policy: default-src 'self'; connect-src 'self' ws:; img-src 'self' data:; "
-            "style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
+    // La page ne charge que ses propres fichiers et ne parle qu'au serveur de contrôle de ce poste.
+    head += "Content-Security-Policy: default-src 'self'; connect-src 'self'"
+        + (m_controlOrigin.isEmpty() ? QByteArray() : QByteArray(" ") + m_controlOrigin.toLatin1())
+        + "; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
+          "frame-ancestors 'none'\r\n";
+    if (m_secure)
+        head += "Strict-Transport-Security: max-age=86400\r\n";
     head += extraHeaders;
     head += "Connection: close\r\n\r\n";
 

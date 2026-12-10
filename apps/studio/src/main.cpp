@@ -138,7 +138,7 @@ int main(int argc, char *argv[])
     SerialPortScanner serialPorts;
     RemoteHttpServer remoteHttp;
     remoteHttp.setRootDirectory(RemoteHttpServer::bundledDirectory());
-    LocalControlServer control(&live);
+    LocalControlServer control(&live, &library);
     control.setMediaEngine(&media);
     control.setHttpServer(&remoteHttp);
     ObsWebSocketAdapter obs;

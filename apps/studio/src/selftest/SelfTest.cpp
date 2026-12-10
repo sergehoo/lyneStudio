@@ -2,6 +2,7 @@
 
 #include "app/StudioController.h"
 #include "control/LocalControlServer.h"
+#include "core/EcdsaP256.h"
 #include "core/Journal.h"
 #include "core/ShortcutSettings.h"
 #include "data/Library.h"
@@ -32,6 +33,7 @@
 #include <QTcpSocket>
 #include <QTextStream>
 #include <QThread>
+#include <QUuid>
 #include <QWebSocket>
 
 #include <functional>
@@ -939,86 +941,161 @@ void SelfTest::stepShowPackage()
 
 // --- Critère 7 : télécommande sur le contrôle local -----------------------------------------------------
 
-void SelfTest::stepControlServer()
+// Télécommande de l'autotest : parle le protocole 2 avec sa propre clé d'appareil.
+namespace {
+
+QString b64url(const QByteArray &bytes)
 {
-    QJsonObject details;
-    const int song = itemIndexOfKind(QStringLiteral("song"));
-    m_ctx.live->goTo(song, 0);
+    return QString::fromLatin1(bytes.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
 
-    if (!m_ctx.control->start(0, false)) {
-        details.insert(QStringLiteral("error"), m_ctx.control->errorText());
-        record(QStringLiteral("Télécommande : jumelage confirmé sur le poste, rôles, commande reflétée, coupure sans faux succès"),
-               false, details);
-        return;
-    }
+struct TestRemote {
+    QWebSocket socket;
+    EcdsaP256::KeyPair key = EcdsaP256::KeyPair::generate();
+    QList<QJsonObject> received;
+    std::function<bool(const std::function<bool()> &, int)> wait;
+    qint64 sequence = 0;
 
-    // Petite télécommande de test : garde les messages reçus et attend les réponses.
-    struct Remote {
-        QWebSocket socket;
-        QList<QJsonObject> received;
-    };
-    const auto open = [this](Remote &remote) {
-        connect(&remote.socket, &QWebSocket::textMessageReceived, this, [&remote](const QString &text) {
-            remote.received.append(QJsonDocument::fromJson(text.toUtf8()).object());
+    bool open(const QString &address)
+    {
+        QObject::connect(&socket, &QWebSocket::textMessageReceived, &socket, [this](const QString &text) {
+            received.append(QJsonDocument::fromJson(text.toUtf8()).object());
         });
-        remote.socket.open(QUrl(m_ctx.control->address()));
-        return waitUntil([&remote] { return !remote.received.isEmpty(); }, 3000);
-    };
-    const auto waitFor = [this](Remote &remote, const QString &type, qsizetype from) {
+        socket.open(QUrl(address));
+        return wait([this] { return !received.isEmpty(); }, 3000);
+    }
+    QJsonObject hello() const { return received.isEmpty() ? QJsonObject() : received.constFirst(); }
+    void send(const QJsonObject &message) { socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact))); }
+
+    QJsonObject waitFor(const QString &type, qsizetype from)
+    {
         QJsonObject found;
-        waitUntil([&] {
-            for (qsizetype i = from; i < remote.received.size(); ++i) {
-                if (remote.received.at(i).value(QStringLiteral("type")).toString() == type) {
-                    found = remote.received.at(i);
+        wait([&] {
+            for (qsizetype i = from; i < received.size(); ++i) {
+                if (received.at(i).value(QStringLiteral("type")).toString() == type) {
+                    found = received.at(i);
                     return true;
                 }
             }
             return false;
         }, 3000);
         return found;
-    };
-    const auto request = [this](Remote &remote, const QJsonObject &message) {
-        const qsizetype from = remote.received.size();
-        remote.socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+    }
+
+    // Première réponse qui n'est pas une diffusion d'état.
+    QJsonObject request(const QJsonObject &message)
+    {
+        const qsizetype from = received.size();
+        send(message);
         QJsonObject reply;
-        waitUntil([&] {
-            for (qsizetype i = from; i < remote.received.size(); ++i) {
-                if (remote.received.at(i).value(QStringLiteral("type")).toString() != QLatin1String("state")) {
-                    reply = remote.received.at(i);
+        wait([&] {
+            for (qsizetype i = from; i < received.size(); ++i) {
+                if (!received.at(i).value(QStringLiteral("type")).toString().startsWith(QLatin1String("state."))) {
+                    reply = received.at(i);
                     return true;
                 }
             }
             return false;
         }, 3000);
         return reply;
-    };
-    const auto command = [&request](Remote &remote, const QString &name) {
-        return request(remote, { { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("id"), name },
-                                 { QStringLiteral("name"), name } });
-    };
-    const auto errorCode = [](const QJsonObject &reply) {
-        return reply.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toString();
-    };
-    const auto pairRequest = [this](const QString &name) {
-        return QJsonObject { { QStringLiteral("type"), QStringLiteral("pair") },
-                             { QStringLiteral("code"), m_ctx.control->pairingCode() }, { QStringLiteral("name"), name } };
-    };
-    const auto pendingId = [this] {
-        const QVariantList pending = m_ctx.control->pendingRequests();
-        return pending.isEmpty() ? QString() : pending.constFirst().toMap().value(QStringLiteral("sessionId")).toString();
-    };
+    }
 
-    Remote phone;
-    const bool hello = open(phone);
-    const bool refusedUnpaired = errorCode(command(phone, QStringLiteral("slide.next"))) == QLatin1String("not_paired")
+    QJsonObject pairRequest(const QString &name, const QString &platform)
+    {
+        const QString publicKey = b64url(key.publicKey());
+        const QByteArray proof = QStringLiteral("lyne-pair-v2\n%1\n%2\n%3\n%4")
+                                     .arg(hello().value(QStringLiteral("installation_id")).toString(),
+                                          hello().value(QStringLiteral("connection_id")).toString(),
+                                          hello().value(QStringLiteral("nonce")).toString(), publicKey)
+                                     .toUtf8();
+        return { { QStringLiteral("type"), QStringLiteral("pair.request") }, { QStringLiteral("name"), name },
+                 { QStringLiteral("platform"), platform }, { QStringLiteral("public_key"), publicKey },
+                 { QStringLiteral("signature"), b64url(key.sign(proof)) } };
+    }
+
+    QJsonObject authenticate(const QString &deviceId)
+    {
+        const QString timestamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        const QByteArray proof = QStringLiteral("lyne-auth-v2\n%1\n%2\n%3\n%4\n%5")
+                                     .arg(hello().value(QStringLiteral("installation_id")).toString(), deviceId,
+                                          hello().value(QStringLiteral("connection_id")).toString(),
+                                          hello().value(QStringLiteral("nonce")).toString(), timestamp)
+                                     .toUtf8();
+        return request({ { QStringLiteral("type"), QStringLiteral("auth") }, { QStringLiteral("device_id"), deviceId },
+                         { QStringLiteral("timestamp"), timestamp }, { QStringLiteral("signature"), b64url(key.sign(proof)) } });
+    }
+
+    // Résultat final d'une commande ; `accepted` indique si elle a d'abord été mise en file.
+    QJsonObject command(const QString &name, bool *accepted = nullptr)
+    {
+        const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const qsizetype from = received.size();
+        send({ { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("protocol_version"), 2 },
+               { QStringLiteral("command_id"), id }, { QStringLiteral("idempotency_key"), id },
+               { QStringLiteral("sequence"), ++sequence }, { QStringLiteral("command"), name } });
+        QJsonObject result;
+        wait([&] {
+            for (qsizetype i = from; i < received.size(); ++i) {
+                const QJsonObject candidate = received.at(i);
+                if (candidate.value(QStringLiteral("command_id")).toString() != id)
+                    continue;
+                if (candidate.value(QStringLiteral("status")).toString() == QLatin1String("accepted")) {
+                    if (accepted)
+                        *accepted = true;
+                    continue;
+                }
+                result = candidate;
+                return true;
+            }
+            return false;
+        }, 3000);
+        return result;
+    }
+};
+
+QString statusOf(const QJsonObject &result)
+{
+    return result.value(QStringLiteral("status")).toString();
+}
+
+QString errorOf(const QJsonObject &reply)
+{
+    return reply.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toString();
+}
+
+} // namespace
+
+void SelfTest::stepControlServer()
+{
+    const QString title = QStringLiteral("Télécommande : jumelage approuvé sur le poste, clé d'appareil, capacités, commande confirmée, "
+                                         "persistance, révocation, coupure sans faux succès");
+    QJsonObject details;
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    m_ctx.live->goTo(song, 0);
+
+    if (!m_ctx.control->start(0, false)) {
+        details.insert(QStringLiteral("error"), m_ctx.control->errorText());
+        record(title, false, details);
+        return;
+    }
+    const auto wait = [this](const std::function<bool()> &condition, int ms) { return waitUntil(condition, ms); };
+
+    TestRemote phone;
+    phone.wait = wait;
+    const bool hello = phone.open(m_ctx.control->address())
+        && phone.hello().value(QStringLiteral("protocol_version")).toInt() == 2;
+    const bool refusedUnpaired = errorOf(phone.command(QStringLiteral("show.next"))) == QLatin1String("not_authenticated")
         && m_ctx.live->liveSlide() == 0;
 
-    // Bon code : la demande apparaît sur le poste et rien n'est accordé avant la confirmation.
+    // Secret du QR code : la demande apparaît sur le poste et rien n'est accordé avant l'approbation.
+    const QString pairingId = m_ctx.control->pairingIdForTests();
     qsizetype from = phone.received.size();
-    const bool pending = request(phone, pairRequest(QStringLiteral("Téléphone de l'autotest")))
-                             .value(QStringLiteral("type")).toString() == QLatin1String("pairing_pending")
-        && m_ctx.control->sessionCount() == 0;
-    const bool stillRefused = errorCode(command(phone, QStringLiteral("slide.next"))) == QLatin1String("not_paired")
+    QJsonObject pairing = phone.pairRequest(QStringLiteral("Téléphone de l'autotest"), QStringLiteral("iPhone"));
+    pairing.insert(QStringLiteral("pairing_id"), pairingId);
+    pairing.insert(QStringLiteral("secret"), m_ctx.control->pairingSecretForTests());
+    const bool pending = phone.request(pairing).value(QStringLiteral("type")).toString() == QLatin1String("pair.pending")
+        && m_ctx.control->sessionCount() == 0 && m_ctx.control->deviceCount() == 0;
+    const bool stillRefused = errorOf(phone.command(QStringLiteral("show.next"))) == QLatin1String("not_authenticated")
         && m_ctx.live->liveSlide() == 0;
     pump(300);
     QObject *banner = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("approvalBanner"));
@@ -1026,38 +1103,47 @@ void SelfTest::stepControlServer()
     QJsonObject desk;
     capture(m_ctx.mainWindow, QStringLiteral("17-regie-demande-de-jumelage.png"), &desk);
 
-    const bool approved = m_ctx.control->approve(pendingId(), QStringLiteral("operator"));
-    const QJsonObject paired = waitFor(phone, QStringLiteral("paired"), from);
-    const bool pairedOk = approved && paired.value(QStringLiteral("role")).toString() == QLatin1String("operator");
+    const bool approved = m_ctx.control->approve(pairingId, QStringLiteral("operator"));
+    const QJsonObject paired = phone.waitFor(QStringLiteral("pair.approved"), from);
+    const QString phoneId = paired.value(QStringLiteral("device_id")).toString();
+    const bool pairedOk = approved && !phoneId.isEmpty() && !paired.contains(QStringLiteral("token"))
+        && paired.value(QStringLiteral("role")).toString() == QLatin1String("operator");
     pump(200);
     const bool bannerGone = banner && !banner->property("visible").toBool();
 
-    // Commande réussie : reflétée dans l'état du poste et dans la réponse.
-    const QJsonObject next = command(phone, QStringLiteral("slide.next"));
-    const bool reflected = next.value(QStringLiteral("ok")).toBool() && m_ctx.live->liveSlide() == 1
-        && next.value(QStringLiteral("state")).toObject().value(QStringLiteral("slideIndex")).toInt() == 1;
+    // Commande : mise en file, puis appliquée et reflétée sur le poste.
+    bool accepted = false;
+    const QJsonObject next = phone.command(QStringLiteral("show.next"), &accepted);
+    const bool reflected = accepted && statusOf(next) == QLatin1String("applied") && m_ctx.live->liveSlide() == 1
+        && next.value(QStringLiteral("applied_state_revision")).toDouble() > 1;
 
-    // Second appareil, rôle Assistant : il avance, mais ne peut pas couper l'image.
-    Remote tablet;
-    const bool helloTablet = open(tablet);
+    // Second appareil par le code court, rôle Assistant : il avance, mais n'efface rien.
+    TestRemote tablet;
+    tablet.wait = wait;
+    const bool helloTablet = tablet.open(m_ctx.control->address());
+    const QString tabletPairing = m_ctx.control->pairingIdForTests();
     from = tablet.received.size();
-    request(tablet, pairRequest(QStringLiteral("Tablette de l'assistant")));
-    m_ctx.control->approve(pendingId(), QStringLiteral("assistant"));
-    const bool assistantPaired = waitFor(tablet, QStringLiteral("paired"), from).value(QStringLiteral("role")).toString()
+    QJsonObject byCode = tablet.pairRequest(QStringLiteral("Tablette de l'assistant"), QStringLiteral("iPad"));
+    byCode.insert(QStringLiteral("code"), m_ctx.control->pairingCode());
+    tablet.request(byCode);
+    m_ctx.control->approve(tabletPairing, QStringLiteral("assistant"));
+    const bool assistantPaired = tablet.waitFor(QStringLiteral("pair.approved"), from).value(QStringLiteral("role")).toString()
         == QLatin1String("assistant");
-    const bool assistantLimited = errorCode(command(tablet, QStringLiteral("output.black"))) == QLatin1String("forbidden")
-        && !m_ctx.live->isBlack();
-    const bool assistantMoves = command(tablet, QStringLiteral("slide.previous")).value(QStringLiteral("ok")).toBool()
+    const bool assistantLimited = errorOf(tablet.command(QStringLiteral("output.clear_text"))) == QLatin1String("forbidden")
+        && !m_ctx.live->isTextCleared();
+    const bool assistantMoves = statusOf(tablet.command(QStringLiteral("show.previous"))) == QLatin1String("applied")
         && m_ctx.live->liveSlide() == 0;
     pump(300);
     capture(m_ctx.mainWindow, QStringLiteral("18-regie-telecommande.png"), &desk);
 
-    // Un changement fait sur le poste est diffusé aux télécommandes.
+    // Un changement fait sur le poste est diffusé aux télécommandes, avec une révision croissante.
     const qsizetype before = phone.received.size();
     m_ctx.live->setBlack(true);
     const bool broadcast = waitUntil([&] {
         for (qsizetype i = before; i < phone.received.size(); ++i) {
-            if (phone.received.at(i).value(QStringLiteral("state")).toObject().value(QStringLiteral("black")).toBool())
+            const QJsonObject message = phone.received.at(i);
+            if (message.value(QStringLiteral("type")).toString() == QLatin1String("state.changed")
+                && message.value(QStringLiteral("state")).toObject().value(QStringLiteral("black")).toBool())
                 return true;
         }
         return false;
@@ -1066,45 +1152,75 @@ void SelfTest::stepControlServer()
 
     // Commandes média : refusées sans média, exécutées sur la vidéo à l'antenne.
     m_ctx.media->unload();
-    const bool noMediaRefused = errorCode(command(phone, QStringLiteral("media.play"))) == QLatin1String("no_media");
+    const bool noMediaRefused = errorOf(phone.command(QStringLiteral("media.play"))) == QLatin1String("no_media");
     bool mediaControlled = false;
     if (m_ctx.live->goToItem(itemIndexOfKind(QStringLiteral("media"), 1))
         && waitUntil([this] { return m_ctx.media->isPlaying(); }, 8000)) {
-        const bool paused = command(phone, QStringLiteral("media.pause")).value(QStringLiteral("ok")).toBool()
+        const bool paused = statusOf(phone.command(QStringLiteral("media.pause"))) == QLatin1String("applied")
             && waitUntil([this] { return m_ctx.media->stateName() == QLatin1String("paused"); }, 3000);
-        const bool resumed = command(phone, QStringLiteral("media.play")).value(QStringLiteral("ok")).toBool()
+        const bool resumed = statusOf(phone.command(QStringLiteral("media.play"))) == QLatin1String("applied")
             && waitUntil([this] { return m_ctx.media->isPlaying(); }, 3000);
-        const bool stopped = command(phone, QStringLiteral("media.stop")).value(QStringLiteral("ok")).toBool()
+        const bool stopped = statusOf(phone.command(QStringLiteral("media.stop"))) == QLatin1String("applied")
             && waitUntil([this] { return !m_ctx.media->isPlaying(); }, 3000);
         mediaControlled = paused && resumed && stopped;
     }
     m_ctx.media->stop();
     m_ctx.live->goTo(song, 0);
 
-    // Coupure : le serveur s'arrête, la télécommande le voit et plus rien n'est accepté.
+    // Arrêt puis redémarrage du serveur : l'appareil est toujours autorisé, et se
+    // reconnecte en signant un défi, sans nouveau jumelage.
     m_ctx.control->stop();
     const bool disconnected = waitUntil([&] { return phone.socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
     const int slideAtCut = m_ctx.live->liveSlide();
-    phone.socket.sendTextMessage(QStringLiteral("{\"type\":\"command\",\"id\":\"x\",\"name\":\"slide.next\"}"));
+    phone.socket.sendTextMessage(QStringLiteral("{\"type\":\"command\",\"protocol_version\":2,\"command_id\":\"x\","
+                                                "\"idempotency_key\":\"x\",\"sequence\":99,\"command\":\"show.next\"}"));
     pump(300);
     const bool nothingAfterCut = m_ctx.live->liveSlide() == slideAtCut;
+
+    bool persisted = false;
+    bool revoked = false;
+    if (m_ctx.control->start(0, false)) {
+        TestRemote back;
+        back.wait = wait;
+        back.key = phone.key;
+        persisted = m_ctx.control->deviceCount() == 2 && back.open(m_ctx.control->address())
+            && back.authenticate(phoneId).value(QStringLiteral("type")).toString() == QLatin1String("auth.ok")
+            && statusOf(back.command(QStringLiteral("show.next"))) == QLatin1String("applied");
+        pump(200);
+        capture(m_ctx.mainWindow, QStringLiteral("18b-regie-appareils-jumeles.png"), &desk);
+
+        // Révocation : la session se ferme aussitôt et la clé ne vaut plus rien.
+        const qsizetype mark = back.received.size();
+        const bool done = m_ctx.control->revokeDevice(phoneId);
+        const bool told = !back.waitFor(QStringLiteral("revoked"), mark).isEmpty()
+            && waitUntil([&] { return back.socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
+        TestRemote again;
+        again.wait = wait;
+        again.key = phone.key;
+        revoked = done && told && again.open(m_ctx.control->address())
+            && errorOf(again.authenticate(phoneId)) == QLatin1String("device_revoked");
+        m_ctx.live->goTo(song, 0);
+    }
+    m_ctx.control->stop();
 
     details.insert(QStringLiteral("hello"), hello && helloTablet);
     details.insert(QStringLiteral("refusedBeforePairing"), refusedUnpaired);
     details.insert(QStringLiteral("waitsForApproval"), pending && stillRefused);
     details.insert(QStringLiteral("requestShownOnStation"), bannerShown && bannerGone);
-    details.insert(QStringLiteral("paired"), pairedOk);
-    details.insert(QStringLiteral("commandReflected"), reflected);
-    details.insert(QStringLiteral("assistantRole"), assistantPaired && assistantLimited && assistantMoves);
+    details.insert(QStringLiteral("pairedWithoutToken"), pairedOk);
+    details.insert(QStringLiteral("commandAcceptedThenApplied"), reflected);
+    details.insert(QStringLiteral("assistantCapabilities"), assistantPaired && assistantLimited && assistantMoves);
     details.insert(QStringLiteral("stateBroadcast"), broadcast);
     details.insert(QStringLiteral("mediaRefusedWithoutMedia"), noMediaRefused);
     details.insert(QStringLiteral("mediaControlled"), mediaControlled);
     details.insert(QStringLiteral("disconnectionSeen"), disconnected);
     details.insert(QStringLiteral("nothingAcceptedAfterCut"), nothingAfterCut);
-    record(QStringLiteral("Télécommande : jumelage confirmé sur le poste, rôles, commande reflétée, coupure sans faux succès"),
-           hello && helloTablet && refusedUnpaired && pending && stillRefused && bannerShown && bannerGone && pairedOk
-               && reflected && assistantPaired && assistantLimited && assistantMoves && broadcast && noMediaRefused
-               && mediaControlled && disconnected && nothingAfterCut,
+    details.insert(QStringLiteral("deviceSurvivesServerRestart"), persisted);
+    details.insert(QStringLiteral("revocationImmediate"), revoked);
+    record(title,
+           hello && helloTablet && refusedUnpaired && pending && stillRefused && bannerShown && bannerGone && pairedOk && reflected
+               && assistantPaired && assistantLimited && assistantMoves && broadcast && noMediaRefused && mediaControlled
+               && disconnected && nothingAfterCut && persisted && revoked,
            details);
 
     stepRemotePage();
@@ -1137,7 +1253,7 @@ void SelfTest::stepRemotePage()
         QByteArray data;
         if (!socket.waitForConnected(3000))
             return data;
-        socket.write("GET " + path + " HTTP/1.1\r\nHost: " + page.host().toUtf8() + "\r\n\r\n");
+        socket.write("GET " + path + " HTTP/1.1\r\nHost: " + page.host().toUtf8() + ":" + QByteArray::number(page.port()) + "\r\n\r\n");
         waitUntil([&] {
             data += socket.readAll();
             return socket.state() == QAbstractSocket::UnconnectedState;
@@ -1151,7 +1267,8 @@ void SelfTest::stepRemotePage()
     const QByteArray manifest = fetch("/manifest.webmanifest");
     const bool manifestOk = manifest.startsWith("HTTP/1.1 200") && manifest.contains("application/manifest+json");
     const QJsonObject config = QJsonDocument::fromJson(fetch("/config.json").split('\n').constLast()).object();
-    const bool configOk = config.value(QStringLiteral("wsPort")).toInt() == m_ctx.control->port();
+    const bool configOk = config.value(QStringLiteral("ws_port")).toInt() == m_ctx.control->port()
+        && config.value(QStringLiteral("protocol_version")).toInt() == 2;
     const bool escapeRefused = fetch("/../lyne-studio").startsWith("HTTP/1.1 404");
 
     // Le script principal référencé par la page est bien servi lui aussi.
@@ -1169,7 +1286,21 @@ void SelfTest::stepRemotePage()
 
     // Le QR code de jumelage s'affiche dans la fenêtre « Télécommandes ».
     const QString pairingUrl = m_ctx.control->pairingUrl();
-    const bool urlOk = pairingUrl.startsWith(m_ctx.control->remoteUrl()) && pairingUrl.endsWith(m_ctx.control->pairingCode());
+    // Le secret du QR code est dans le fragment de l'adresse, jamais dans la requête.
+    const bool urlOk = pairingUrl.startsWith(m_ctx.control->remoteUrl() + QLatin1Char('#')) && pairingUrl.contains(QStringLiteral("v=2"))
+        && pairingUrl.contains(m_ctx.control->pairingIdForTests()) && !pairingUrl.left(pairingUrl.indexOf(QLatin1Char('#'))).contains(QLatin1Char('?'));
+    // Un nom d'hôte qui n'est pas celui du poste n'obtient pas la page.
+    QTcpSocket intruder;
+    intruder.connectToHost(page.host(), quint16(page.port()));
+    QByteArray misdirected;
+    if (intruder.waitForConnected(3000)) {
+        intruder.write("GET / HTTP/1.1\r\nHost: regie.attaquant.example\r\n\r\n");
+        waitUntil([&] {
+            misdirected += intruder.readAll();
+            return intruder.state() == QAbstractSocket::UnconnectedState;
+        }, 3000);
+    }
+    const bool hostChecked = misdirected.startsWith("HTTP/1.1 421");
     bool qrShown = false;
     if (QObject *dialog = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("remoteDialog"))) {
         QMetaObject::invokeMethod(dialog, "open");
@@ -1188,11 +1319,12 @@ void SelfTest::stepRemotePage()
     details.insert(QStringLiteral("config"), configOk);
     details.insert(QStringLiteral("mainScript"), scriptOk);
     details.insert(QStringLiteral("escapeRefused"), escapeRefused);
-    details.insert(QStringLiteral("pairingUrlCarriesCode"), urlOk);
+    details.insert(QStringLiteral("pairingSecretInFragmentOnly"), urlOk);
+    details.insert(QStringLiteral("foreignHostRefused"), hostChecked);
     details.insert(QStringLiteral("qrCodeShown"), qrShown);
     details.insert(QStringLiteral("note"),
                    QStringLiteral("Page vérifiée par requêtes HTTP sur la boucle locale ; aucun téléphone réel n'a été essayé ici."));
-    record(name, indexOk && manifestOk && configOk && scriptOk && escapeRefused && urlOk && qrShown, details);
+    record(name, indexOk && manifestOk && configOk && scriptOk && escapeRefused && urlOk && hostChecked && qrShown, details);
 }
 
 void SelfTest::stepObs()
@@ -1293,6 +1425,26 @@ void SelfTest::stepPrepareForRestart()
         { QStringLiteral("items"), int(m_ctx.document->service().items.size()) },
         { QStringLiteral("position"), expected.value(QStringLiteral("resumeLabel")) },
     });
+
+    // Une télécommande est jumelée avant l'arrêt : elle devra figurer encore à la relance.
+    bool paired = false;
+    if (m_ctx.control->start(0, false)) {
+        TestRemote phone;
+        phone.wait = [this](const std::function<bool()> &condition, int ms) { return waitUntil(condition, ms); };
+        if (phone.open(m_ctx.control->address())) {
+            const QString pairingId = m_ctx.control->pairingIdForTests();
+            const qsizetype from = phone.received.size();
+            QJsonObject request = phone.pairRequest(QStringLiteral("Téléphone persistant"), QStringLiteral("Android"));
+            request.insert(QStringLiteral("pairing_id"), pairingId);
+            request.insert(QStringLiteral("secret"), m_ctx.control->pairingSecretForTests());
+            phone.request(request);
+            paired = m_ctx.control->approve(pairingId, QStringLiteral("assistant"))
+                && !phone.waitFor(QStringLiteral("pair.approved"), from).isEmpty();
+        }
+        m_ctx.control->stop();
+    }
+    record(QStringLiteral("Télécommande jumelée avant l'arrêt du programme"), paired,
+           { { QStringLiteral("devices"), m_ctx.control->deviceCount() } });
 }
 
 void SelfTest::stepVerifyAfterRestart()
@@ -1325,6 +1477,21 @@ void SelfTest::stepVerifyAfterRestart()
     resume.insert(QStringLiteral("resumedAtSamePosition"), resumed);
     record(QStringLiteral("Après redémarrage : reprise proposée à la dernière position, rien envoyé sans l'opérateur"),
            offered && labelMatches && resumed, resume);
+
+    // Les télécommandes jumelées avant l'arrêt sont toujours autorisées, sans session ouverte.
+    QString deviceName;
+    QString deviceRole;
+    const QVariantList devices = m_ctx.control->devices();
+    for (const QVariant &device : devices) {
+        if (device.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Téléphone persistant")) {
+            deviceName = device.toMap().value(QStringLiteral("name")).toString();
+            deviceRole = device.toMap().value(QStringLiteral("role")).toString();
+        }
+    }
+    record(QStringLiteral("Après redémarrage : la télécommande jumelée est toujours autorisée, avec son rôle"),
+           !deviceName.isEmpty() && deviceRole == QLatin1String("assistant") && m_ctx.control->sessionCount() == 0
+               && m_ctx.control->store().openSessionCount() == 0,
+           { { QStringLiteral("device"), deviceName }, { QStringLiteral("role"), deviceRole } });
 }
 
 } // namespace lyne

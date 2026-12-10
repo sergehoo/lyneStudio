@@ -132,7 +132,7 @@ RowLayout {
 
         Chip {
             label: ControlServer.listening
-                   ? (ControlServer.lanEnabled ? qsTr("Réseau local actif") : qsTr("Contrôle : ce poste"))
+                   ? (ControlServer.secure ? qsTr("Réseau local chiffré") : qsTr("Contrôle : ce poste"))
                    : qsTr("Hors ligne")
             tone: ControlServer.listening ? Theme.ok : Theme.textDim
         }

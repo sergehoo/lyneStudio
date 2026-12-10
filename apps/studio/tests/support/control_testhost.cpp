@@ -6,7 +6,11 @@
 // Écoute sur la boucle locale uniquement.
 // Sortie standard : un objet JSON par ligne (événements).
 // Entrée standard : une commande par ligne —
-//     approve <rôle> | refuse | revoke | black on|off | next | stop | start <port> | quit
+//     approve <rôle> | refuse | revoke | role <rôle> | close-sessions | pause | resume
+//     black on|off | next | stop | start <port> | quit
+// Options : --data-dir pour garder les appareils jumelés d'un lancement à l'autre ;
+// --tls-cert, --tls-key, --tls-host, --tls-ca et --lan pour la liaison chiffrée
+// (--tls-ca désigne l'autorité de TEST admise par l'essai de poignée de main).
 // L'hôte s'arrête quand son entrée standard se ferme : pas de processus orphelin.
 
 #include "content/SlideBuilder.h"
@@ -22,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSocketNotifier>
+#include <QSslCertificate>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -41,7 +46,7 @@ void emitEvent(const QString &event, QJsonObject fields = {})
 QString firstPending(const LocalControlServer &control)
 {
     const QVariantList pending = control.pendingRequests();
-    return pending.isEmpty() ? QString() : pending.constFirst().toMap().value(QStringLiteral("sessionId")).toString();
+    return pending.isEmpty() ? QString() : pending.constFirst().toMap().value(QStringLiteral("pairingId")).toString();
 }
 
 } // namespace
@@ -56,12 +61,19 @@ int main(int argc, char *argv[])
                                        QStringLiteral("dossier"));
     const QCommandLineOption portOption(QStringLiteral("port"), QStringLiteral("Port du serveur de contrôle (0 : libre)."),
                                         QStringLiteral("port"), QStringLiteral("0"));
-    parser.addOptions({ remoteDir, portOption });
+    const QCommandLineOption dataDir(QStringLiteral("data-dir"), QStringLiteral("Bibliothèque à conserver entre deux lancements."),
+                                     QStringLiteral("dossier"));
+    const QCommandLineOption tlsCert(QStringLiteral("tls-cert"), QStringLiteral("Chaîne de certificats PEM."), QStringLiteral("fichier"));
+    const QCommandLineOption tlsKey(QStringLiteral("tls-key"), QStringLiteral("Clé privée PEM."), QStringLiteral("fichier"));
+    const QCommandLineOption tlsHost(QStringLiteral("tls-host"), QStringLiteral("Nom d'hôte du poste."), QStringLiteral("nom"));
+    const QCommandLineOption tlsCa(QStringLiteral("tls-ca"), QStringLiteral("Autorité de TEST admise par l'essai."), QStringLiteral("fichier"));
+    const QCommandLineOption lanOption(QStringLiteral("lan"), QStringLiteral("Écoute chiffrée (exige les options tls)."));
+    parser.addOptions({ remoteDir, portOption, dataDir, tlsCert, tlsKey, tlsHost, tlsCa, lanOption });
     parser.process(app);
 
     QTemporaryDir data;
     Library library;
-    if (!library.open(data.path())) {
+    if (!library.open(parser.isSet(dataDir) ? parser.value(dataDir) : data.path())) {
         emitEvent(QStringLiteral("fatal"), { { QStringLiteral("error"), library.lastError() } });
         return 1;
     }
@@ -80,22 +92,37 @@ int main(int argc, char *argv[])
     RemoteHttpServer http;
     if (parser.isSet(remoteDir))
         http.setRootDirectory(parser.value(remoteDir));
-    LocalControlServer control(&live);
+    LocalControlServer control(&live, &library);
     control.setHttpServer(&http);
+    const bool lan = parser.isSet(lanOption);
+    if (lan) {
+        if (parser.isSet(tlsCa))
+            control.setAdditionalTrustAnchors(QSslCertificate::fromPath(parser.value(tlsCa), QSsl::Pem));
+        const QVariantMap configured = control.setTlsFiles(parser.value(tlsCert), parser.value(tlsKey), parser.value(tlsHost));
+        if (!configured.value(QStringLiteral("ok")).toBool()) {
+            emitEvent(QStringLiteral("fatal"), { { QStringLiteral("error"), configured.value(QStringLiteral("error")).toString() } });
+            return 1;
+        }
+    }
 
+    // Outil d'essai : le secret de jumelage est affiché ici pour le script qui joue la télécommande.
     QObject::connect(&control, &LocalControlServer::pairingChanged, &app, [&control] {
         if (!control.pairingCode().isEmpty())
-            emitEvent(QStringLiteral("pairing"), { { QStringLiteral("code"), control.pairingCode() },
+            emitEvent(QStringLiteral("pairing"), { { QStringLiteral("pairingId"), control.pairingIdForTests() },
+                                                   { QStringLiteral("secret"), control.pairingSecretForTests() },
+                                                   { QStringLiteral("code"), control.pairingCode() },
                                                    { QStringLiteral("pairingUrl"), control.pairingUrl() } });
     });
     QObject::connect(&control, &LocalControlServer::approvalRequested, &app,
-                     [](const QString &sessionId, const QString &name) {
-                         emitEvent(QStringLiteral("request"), { { QStringLiteral("sessionId"), sessionId },
-                                                                { QStringLiteral("name"), name } });
+                     [](const QString &pairingId, const QString &name, const QString &platform) {
+                         emitEvent(QStringLiteral("request"), { { QStringLiteral("pairingId"), pairingId },
+                                                                { QStringLiteral("name"), name },
+                                                                { QStringLiteral("platform"), platform } });
                      });
     QObject::connect(&control, &LocalControlServer::sessionsChanged, &app, [&control] {
         emitEvent(QStringLiteral("sessions"), { { QStringLiteral("count"), control.sessionCount() },
-                                                { QStringLiteral("pending"), int(control.pendingRequests().size()) } });
+                                                { QStringLiteral("pending"), int(control.pendingRequests().size()) },
+                                                { QStringLiteral("devices"), control.deviceCount() } });
     });
     QObject::connect(&live, &LiveSession::changed, &app, [&live] {
         static QJsonObject last;
@@ -110,7 +137,7 @@ int main(int argc, char *argv[])
         }
     });
 
-    if (!control.start(parser.value(portOption).toInt(), false)) {
+    if (!control.start(parser.value(portOption).toInt(), lan)) {
         emitEvent(QStringLiteral("fatal"), { { QStringLiteral("error"), control.errorText() } });
         return 1;
     }
@@ -118,6 +145,11 @@ int main(int argc, char *argv[])
                                              { QStringLiteral("address"), control.address() },
                                              { QStringLiteral("httpPort"), http.port() },
                                              { QStringLiteral("remoteUrl"), control.remoteUrl() },
+                                             { QStringLiteral("secure"), control.isSecure() },
+                                             { QStringLiteral("installationId"), control.installationId() },
+                                             { QStringLiteral("devices"), control.deviceCount() },
+                                             { QStringLiteral("pairingId"), control.pairingIdForTests() },
+                                             { QStringLiteral("secret"), control.pairingSecretForTests() },
                                              { QStringLiteral("code"), control.pairingCode() },
                                              { QStringLiteral("pairingUrl"), control.pairingUrl() } });
 
@@ -146,7 +178,20 @@ int main(int argc, char *argv[])
         else if (verb == QLatin1String("refuse"))
             control.refuse(firstPending(control));
         else if (verb == QLatin1String("revoke"))
-            control.revokeAll();
+            ok = control.revokeAllDevices() > 0;
+        else if (verb == QLatin1String("role")) {
+            const QVariantList devices = control.devices();
+            ok = false;
+            for (const QVariant &device : devices) {
+                if (device.toMap().value(QStringLiteral("active")).toBool())
+                    ok = control.setDeviceRole(device.toMap().value(QStringLiteral("id")).toString(), argument) || ok;
+            }
+        } else if (verb == QLatin1String("close-sessions"))
+            control.closeAllSessions();
+        else if (verb == QLatin1String("pause"))
+            control.setQueuePaused(true);
+        else if (verb == QLatin1String("resume"))
+            control.setQueuePaused(false);
         else if (verb == QLatin1String("black"))
             live.setBlack(argument == QLatin1String("on"));
         else if (verb == QLatin1String("next"))
@@ -154,7 +199,7 @@ int main(int argc, char *argv[])
         else if (verb == QLatin1String("stop"))
             control.stop();
         else if (verb == QLatin1String("start"))  // comme une régie relancée : les anciens jetons ne valent plus rien
-            ok = control.start(argument.toInt(), false);
+            ok = control.start(argument.toInt(), lan);
         else if (verb == QLatin1String("quit"))
             app.quit();
         else
