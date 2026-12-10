@@ -4,6 +4,7 @@ function(lyne_add_test name)
     cmake_parse_arguments(ARG "NATIVE_PLATFORM" "" "LIBS" ${ARGN})
     qt_add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE lyne_studio_core Qt6::Test ${ARG_LIBS})
+    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(${name} PRIVATE LYNE_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples/media")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)
@@ -21,6 +22,8 @@ lyne_add_test(tst_library)
 lyne_add_test(tst_remote_devices)
 lyne_add_test(tst_content)
 lyne_add_test(tst_show_package)
+lyne_add_test(tst_ecdsa)
+lyne_add_test(tst_tls_identity)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

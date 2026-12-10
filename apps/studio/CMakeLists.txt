@@ -18,6 +18,8 @@ set(LYNE_CORE_SOURCES
     src/core/ZipStore.cpp
     src/core/QrCode.h
     src/core/QrCode.cpp
+    src/core/EcdsaP256.h
+    src/core/EcdsaP256.cpp
     src/data/ShowPackage.h
     src/data/ShowPackage.cpp
     src/data/RemoteDevices.h
@@ -70,6 +72,8 @@ set(LYNE_CORE_SOURCES
     src/control/LocalControlServer.cpp
     src/control/RemoteHttpServer.h
     src/control/RemoteHttpServer.cpp
+    src/control/TlsIdentity.h
+    src/control/TlsIdentity.cpp
     src/control/QrImageProvider.h
     src/hardware/DeviceAdapter.h
     src/hardware/DeviceAdapter.cpp
@@ -83,12 +87,14 @@ set(LYNE_CORE_SOURCES
 if(APPLE)
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_mac.mm
-        src/media/NativeMediaInspector_mac.mm)
+        src/media/NativeMediaInspector_mac.mm
+        src/core/EcdsaP256_mac.mm)
     set_source_files_properties(${LYNE_NATIVE_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_generic.cpp
-        src/media/NativeMediaInspector_generic.cpp)
+        src/media/NativeMediaInspector_generic.cpp
+        src/core/EcdsaP256_generic.cpp)
 endif()
 list(APPEND LYNE_CORE_SOURCES ${LYNE_NATIVE_SOURCES})
 
@@ -99,7 +105,8 @@ target_link_libraries(lyne_studio_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent)
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
-        "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
+        "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox"
+        "-framework Security")
 endif()
 if(NOT MSVC)
     target_compile_options(lyne_studio_core PRIVATE -Wall -Wextra)
