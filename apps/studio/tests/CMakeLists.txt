@@ -18,6 +18,7 @@ lyne_add_test(tst_session)
 lyne_add_test(tst_control_server)
 lyne_add_test(tst_remote_http)
 lyne_add_test(tst_library)
+lyne_add_test(tst_remote_devices)
 lyne_add_test(tst_content)
 lyne_add_test(tst_show_package)
 

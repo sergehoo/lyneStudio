@@ -20,6 +20,8 @@ set(LYNE_CORE_SOURCES
     src/core/QrCode.cpp
     src/data/ShowPackage.h
     src/data/ShowPackage.cpp
+    src/data/RemoteDevices.h
+    src/data/RemoteDevices.cpp
     src/app/StudioController.h
     src/app/StudioController.cpp
     src/data/Model.h
