@@ -263,6 +263,7 @@ void SelfTest::run()
     stepUndo();
     stepInspectorAndThemes();
     stepShortcuts();
+    stepShowPackage();
     stepControlServer();
     stepObs();
     stepHotplug();
@@ -866,6 +867,41 @@ void SelfTest::stepShortcuts()
                { QStringLiteral("invalidRefused"), invalidRefused },
                { QStringLiteral("persisted"), persisted },
            });
+}
+
+// --- Paquet .lyne-show : export puis import -----------------------------------------------------------
+
+void SelfTest::stepShowPackage()
+{
+    QJsonObject details;
+    const QString package = QDir(m_options.outputDir).filePath(QStringLiteral("service-exporte.lyne-show"));
+    QFile::remove(package);
+
+    const QString originalId = m_ctx.document->service().id;
+    Service expected = m_ctx.document->service();
+    expected.status = QStringLiteral("preparation");
+
+    const QVariantMap exported = m_ctx.studio->exportService(QUrl::fromLocalFile(package));
+    const bool exportOk = exported.value(QStringLiteral("ok")).toBool() && QFileInfo(package).size() > 100000;
+    details.insert(QStringLiteral("export"), exported.value(QStringLiteral("message")).toString());
+    details.insert(QStringLiteral("packageBytes"), QFileInfo(package).size());
+
+    // On supprime le service, puis on le fait revenir depuis le paquet.
+    const bool deleted = m_ctx.studio->deleteService(originalId) && !m_ctx.library->hasService(originalId)
+        && !m_ctx.live->isServiceOpen();
+    const QVariantMap imported = m_ctx.studio->importShow(QUrl::fromLocalFile(package));
+    const bool importOk = imported.value(QStringLiteral("ok")).toBool();
+    details.insert(QStringLiteral("import"), imported.value(QStringLiteral("message")).toString());
+
+    const bool identical = m_ctx.document->service().id == originalId && m_ctx.document->service().toJson() == expected.toJson();
+    const bool playable = m_ctx.live->goToItem(itemIndexOfKind(QStringLiteral("media"), 1))
+        && m_ctx.live->programWarnings().isEmpty();
+    m_ctx.media->stop();
+    details.insert(QStringLiteral("identicalAfterImport"), identical);
+    details.insert(QStringLiteral("mediaStillPlayable"), playable);
+
+    record(QStringLiteral("Paquet .lyne-show : service exporté avec ses médias, supprimé, puis réimporté à l'identique"),
+           exportOk && deleted && importOk && identical && playable, details);
 }
 
 // --- Critère 7 : télécommande sur le contrôle local -----------------------------------------------------

@@ -674,7 +674,7 @@ bool Library::saveService(Service &service)
         "updated_at = excluded.updated_at"));
     query.addBindValue(service.id);
     query.addBindValue(service.name);
-    query.addBindValue(service.date.isValid() ? service.date.toString(Qt::ISODate) : QString());
+    query.addBindValue(text(service.date.isValid() ? service.date.toString(Qt::ISODate) : QString()));
     query.addBindValue(text(service.status));
     query.addBindValue(int(service.items.size()));
     query.addBindValue(toText(service.toJson()));

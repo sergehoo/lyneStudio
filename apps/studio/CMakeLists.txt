@@ -14,6 +14,10 @@ set(LYNE_CORE_SOURCES
     src/core/SystemMonitor.cpp
     src/core/ShortcutSettings.h
     src/core/ShortcutSettings.cpp
+    src/core/ZipStore.h
+    src/core/ZipStore.cpp
+    src/data/ShowPackage.h
+    src/data/ShowPackage.cpp
     src/app/StudioController.h
     src/app/StudioController.cpp
     src/data/Model.h

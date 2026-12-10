@@ -18,6 +18,7 @@ lyne_add_test(tst_session)
 lyne_add_test(tst_control_server)
 lyne_add_test(tst_library)
 lyne_add_test(tst_content)
+lyne_add_test(tst_show_package)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

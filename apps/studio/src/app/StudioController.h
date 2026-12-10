@@ -74,6 +74,11 @@ public:
     Q_INVOKABLE bool setServiceTheme(const QString &themeId);
     Q_INVOKABLE bool setServiceStatus(const QString &status);
 
+    // Paquet .lyne-show : export du service ouvert, import dans la bibliothèque.
+    // Renvoient { ok, message } ; le détail est aussi journalisé.
+    Q_INVOKABLE QVariantMap exportService(const QUrl &target);
+    Q_INVOKABLE QVariantMap importShow(const QUrl &source);
+
     // --- Déroulé : les ajouts se placent après l'élément sélectionné ---------------
     Q_INVOKABLE int addSong(const QString &songId);
     Q_INVOKABLE int addScripture(const QString &translationId, const QString &referenceText);

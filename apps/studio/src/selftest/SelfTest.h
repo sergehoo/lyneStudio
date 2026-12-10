@@ -105,6 +105,7 @@ private:
     void stepUndo();
     void stepInspectorAndThemes();
     void stepShortcuts();
+    void stepShowPackage();
     void stepControlServer();
     void stepObs();
     void stepHotplug();

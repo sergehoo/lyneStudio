@@ -5,6 +5,7 @@
 #include "content/SongParser.h"
 #include "core/Journal.h"
 #include "data/Library.h"
+#include "data/ShowPackage.h"
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
 #include "presentation/SlideResolver.h"
@@ -349,6 +350,58 @@ bool StudioController::setServiceTheme(const QString &themeId)
 bool StudioController::setServiceStatus(const QString &status)
 {
     return report(m_document->setStatus(status), m_document->lastError());
+}
+
+QVariantMap StudioController::exportService(const QUrl &target)
+{
+    QVariantMap answer;
+    QString path = pathFromUrl(target);
+    if (!path.endsWith(QLatin1String(".lyne-show"), Qt::CaseInsensitive))
+        path += QStringLiteral(".lyne-show");
+
+    const ShowPackage::ExportResult result = ShowPackage::exportShow(*m_library, m_document->service(), path);
+    QString message;
+    if (result.ok) {
+        message = tr("Service exporté : %1 (%n média(s), %2 Mo).", nullptr, result.mediaCount)
+                      .arg(QFileInfo(path).fileName())
+                      .arg(result.bytes / (1024.0 * 1024.0), 0, 'f', 1);
+        if (!result.warnings.isEmpty())
+            message += QLatin1Char(' ') + result.warnings.join(QLatin1Char(' '));
+        logInfo(kCategory, message);
+        emit notice(result.warnings.isEmpty() ? QStringLiteral("info") : QStringLiteral("warning"), message);
+    } else {
+        message = tr("Export impossible : %1").arg(result.error);
+        report(false, message);
+    }
+    answer.insert(QStringLiteral("ok"), result.ok);
+    answer.insert(QStringLiteral("message"), message);
+    answer.insert(QStringLiteral("path"), path);
+    return answer;
+}
+
+QVariantMap StudioController::importShow(const QUrl &source)
+{
+    QVariantMap answer;
+    const ShowPackage::ImportResult result = ShowPackage::importShow(*m_library, pathFromUrl(source));
+    QString message;
+    if (result.ok) {
+        message = tr("Service importé : « %1 » (%2 média(s) ajouté(s), %3 déjà présent(s)).")
+                      .arg(result.serviceName)
+                      .arg(result.mediaAdded)
+                      .arg(result.mediaReused);
+        if (!result.warnings.isEmpty())
+            message += QLatin1Char(' ') + result.warnings.join(QLatin1Char(' '));
+        logInfo(kCategory, message);
+        emit notice(result.warnings.isEmpty() ? QStringLiteral("info") : QStringLiteral("warning"), message);
+        openService(result.serviceId);
+    } else {
+        message = tr("Import impossible : %1").arg(result.error);
+        report(false, message);
+    }
+    answer.insert(QStringLiteral("ok"), result.ok);
+    answer.insert(QStringLiteral("message"), message);
+    answer.insert(QStringLiteral("serviceId"), result.serviceId);
+    return answer;
 }
 
 // --- Déroulé -------------------------------------------------------------------------------

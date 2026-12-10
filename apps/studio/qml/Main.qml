@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lyne.Backend
 
@@ -128,7 +129,9 @@ ApplicationWindow {
             MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.showLibrary = true; library.currentTab = 2 } }
             MenuItem { text: qsTr("Importer des paroles de chant…"); onTriggered: songDialog.edit("") }
             MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.showLibrary = true; library.currentTab = 3 } }
-            MenuItem { text: qsTr("Exporter le service (.lyne-show) — à venir"); enabled: false }
+            MenuSeparator { }
+            MenuItem { text: qsTr("Importer un service (.lyne-show)…"); onTriggered: importShowDialog.open() }
+            MenuItem { text: qsTr("Exporter le service (.lyne-show)…"); enabled: Live.serviceOpen; onTriggered: exportShowDialog.open() }
             MenuSeparator { }
             MenuItem { text: qsTr("Raccourcis clavier…"); onTriggered: shortcutsDialog.open() }
             MenuItem { text: qsTr("Quitter"); onTriggered: window.close() }
@@ -224,6 +227,22 @@ ApplicationWindow {
         label: qsTr("Une copie indépendante du service est créée sous ce nom et devient le service ouvert.")
         confirmText: qsTr("Créer la copie")
         onSubmitted: (text) => Studio.saveServiceAs(text)
+    }
+
+    FileDialog {
+        id: exportShowDialog
+        title: qsTr("Exporter le service avec ses médias")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "lyne-show"
+        nameFilters: [qsTr("Paquet Lyne (*.lyne-show)")]
+        onAccepted: Studio.exportService(selectedFile)
+    }
+
+    FileDialog {
+        id: importShowDialog
+        title: qsTr("Importer un service")
+        nameFilters: [qsTr("Paquet Lyne (*.lyne-show)")]
+        onAccepted: Studio.importShow(selectedFile)
     }
 
     ConfirmDialog { id: confirmDialog }
