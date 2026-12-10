@@ -8,4 +8,5 @@ dependencies = [
     "djangorestframework>=3.18",
     "psycopg[binary]>=3.3",
     "drf-spectacular>=0.30",
+    "cryptography>=45",          # vérification des signatures des postes Lyne Studio
 ]

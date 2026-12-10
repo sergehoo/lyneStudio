@@ -1,0 +1,1499 @@
+openapi: 3.0.3
+info:
+  title: API Lyne Admin
+  version: 1.0.0
+  description: 'Organisations, membres, services, médias et synchronisation des postes
+    Lyne Studio. Aucun point d''entrée ne pilote le direct : les commandes de régie
+    restent sur l''API locale de Lyne Studio. Le contenu d''un média est envoyé par
+    PUT à l''adresse temporaire et signée que renvoie « assets/uploads » ; cette adresse
+    opaque n''est pas décrite ici.'
+paths:
+  /api/v1/auth/csrf:
+    get:
+      operationId: auth_csrf_retrieve
+      description: Dépose le cookie anti-CSRF et renvoie le jeton à joindre aux requêtes
+        d'écriture.
+      tags:
+      - auth
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+          description: ''
+  /api/v1/auth/login:
+    post:
+      operationId: auth_login_create
+      description: Ouvre une session par cookie (Secure, HttpOnly, SameSite). Aucun
+        jeton n'est renvoyé.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+        '401':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/auth/logout:
+    post:
+      operationId: auth_logout_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/invitations/{membership_id}/accept:
+    post:
+      operationId: invitations_accept_create
+      description: Accepte une invitation adressée à l'adresse e-mail du compte connecté.
+      parameters:
+      - in: path
+        name: membership_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - invitations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipSummary'
+          description: ''
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/me:
+    get:
+      operationId: me_retrieve
+      tags:
+      - me
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/organizations:
+    get:
+      operationId: organizations_list
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MembershipSummary'
+          description: ''
+    post:
+      operationId: organizations_create
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}:
+    get:
+      operationId: organizations_retrieve
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+    patch:
+      operationId: organizations_partial_update
+      parameters:
+      - in: header
+        name: If-Match
+        schema:
+          type: string
+        description: ETag de la ressource telle que le client l'a lue.
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganizationUpdateRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+        '412':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+        '428':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/assets:
+    get:
+      operationId: organizations_assets_list
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - pending
+          - ready
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Asset'
+          description: ''
+  /api/v1/organizations/{org_id}/assets/{asset_id}/complete:
+    post:
+      operationId: organizations_assets_complete_create
+      description: Vérifie la taille et l'empreinte SHA-256 du contenu reçu, puis
+        rend le média disponible. En cas d'écart, le contenu est supprimé et le média
+        reste indisponible.
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: 'Clé stable : une requête rejouée reçoit la réponse d''origine.'
+        required: true
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+          description: ''
+        '422':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/assets/uploads:
+    post:
+      operationId: organizations_assets_uploads_create
+      description: Annonce un média et renvoie une adresse de téléversement temporaire
+        et signée. Le contenu est ensuite envoyé par PUT à cette adresse, puis vérifié
+        par l'appel « complete ».
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadCreateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadIntent'
+          description: ''
+        '413':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/audit:
+    get:
+      operationId: organizations_audit_retrieve
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: integer
+        description: Renvoie les événements antérieurs à cet identifiant.
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+          description: ''
+  /api/v1/organizations/{org_id}/installations:
+    get:
+      operationId: organizations_installations_list
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Installation'
+          description: ''
+    post:
+      operationId: organizations_installations_create
+      description: Inscrit un poste Lyne Studio par sa clé PUBLIQUE. Le poste signera
+        ensuite ses requêtes de synchronisation avec la clé privée correspondante,
+        qui ne quitte jamais le poste.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallationEnrollRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Installation'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/installations/{installation_id}:
+    delete:
+      operationId: organizations_installations_destroy
+      description: 'Révoque un poste : il ne peut plus se synchroniser. Sans effet
+        sur le direct du poste.'
+      parameters:
+      - in: path
+        name: installation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/members:
+    get:
+      operationId: organizations_members_list
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+          description: ''
+    post:
+      operationId: organizations_members_create
+      description: 'Enregistre une invitation pour une adresse e-mail. Aucun e-mail
+        n''est envoyé : la personne la voit dans GET /me une fois connectée. La réponse
+        est la même que le compte existe ou non.'
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/members/{member_id}:
+    patch:
+      operationId: organizations_members_partial_update
+      parameters:
+      - in: path
+        name: member_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberUpdateRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+    delete:
+      operationId: organizations_members_destroy
+      parameters:
+      - in: path
+        name: member_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/shows:
+    get:
+      operationId: organizations_shows_list
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Show'
+          description: ''
+    post:
+      operationId: organizations_shows_create
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShowCreateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDetail'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/shows/{show_id}:
+    get:
+      operationId: organizations_shows_retrieve
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: show_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDetail'
+          description: ''
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/shows/{show_id}/revisions:
+    post:
+      operationId: organizations_shows_revisions_create
+      description: 'Publie une révision immuable. Si la base n''est plus la révision
+        courante, répond 409 `revision_conflict` sans rien enregistrer : le contenu
+        du client est préservé chez lui.'
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: 'Clé stable : une requête rejouée reçoit la réponse d''origine.'
+        required: true
+      - in: header
+        name: If-Match
+        schema:
+          type: string
+        description: ETag de la ressource telle que le client l'a lue.
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: show_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionCreateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDetail'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+        '428':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/changes:
+    get:
+      operationId: organizations_sync_changes_retrieve
+      description: Changements de l'organisation depuis un curseur, dans l'ordre.
+        Pour un service, la révision concernée est jointe (titre, empreinte, manifeste).
+      parameters:
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: query
+        name: cursor
+        schema:
+          type: integer
+        description: Dernier numéro reçu (0 pour tout).
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncChanges'
+          description: ''
+        '401':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/operations:
+    post:
+      operationId: organizations_sync_operations_create
+      description: Lot d'opérations idempotentes. Chaque opération reçoit `applied`,
+        `duplicate`, `conflict` ou `rejected`. Si l'une est en conflit, la réponse
+        est un 409 qui indique la révision courante ; le poste conserve son contenu
+        local.
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: 'Clé stable : une requête rejouée reçoit la réponse d''origine.'
+        required: true
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncBatchRequest'
+        required: true
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResults'
+          description: ''
+        '409':
+          description: 'Au moins une opération est en conflit : `results` détaille
+            chaque opération ; rien n''est écrasé.'
+        '401':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+components:
+  schemas:
+    ActionEnum:
+      enum:
+      - create
+      - revise
+      type: string
+      description: |-
+        * `create` - create
+        * `revise` - revise
+    ActiveOrSuspendedEnum:
+      enum:
+      - active
+      - suspended
+      type: string
+      description: |-
+        * `active` - Active
+        * `suspended` - Suspended
+    Asset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        mime:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        provenance:
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/AssetStatusEnum'
+          readOnly: true
+        revision:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - kind
+      - mime
+      - name
+      - provenance
+      - revision
+      - sha256
+      - size
+      - status
+      - updated_at
+    AssetStatusEnum:
+      enum:
+      - pending
+      - ready
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `ready` - Ready
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        action:
+          type: string
+          readOnly: true
+        actor:
+          type: string
+          readOnly: true
+        resource_type:
+          type: string
+          readOnly: true
+        resource_id:
+          type: string
+          readOnly: true
+        outcome:
+          type: string
+          readOnly: true
+        metadata:
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - action
+      - actor
+      - created_at
+      - id
+      - metadata
+      - outcome
+      - resource_id
+      - resource_type
+    AuditPage:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          type: integer
+          nullable: true
+      required:
+      - events
+      - next_cursor
+    CsrfToken:
+      type: object
+      properties:
+        csrf_token:
+          type: string
+      required:
+      - csrf_token
+    Installation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        platform:
+          type: string
+          readOnly: true
+        app_version:
+          type: string
+          readOnly: true
+        key_fingerprint:
+          type: string
+          readOnly: true
+        last_sync_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        revoked:
+          type: boolean
+          readOnly: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - app_version
+      - created_at
+      - id
+      - key_fingerprint
+      - last_sync_at
+      - name
+      - platform
+      - revoked
+      - revoked_at
+    InstallationEnrollRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        platform:
+          type: string
+          maxLength: 80
+        app_version:
+          type: string
+          maxLength: 40
+        public_key:
+          type: string
+          minLength: 1
+          description: Clé publique P-256 non compressée, en base64url.
+          pattern: ^[A-Za-z0-9_-]{86,88}$
+      required:
+      - name
+      - public_key
+    InviteRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+        role:
+          $ref: '#/components/schemas/MemberRoleEnum'
+      required:
+      - email
+      - role
+    KindEnum:
+      enum:
+      - image
+      - video
+      - audio
+      - other
+      type: string
+      description: |-
+        * `image` - image
+        * `video` - video
+        * `audio` - audio
+        * `other` - other
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+      required:
+      - email
+      - password
+    Me:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        organizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MembershipSummary'
+        invitations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MembershipSummary'
+      required:
+      - invitations
+      - organizations
+      - user
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          readOnly: true
+        display_name:
+          type: string
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/MemberRoleEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MembershipStatusEnum'
+          readOnly: true
+        invited_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        joined_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - display_name
+      - email
+      - id
+      - invited_at
+      - joined_at
+      - role
+      - status
+    MemberRoleEnum:
+      enum:
+      - owner
+      - admin
+      - editor
+      - operator
+      - viewer
+      type: string
+      description: |-
+        * `owner` - Owner
+        * `admin` - Admin
+        * `editor` - Editor
+        * `operator` - Operator
+        * `viewer` - Viewer
+    MemberUpdateStatusEnum:
+      enum:
+      - active
+      - suspended
+      type: string
+      description: |-
+        * `active` - active
+        * `suspended` - suspended
+    MembershipStatusEnum:
+      enum:
+      - invited
+      - active
+      - suspended
+      type: string
+      description: |-
+        * `invited` - Invited
+        * `active` - Active
+        * `suspended` - Suspended
+    MembershipSummary:
+      type: object
+      description: Une organisation du compte connecté, avec son rôle et ses permissions.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        role:
+          $ref: '#/components/schemas/MemberRoleEnum'
+        status:
+          $ref: '#/components/schemas/MembershipStatusEnum'
+        permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - id
+      - name
+      - organization_id
+      - permissions
+      - role
+      - slug
+    Organization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 160
+        slug:
+          type: string
+          maxLength: 80
+          pattern: ^[-a-zA-Z0-9_]+$
+        timezone:
+          type: string
+          maxLength: 64
+        language:
+          type: string
+          maxLength: 12
+        settings: {}
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ActiveOrSuspendedEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - slug
+      - status
+      - updated_at
+    OrganizationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[-a-zA-Z0-9_]+$
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+        language:
+          type: string
+          minLength: 1
+          maxLength: 12
+        settings: {}
+      required:
+      - name
+      - slug
+    PatchedMemberUpdateRequest:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/MemberRoleEnum'
+        status:
+          $ref: '#/components/schemas/MemberUpdateStatusEnum'
+    PatchedOrganizationUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+        language:
+          type: string
+          minLength: 1
+          maxLength: 12
+        settings: {}
+    ResourceEnum:
+      enum:
+      - show
+      type: string
+      description: '* `show` - show'
+    RevisionCreateRequest:
+      type: object
+      properties:
+        base_revision:
+          type: integer
+          minimum: 0
+        manifest: {}
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - base_revision
+      - manifest
+    Show:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ShowStatusEnum'
+          readOnly: true
+        current_revision:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - current_revision
+      - id
+      - status
+      - title
+      - updated_at
+    ShowCreateRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant stable fourni par le client (facultatif).
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        manifest:
+          description: S'il est fourni, il devient la révision 1.
+      required:
+      - title
+    ShowDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ShowStatusEnum'
+          readOnly: true
+        current_revision:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        revision:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+      required:
+      - created_at
+      - current_revision
+      - id
+      - revision
+      - status
+      - title
+      - updated_at
+    ShowStatusEnum:
+      enum:
+      - draft
+      - published
+      - archived
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `published` - Published
+        * `archived` - Archived
+    SyncBatchRequest:
+      type: object
+      properties:
+        operations:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncOperationInputRequest'
+      required:
+      - operations
+    SyncChanges:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        next_cursor:
+          type: integer
+        has_more:
+          type: boolean
+      required:
+      - changes
+      - has_more
+      - next_cursor
+    SyncOperationInputRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Identifiant stable de l''opération : la rend idempotente.'
+        resource:
+          $ref: '#/components/schemas/ResourceEnum'
+        resource_id:
+          type: string
+          format: uuid
+        action:
+          $ref: '#/components/schemas/ActionEnum'
+        base_revision:
+          type: integer
+          minimum: 0
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        manifest: {}
+        checksum:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - action
+      - base_revision
+      - checksum
+      - id
+      - manifest
+      - resource
+      - resource_id
+    SyncResults:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - results
+    UploadCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        kind:
+          $ref: '#/components/schemas/KindEnum'
+        mime:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: ^[a-z0-9.+-]+/[a-z0-9.+-]+$
+        size:
+          type: integer
+          minimum: 1
+        sha256:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+        provenance:
+          type: object
+          additionalProperties: {}
+      required:
+      - kind
+      - mime
+      - name
+      - sha256
+      - size
+    UploadIntent:
+      type: object
+      properties:
+        asset:
+          $ref: '#/components/schemas/Asset'
+        upload_url:
+          type: string
+        upload_method:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - asset
+      - expires_at
+      - upload_method
+      - upload_url
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        display_name:
+          type: string
+          readOnly: true
+        locale:
+          type: string
+          readOnly: true
+      required:
+      - display_name
+      - email
+      - id
+      - locale
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    signatureDuPoste:
+      type: apiKey
+      in: header
+      name: X-Lyne-Signature
+      description: 'Signature ECDSA P-256 / SHA-256 (r ‖ s en base64url) de la requête
+        par la clé privée du poste, accompagnée de X-Lyne-Installation, X-Lyne-Timestamp
+        et X-Lyne-Nonce. Message signé, lignes séparées par un saut de ligne : « lyne-sync-v1
+        », identifiant du poste, méthode, chemin avec sa chaîne de requête, date,
+        aléa, SHA-256 hexadécimal du corps.'

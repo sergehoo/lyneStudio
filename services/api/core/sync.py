@@ -1,0 +1,174 @@
+"""Synchronisation des postes Lyne Studio (hors ligne d'abord).
+
+Le poste met ses opérations en file et les rejoue avec un identifiant stable.
+Le serveur répond pour chacune : applied, duplicate, conflict ou rejected. Un
+conflit n'écrase rien : le poste garde son contenu local et la révision
+courante lui est indiquée.
+"""
+from django.db import IntegrityError, transaction
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers as drf_serializers
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import audit
+from .idempotency import idempotent
+from .installation_auth import InstallationSignatureAuthentication
+from .models import ChangeLogEntry, Show, ShowRevision, SyncOperation, checksum_of
+from .problems import PROBLEM_CONTENT_TYPE, Problem, problem_body
+from .serializers import SyncBatchSerializer
+from .views import IDEMPOTENCY_HEADER, PROBLEM, publish_revision
+
+SIGNATURE_HEADERS = [
+    OpenApiParameter(name, str, OpenApiParameter.HEADER, required=True, description=description)
+    for name, description in (
+        ("X-Lyne-Installation", "Identifiant du poste inscrit."),
+        ("X-Lyne-Timestamp", "Date UTC ISO 8601 de la requête."),
+        ("X-Lyne-Nonce", "Aléa à usage unique."),
+        ("X-Lyne-Signature", "Signature ECDSA P-256 de la requête par la clé du poste."),
+    )
+]
+
+
+class InstallationView(APIView):
+    """Point d'entrée réservé aux postes inscrits : pas de session, pas de cookie."""
+
+    authentication_classes = [InstallationSignatureAuthentication]
+    permission_classes: list = []
+
+    def organization(self, request, org_id):
+        installation = request.user
+        # Un poste ne synchronise que son organisation : toute autre répond comme si elle n'existait pas.
+        if installation.organization_id != org_id:
+            raise Problem(404, "not_found", "Ressource introuvable", "Cette organisation n'existe pas ou ne vous est pas accessible.")
+        return installation.organization
+
+
+class SyncChangesView(InstallationView):
+    @extend_schema(
+        parameters=[*SIGNATURE_HEADERS, OpenApiParameter("cursor", int, description="Dernier numéro reçu (0 pour tout)."),
+                    OpenApiParameter("limit", int)],
+        responses={200: inline_serializer("SyncChanges", {
+            "changes": drf_serializers.ListField(child=drf_serializers.DictField()),
+            "next_cursor": drf_serializers.IntegerField(),
+            "has_more": drf_serializers.BooleanField(),
+        }), 401: PROBLEM},
+        description="Changements de l'organisation depuis un curseur, dans l'ordre. Pour un service, la révision "
+                    "concernée est jointe (titre, empreinte, manifeste).")
+    def get(self, request, org_id):
+        organization = self.organization(request, org_id)
+        try:
+            cursor = max(0, int(request.query_params.get("cursor", 0)))
+            limit = max(1, min(int(request.query_params.get("limit", 50)), 100))
+        except ValueError as error:
+            raise Problem(400, "validation_error", "Données invalides", "Curseur ou limite invalide.") from error
+
+        entries = list(ChangeLogEntry.objects.filter(organization=organization, id__gt=cursor).order_by("id")[: limit + 1])
+        has_more = len(entries) > limit
+        entries = entries[:limit]
+
+        revisions = {
+            (revision.show_id, revision.number): revision
+            for revision in ShowRevision.objects.select_related("show").filter(
+                show__organization=organization, show_id__in=[entry.resource_id for entry in entries if entry.resource_type == "show"])
+        }
+        changes = []
+        for entry in entries:
+            change = {"seq": entry.id, "resource": entry.resource_type, "resource_id": str(entry.resource_id),
+                      "revision": entry.revision, "change": entry.change, "at": entry.created_at.isoformat().replace("+00:00", "Z")}
+            revision = revisions.get((entry.resource_id, entry.revision)) if entry.resource_type == "show" else None
+            if revision is not None:
+                change.update(title=revision.show.title, checksum=revision.checksum, manifest=revision.manifest)
+            changes.append(change)
+        return Response({"changes": changes, "next_cursor": entries[-1].id if entries else cursor, "has_more": has_more})
+
+
+class SyncOperationsView(InstallationView):
+    @extend_schema(
+        parameters=[IDEMPOTENCY_HEADER, *SIGNATURE_HEADERS], request=SyncBatchSerializer,
+        responses={
+            200: inline_serializer("SyncResults", {"results": drf_serializers.ListField(child=drf_serializers.DictField())}),
+            409: OpenApiResponse(description="Au moins une opération est en conflit : `results` détaille chaque opération ; rien n'est écrasé."),
+            401: PROBLEM,
+        },
+        description="Lot d'opérations idempotentes. Chaque opération reçoit `applied`, `duplicate`, `conflict` ou `rejected`. "
+                    "Si l'une est en conflit, la réponse est un 409 qui indique la révision courante ; le poste conserve son contenu local.")
+    @idempotent
+    def post(self, request, org_id):
+        organization = self.organization(request, org_id)
+        installation = request.user
+        batch = SyncBatchSerializer(data=request.data)
+        batch.is_valid(raise_exception=True)
+
+        results = [self._apply(organization, installation, operation) for operation in batch.validated_data["operations"]]
+        conflict = next((result for result in results if result["result"] == "conflict"), None)
+        if conflict is None:
+            return Response({"results": results})
+        body = problem_body(request, 409, "revision_conflict", "La révision du service a changé",
+                            "Conservez vos changements locaux puis choisissez comment les fusionner.",
+                            current_revision=conflict["current_revision"], submitted_base_revision=conflict["submitted_base_revision"],
+                            results=results)
+        return Response(body, status=409, content_type=PROBLEM_CONTENT_TYPE)
+
+    def _apply(self, organization, installation, operation) -> dict:
+        operation_id = operation["id"]
+        outcome = {"id": str(operation_id), "resource_id": str(operation["resource_id"])}
+
+        known = SyncOperation.objects.filter(pk=operation_id).first()
+        if known is not None:
+            if known.installation_id != installation.id or known.checksum != operation["checksum"]:
+                return {**outcome, "result": "rejected", "code": "operation_id_reused",
+                        "detail": "Cet identifiant d'opération a déjà servi pour une autre opération."}
+            # Déjà traitée : on rend son issue d'origine, sans rien rejouer.
+            return {**outcome, **known.detail, "result": "duplicate", "original_result": known.result}
+
+        if checksum_of(operation["manifest"]) != operation["checksum"]:
+            return self._record(organization, installation, operation, outcome, "rejected", code="checksum_mismatch",
+                                detail="L'empreinte ne correspond pas au manifeste envoyé.")
+        try:
+            with transaction.atomic():
+                detail = self._publish(organization, installation, operation)
+        except Problem as problem:
+            if problem.code == "revision_conflict":
+                audit.record("sync.conflict", organization=organization, actor=installation, resource_type="show",
+                             resource_id=operation["resource_id"], outcome="conflict", base_revision=operation["base_revision"],
+                             current_revision=problem.extra["current_revision"])
+                return self._record(organization, installation, operation, outcome, "conflict",
+                                    current_revision=problem.extra["current_revision"],
+                                    submitted_base_revision=problem.extra["submitted_base_revision"],
+                                    current_checksum=problem.extra["current_checksum"])
+            return self._record(organization, installation, operation, outcome, "rejected", code=problem.code, detail=problem.detail)
+        audit.record("sync.applied", organization=organization, actor=installation, resource_type="show",
+                     resource_id=operation["resource_id"], revision=detail["revision"])
+        return self._record(organization, installation, operation, outcome, "applied", **detail)
+
+    def _publish(self, organization, installation, operation) -> dict:
+        show_id = operation["resource_id"]
+        if operation["action"] == "create":
+            if operation["base_revision"] != 0:
+                raise Problem(400, "bad_base_revision", "Base invalide", "Une création part de la révision 0.")
+            try:
+                with transaction.atomic():
+                    show = Show.objects.create(id=show_id, organization=organization, title=operation.get("title") or "Sans titre")
+            except IntegrityError:
+                existing = Show.objects.select_for_update().filter(pk=show_id, organization=organization).first()
+                if existing is None:
+                    raise Problem(409, "identifier_unavailable", "Identifiant indisponible", "Cet identifiant ne peut pas être utilisé.") from None
+                show = existing  # déjà créé ailleurs : la base 0 n'est plus courante → conflit ci-dessous
+            revision = publish_revision(show, operation["manifest"], 0, installation=installation, title=operation.get("title"))
+            return {"revision": revision.number, "checksum": revision.checksum}
+
+        show = Show.objects.select_for_update().filter(pk=show_id, organization=organization).first()
+        if show is None:
+            raise Problem(404, "not_found", "Ressource introuvable", "Ce service n'existe pas dans cette organisation.")
+        revision = publish_revision(show, operation["manifest"], operation["base_revision"], installation=installation,
+                                    title=operation.get("title"))
+        return {"revision": revision.number, "checksum": revision.checksum}
+
+    def _record(self, organization, installation, operation, outcome, result, **detail) -> dict:
+        SyncOperation.objects.create(id=operation["id"], installation=installation, organization=organization,
+                                     resource_type=operation["resource"], resource_id=operation["resource_id"],
+                                     action=operation["action"], base_revision=operation["base_revision"],
+                                     checksum=operation["checksum"], result=result, detail=detail)
+        return {**outcome, **detail, "result": result}
+

@@ -10,7 +10,12 @@ PROBLEM_CONTENT_TYPE = "application/problem+json"
 
 
 class Problem(Exception):
-    """Erreur métier renvoyée telle quelle au client."""
+    """Erreur métier renvoyée telle quelle au client.
+
+    Lever un Problem n'annule PAS ce que la requête a déjà écrit : une vue le
+    lève donc avant toute écriture, ou après des écritures qu'elle veut
+    garder (trace d'audit d'un refus, suppression d'un contenu invalide).
+    """
 
     def __init__(self, status_code: int, code: str, title: str, detail: str = "", **extra):
         super().__init__(detail or title)

@@ -65,14 +65,26 @@ Les boutons **Muet programme** et **Caméra secours** sont grisés : ils dépend
 
 ## Télécommande
 
-Bouton **Télécommande** : voir [le protocole](protocole-controle-local.md) et [Lyne Remote](../apps/remote/README.md).
+Bouton **Télécommande** : voir [le protocole](protocole-controle-local.md), [Lyne Remote](../apps/remote/README.md) et la [décision sur le transport](decisions/0001-transport-liaison-locale.md).
 
-1. Cochez « Ouvrir au réseau local » si un téléphone doit se connecter, puis **Démarrer le serveur**.
-2. Sur le téléphone (même réseau), scannez le QR code, ou ouvrez l'adresse affichée et saisissez le code.
-3. Un bandeau « autoriser cet appareil ? » apparaît sur le poste : choisissez **Régisseur**, **Assistant** (précédent et suivant seulement), **Lecture seule**, ou **Refuser**.
-4. Les appareils jumelés sont listés avec leur rôle ; **Révoquer** en retire un, **Tout révoquer** les retire tous.
+**Sur ce poste** (essais, navigateur de la régie) : **Démarrer le serveur**, puis ouvrez l'adresse affichée dans un navigateur du poste.
 
-La liaison n'est pas chiffrée : à n'utiliser que sur le réseau de la régie.
+**Sur le réseau local** (téléphones, tablettes) : la liaison est obligatoirement chiffrée.
+
+1. Dans « Certificat du poste », indiquez le nom DNS du poste, le chemin du certificat et celui de la clé privée, puis **Vérifier et enregistrer**. Le certificat doit venir d'une autorité reconnue des téléphones ; Lyne refuse un certificat auto-signé et ne demande jamais d'ignorer un avertissement. Seuls les chemins sont retenus, jamais le contenu de la clé.
+2. Cochez **Ouvrir au réseau local, en liaison chiffrée**, puis **Démarrer le serveur**. Sans certificat valide, cette case est indisponible et le motif est affiché : Lyne n'ouvre jamais le réseau en clair.
+3. Sur le téléphone, scannez le QR code (il porte un secret à usage unique), ou ouvrez l'adresse et saisissez le code de secours.
+4. Un bandeau « approuver cet appareil ? » apparaît sur le poste : choisissez **Régisseur**, **Assistant**, **Lecture seule**, ou **Refuser**. Rien n'est permis avant.
+
+**Télécommandes jumelées** : un appareil approuvé le reste après la fermeture de Lyne Studio. Pour chacun, vous pouvez le renommer, changer son rôle, accorder ou retirer une capacité précise (« Capacités… »), et le **révoquer** : sa session se ferme aussitôt et il ne peut plus se reconnecter. « Fermer toutes les sessions » déconnecte sans retirer les autorisations ; « Effacer les appareils révoqués » nettoie la liste.
+
+| Rôle | Capacités par défaut |
+| --- | --- |
+| Lecture seule | Voir le direct, le déroulé et l'état des sorties |
+| Assistant | Lecture + précédent, suivant, noir, sécurité |
+| Régisseur | Assistant + démarrer, aller à un élément, effacer texte et média, lecture des médias |
+
+L'usage sur téléphone réel n'a pas encore été essayé : voir le [protocole d'essai](phase-2/essai-telephones.md).
 
 ## Reprise après un arrêt
 

@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from rest_framework.response import Response
 
 from .models import IdempotencyRecord, StudioInstallation, canonical_json
-from .problems import Problem
+from .problems import PROBLEM_CONTENT_TYPE, Problem
 
 
 def actor_label(request) -> str:
@@ -32,7 +32,8 @@ def idempotent(view_method):
             if known.request_hash != request_hash:
                 raise Problem(422, "idempotency_key_reused", "Clé d'idempotence déjà utilisée",
                               "Cette clé a déjà servi pour une requête différente.")
-            return Response(known.body, status=known.status_code, headers={"Idempotent-Replay": "true"})
+            content_type = PROBLEM_CONTENT_TYPE if known.status_code >= 400 else None
+            return Response(known.body, status=known.status_code, headers={"Idempotent-Replay": "true"}, content_type=content_type)
 
         response = view_method(self, request, *args, **kwargs)
         if response.status_code < 500:

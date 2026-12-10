@@ -1,6 +1,6 @@
 # Architecture
 
-État au terme de la Phase 1. Ce document décrit ce qui existe ; ce qui est seulement prévu est signalé comme tel.
+État après les étapes 2.1 à 2.4 de la Phase 2. Ce document décrit ce qui existe ; ce qui est seulement prévu est signalé comme tel.
 
 ## Vue d'ensemble
 
@@ -90,11 +90,14 @@ Limite connue : les images passent par le fil principal et la mémoire centrale 
 
 ### Contrôle local et télécommande
 
-Voir [protocole-controle-local.md](protocole-controle-local.md).
+Voir [protocole-controle-local.md](protocole-controle-local.md) (version 2) et la [décision 0001](decisions/0001-transport-liaison-locale.md).
 
-- `LocalControlServer` (WebSocket) agit sur `LiveSession` et `MediaEngine` par les mêmes méthodes que l'interface. Jumelage par code à usage unique **puis confirmation sur le poste** avec attribution d'un rôle ; chaque commande est filtrée par le rôle, renvoie son résultat réel et est journalisée ; l'état est diffusé à toutes les sessions.
-- `RemoteHttpServer` sert la PWA compilée, copiée dans l'application à la compilation. Il ne reçoit aucune commande.
-- `QrCode` génère le QR code de jumelage sur le poste ; les tests le font relire par le décodeur du système.
+- `LocalControlServer` agit sur `LiveSession` et `MediaEngine` par les mêmes méthodes que l'interface. Deux modes d'écoute : ce poste (boucle locale) ou réseau local, ce dernier **uniquement en WSS/HTTPS**. Le protocole de commandes ne dépend pas du transport.
+- `TlsIdentity` charge l'identité TLS fournie par l'organisation et refuse ce qu'un navigateur refuserait ; un essai réel de poignée de main précède toute ouverture au réseau. Aucun repli en clair n'existe.
+- `EcdsaP256` vérifie les signatures des appareils par la bibliothèque cryptographique du système (Security.framework) : Lyne n'implémente aucune primitive. Sur une plateforme sans implémentation, la télécommande est fermée.
+- `RemoteDeviceStore` conserve dans la base locale (schéma 2) les appareils jumelés (clé publique seule), les jumelages proposés (empreintes seules), les sessions et un journal de contrôle en ajout seul.
+- Chaque commande exige une capacité, porte un identifiant, une clé d'idempotence, une séquence et, au besoin, la révision d'état attendue ; elle est mise en file (« accepted ») puis appliquée (« applied »).
+- `RemoteHttpServer` sert la page compilée, en HTTPS sur le réseau, sous le seul nom attendu du poste. `QrCode` génère le QR code de jumelage sur le poste.
 
 ### Adaptateurs matériels
 
@@ -102,11 +105,22 @@ Voir [protocole-controle-local.md](protocole-controle-local.md).
 
 ### Enveloppes natives
 
-Deux fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie) et `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel).
+Deux fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie), `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel) et `EcdsaP256_mac.mm` (signatures d'appareils).
 
 ## Lyne Remote
 
-PWA React + TypeScript (`apps/remote`), compilée par Vite en fichiers statiques. Le client du protocole (`connection.ts`) est indépendant de React et du navigateur : il s'essaie sous Node avec une socket et une horloge factices, et contre le vrai serveur par l'hôte d'essai `lyne-control-testhost`. L'interface ne fait qu'afficher son état. Détails : [apps/remote/README.md](../apps/remote/README.md).
+PWA React + TypeScript (`apps/remote`), compilée par Vite en fichiers statiques. Le client du protocole (`connection.ts`) est indépendant de React, du navigateur et du transport, qu'il reçoit par une interface : il s'essaie sous Node avec un transport et une horloge factices, et contre le vrai serveur par l'hôte d'essai `lyne-control-testhost`. L'identité de l'appareil (`identity.ts`) est une clé WebCrypto non exportable. Détails : [apps/remote/README.md](../apps/remote/README.md).
+
+## API Lyne Admin
+
+Service Django 5.2 LTS + Django REST Framework sur PostgreSQL (`services/api`), versionné sous `/api/v1/`. Il gère comptes, organisations, membres, services et révisions, médias, postes inscrits et audit. **Il ne pilote jamais le direct** : aucune commande de régie n'y existe.
+
+- Toute requête passe par l'appartenance active du demandeur à l'organisation visée ; une organisation étrangère répond comme si elle n'existait pas.
+- Une révision publiée est immuable et le journal d'audit est en ajout seul : des déclencheurs PostgreSQL le garantissent, quel que soit le code qui écrit.
+- Concurrence explicite : `ETag` / `If-Match`, `base_revision`, et un `409 revision_conflict` qui n'écrase rien. `Idempotency-Key` sur les opérations qui ne doivent pas être rejouées.
+- Erreurs au format `application/problem+json` avec un `code` stable ; contrat OpenAPI généré depuis le code ([docs/api/openapi.yaml](api/openapi.yaml)).
+
+Détails : [services/api/README.md](../services/api/README.md).
 
 ## Formats
 
@@ -130,7 +144,7 @@ PWA React + TypeScript (`apps/remote`), compilée par Vite en fichiers statiques
 | Élément | Phase | Technologie décidée |
 | --- | --- | --- |
 | Adaptateurs console audio, caméra/commutateur, commandes de diffusion OBS | 2 | Selon les modèles pilotes |
-| Lyne Admin, Lyne Audience, API, comptes, synchronisation avec gestion des conflits | 2 | React + TypeScript, Django 5.2 LTS + DRF, PostgreSQL |
-| Chiffrement de la liaison locale, appareils jumelés persistants | 2 | À décider |
+| Interface Lyne Admin, Lyne Audience, synchronisation côté Lyne Studio | 2 | React + TypeScript ; client de synchronisation en C++ |
+| Transport de la télécommande sur téléphones réels | 2 | Décision 0001 en attente d'essais |
 | Transcription, suggestions, sous-titres | 3 | Service Python séparé, fournisseurs interchangeables |
 | Portage Windows | À planifier | Mêmes sources ; enveloppes natives à écrire |

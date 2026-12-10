@@ -127,18 +127,20 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "API Lyne Admin",
     "DESCRIPTION": (
         "Organisations, membres, services, médias et synchronisation des postes Lyne Studio. "
-        "Aucun point d'entrée ne pilote le direct : les commandes de régie restent sur l'API locale de Lyne Studio."
+        "Aucun point d'entrée ne pilote le direct : les commandes de régie restent sur l'API locale de Lyne Studio. "
+        "Le contenu d'un média est envoyé par PUT à l'adresse temporaire et signée que renvoie « assets/uploads » ; "
+        "cette adresse opaque n'est pas décrite ici."
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": "/api/v1",
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
-        "MembershipStatusEnum": "core.models.Membership.Status.choices",
-        "ActiveOrSuspendedEnum": "core.models.Organization.Status.choices",
-        "ShowStatusEnum": "core.models.Show.Status.choices",
-        "AssetStatusEnum": "core.models.LibraryAsset.Status.choices",
-        "MemberRoleEnum": "core.models.Membership.Role.choices",
+        "MembershipStatusEnum": "core.enums.MEMBERSHIP_STATUS",
+        "MemberRoleEnum": "core.enums.MEMBER_ROLE",
+        "ActiveOrSuspendedEnum": "core.enums.ACTIVE_OR_SUSPENDED",
+        "ShowStatusEnum": "core.enums.SHOW_STATUS",
+        "AssetStatusEnum": "core.enums.ASSET_STATUS",
     },
 }
 
