@@ -4,7 +4,7 @@ import zoneinfo
 
 from rest_framework import serializers
 
-from .models import AuditEvent, LibraryAsset, Membership, Organization, Show, ShowRevision, StudioInstallation, User
+from .models import AuditEvent, LibraryAsset, Membership, Organization, Show, ShowRevision, StudioInstallation, User, canonical_json
 from .permissions import permissions_of
 
 MANIFEST_MAX_BYTES = 1024 * 1024
@@ -116,12 +116,23 @@ class MemberUpdateSerializer(serializers.Serializer):
 # --- Services et révisions ----------------------------------------------------------------
 
 
+def _storable_text(value) -> bool:
+    """Faux si un texte du document ne peut être ni encodé en UTF-8 ni gardé par PostgreSQL."""
+    if isinstance(value, str):
+        return "\x00" not in value and not any(0xD800 <= ord(character) <= 0xDFFF for character in value)
+    if isinstance(value, dict):
+        return all(_storable_text(key) and _storable_text(item) for key, item in value.items())
+    if isinstance(value, list):
+        return all(_storable_text(item) for item in value)
+    return True
+
+
 def _valid_manifest(value):
     if not isinstance(value, dict):
         raise serializers.ValidationError("Le manifeste est un objet JSON.")
-    import json
-
-    if len(json.dumps(value).encode("utf-8")) > MANIFEST_MAX_BYTES:
+    if not _storable_text(value):
+        raise serializers.ValidationError("Le manifeste contient un caractère nul ou un demi-caractère : texte invalide.")
+    if len(canonical_json(value).encode("utf-8")) > MANIFEST_MAX_BYTES:
         raise serializers.ValidationError("Manifeste trop volumineux (1 Mio au plus).")
     return value
 
@@ -190,6 +201,8 @@ class UploadCreateSerializer(serializers.Serializer):
 
     def validate_provenance(self, value):
         allowed = {"source", "license", "rights_status"}
+        if not _storable_text(value) or not all(isinstance(item, str) and len(item) <= 500 for item in value.values()):
+            raise serializers.ValidationError("Chaque champ de provenance est un texte valide de 500 caractères au plus.")
         if set(value) - allowed:
             raise serializers.ValidationError("Champs permis : source, license, rights_status.")
         if value.get("rights_status", "unknown") not in RIGHTS:

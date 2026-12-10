@@ -171,3 +171,17 @@ class ShowTests(ApiTestCase):
     def test_oversized_manifest_is_refused(self):
         huge = {"texte": "x" * (1024 * 1024 + 10)}
         self.assertProblem(self.client.post(self.base, {"title": "Trop gros", "manifest": huge}, format="json"), 400, "validation_error")
+
+    def test_text_that_cannot_be_stored_is_refused_cleanly(self):
+        # Caractère nul ou demi-paire de substitution : PostgreSQL ne peut pas les garder, et l'empreinte
+        # ne peut pas être calculée. Refus propre, pas une erreur interne.
+        for body in (b'{"title": "Nul", "manifest": {"texte": "avant\u0000apres"}}',
+                     b'{"title": "Substitut", "manifest": {"texte": "avant\ud800apres"}}',
+                     b'{"title": "Cle", "manifest": {"a\u0000b": 1}}',
+                     b'{"title": "Profond", "manifest": {"items": [{"slides": [{"notes": "x\udfffy"}]}]}}'):
+            response = self.client.post(self.base, data=body, content_type="application/json")
+            self.assertProblem(response, 400, "validation_error")
+        self.assertEqual(Show.objects.count(), 0)
+        # Les mêmes caractères écrits en clair dans du texte ordinaire ne gênent pas.
+        fine = self.client.post(self.base, {"title": "Texte", "manifest": {"texte": "une barre \\u0000 écrite en toutes lettres"}}, format="json")
+        self.assertEqual(fine.status_code, 201, fine.content)

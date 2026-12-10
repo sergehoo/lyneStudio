@@ -131,6 +131,9 @@ class AssetTests(ApiTestCase):
         self.assertProblem(self.announce(kind="document"), 400, "validation_error")
         self.assertProblem(self.announce(provenance={"rights_status": "volé"}), 400, "validation_error")
         self.assertProblem(self.announce(provenance={"clé_api": "x"}), 400, "validation_error")
+        self.assertProblem(self.announce(provenance={"source": "avant\x00après"}), 400, "validation_error")
+        self.assertProblem(self.announce(provenance={"source": {"imbriqué": True}}), 400, "validation_error")
+        self.assertProblem(self.announce(provenance={"license": "x" * 501}), 400, "validation_error")
         self.assertEqual(LibraryAsset.objects.count(), 0)
 
     def test_storage_keys_cannot_escape_the_media_folder(self):

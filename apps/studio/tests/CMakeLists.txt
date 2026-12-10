@@ -5,7 +5,8 @@ function(lyne_add_test name)
     qt_add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE lyne_studio_core Qt6::Test ${ARG_LIBS})
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(${name} PRIVATE LYNE_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples/media")
+    target_compile_definitions(${name} PRIVATE LYNE_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples/media"
+                                               LYNE_REPO_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)
     if(NOT ARG_NATIVE_PLATFORM)
@@ -24,6 +25,8 @@ lyne_add_test(tst_content)
 lyne_add_test(tst_show_package)
 lyne_add_test(tst_ecdsa)
 lyne_add_test(tst_tls_identity)
+lyne_add_test(tst_canonical_json)
+lyne_add_test(tst_installation_key)
 
 # Le décodage réel passe par le backend multimédia du système (AVFoundation
 # sur macOS), qui exige la plateforme graphique native et sa boucle

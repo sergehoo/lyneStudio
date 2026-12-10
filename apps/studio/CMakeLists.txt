@@ -20,6 +20,10 @@ set(LYNE_CORE_SOURCES
     src/core/QrCode.cpp
     src/core/EcdsaP256.h
     src/core/EcdsaP256.cpp
+    src/core/CanonicalJson.h
+    src/core/CanonicalJson.cpp
+    src/cloud/InstallationKey.h
+    src/cloud/InstallationKey.cpp
     src/data/ShowPackage.h
     src/data/ShowPackage.cpp
     src/data/RemoteDevices.h
@@ -88,13 +92,15 @@ if(APPLE)
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_mac.mm
         src/media/NativeMediaInspector_mac.mm
-        src/core/EcdsaP256_mac.mm)
+        src/core/EcdsaP256_mac.mm
+        src/cloud/InstallationKey_mac.mm)
     set_source_files_properties(${LYNE_NATIVE_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_generic.cpp
         src/media/NativeMediaInspector_generic.cpp
-        src/core/EcdsaP256_generic.cpp)
+        src/core/EcdsaP256_generic.cpp
+        src/cloud/InstallationKey_generic.cpp)
 endif()
 list(APPEND LYNE_CORE_SOURCES ${LYNE_NATIVE_SOURCES})
 
