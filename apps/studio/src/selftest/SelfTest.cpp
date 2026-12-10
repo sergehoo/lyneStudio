@@ -1483,7 +1483,7 @@ void SelfTest::stepVerifyAfterRestart()
     QString deviceRole;
     const QVariantList devices = m_ctx.control->devices();
     for (const QVariant &device : devices) {
-        if (device.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Téléphone persistant")) {
+        if (device.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Téléphone persistant")) {
             deviceName = device.toMap().value(QStringLiteral("name")).toString();
             deviceRole = device.toMap().value(QStringLiteral("role")).toString();
         }
