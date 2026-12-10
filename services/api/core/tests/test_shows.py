@@ -62,6 +62,46 @@ class ShowTests(ApiTestCase):
         changes = list(ChangeLogEntry.objects.filter(organization=self.org).order_by("id").values_list("change", "revision"))
         self.assertEqual(changes, [("created", 1), ("revised", 2)])
 
+    def test_revision_history_can_be_read_back(self):
+        from core.models import StudioInstallation
+
+        first = {"schema": 1, "name": "Culte", "items": []}
+        show_id = self.create(manifest=first).json()["id"]
+        second = dict(first, name="Culte (corrigé)")
+        self.assertEqual(self.revise(show_id, 1, second).status_code, 201)
+        # Une troisième révision publiée par un poste, comme le fait la synchronisation.
+        station = StudioInstallation.objects.create(organization=self.org, name="Régie principale", public_key="x", key_fingerprint="y")
+        show = Show.objects.get(pk=show_id)
+        ShowRevision.objects.create(show=show, number=3, manifest={"v": 3}, checksum=checksum_of({"v": 3}),
+                                    parent=show.revisions.get(number=2), author_installation=station)
+
+        history = self.client.get(f"{self.base}/{show_id}/revisions")
+        self.assertEqual(history.status_code, 200)
+        entries = history.json()
+        self.assertEqual([entry["number"] for entry in entries], [3, 2, 1])          # de la plus récente à la plus ancienne
+        self.assertEqual([entry["parent_number"] for entry in entries], [2, 1, None])
+        self.assertEqual(entries[2]["author_email"], "alice@exemple.org")
+        self.assertEqual(entries[0]["author_installation_name"], "Régie principale")
+        self.assertIsNone(entries[0]["author_email"])
+        self.assertNotIn("manifest", entries[0])                                     # l'historique ne transporte pas les contenus
+
+        # Chaque révision se relit telle qu'elle a été publiée.
+        old = self.client.get(f"{self.base}/{show_id}/revisions/1")
+        self.assertEqual(old.status_code, 200)
+        self.assertEqual(old.json()["manifest"], first)
+        self.assertEqual(old.json()["checksum"], checksum_of(first))
+        self.assertEqual(self.client.get(f"{self.base}/{show_id}/revisions/2").json()["manifest"], second)
+        self.assertProblem(self.client.get(f"{self.base}/{show_id}/revisions/9"), 404, "not_found")
+        self.assertProblem(self.client.get(f"{self.base}/{uuid.uuid4()}/revisions"), 404, "not_found")
+
+        # Un membre d'une autre organisation ne voit ni l'historique ni une révision.
+        stranger = self.user("zoe@exemple.org")
+        self.organization("Ailleurs", stranger, "ailleurs")
+        self.client.logout()
+        self.login(stranger)
+        self.assertProblem(self.client.get(f"{self.base}/{show_id}/revisions"), 404, "not_found")
+        self.assertProblem(self.client.get(f"{self.base}/{show_id}/revisions/1"), 404, "not_found")
+
     def test_show_without_manifest_starts_at_revision_zero(self):
         created = self.create()
         self.assertEqual(created.json()["current_revision"], 0)

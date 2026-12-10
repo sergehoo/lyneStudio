@@ -611,6 +611,36 @@ paths:
         '404':
           description: Erreur au format application/problem+json, avec un `code` stable.
   /api/v1/organizations/{org_id}/shows/{show_id}/revisions:
+    get:
+      operationId: organizations_shows_revisions_list
+      description: Historique des révisions d'un service, de la plus récente à la
+        plus ancienne, sans leur contenu.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: show_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShowRevisionSummary'
+          description: ''
     post:
       operationId: organizations_shows_revisions_create
       description: 'Publie une révision immuable. Si la base n''est plus la révision
@@ -661,6 +691,42 @@ paths:
         '409':
           description: Erreur au format application/problem+json, avec un `code` stable.
         '428':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/shows/{show_id}/revisions/{number}:
+    get:
+      operationId: organizations_shows_revisions_retrieve
+      description: Une révision d'un service, avec son contenu. Une révision publiée
+        ne change jamais.
+      parameters:
+      - in: path
+        name: number
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: show_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowRevision'
+          description: ''
+        '404':
           description: Erreur au format application/problem+json, avec un `code` stable.
   /api/v1/organizations/{org_id}/sync/changes:
     get:
@@ -1335,6 +1401,97 @@ components:
       - status
       - title
       - updated_at
+    ShowRevision:
+      type: object
+      description: 'Une révision sans son contenu : pour l''historique d''un service.'
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        number:
+          type: integer
+          readOnly: true
+        checksum:
+          type: string
+          readOnly: true
+        parent_number:
+          type: integer
+          readOnly: true
+          nullable: true
+        author_email:
+          type: string
+          readOnly: true
+          nullable: true
+        author_installation:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        author_installation_name:
+          type: string
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        manifest:
+          readOnly: true
+      required:
+      - author_email
+      - author_installation
+      - author_installation_name
+      - checksum
+      - created_at
+      - id
+      - manifest
+      - number
+      - parent_number
+    ShowRevisionSummary:
+      type: object
+      description: 'Une révision sans son contenu : pour l''historique d''un service.'
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        number:
+          type: integer
+          readOnly: true
+        checksum:
+          type: string
+          readOnly: true
+        parent_number:
+          type: integer
+          readOnly: true
+          nullable: true
+        author_email:
+          type: string
+          readOnly: true
+          nullable: true
+        author_installation:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        author_installation_name:
+          type: string
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - author_email
+      - author_installation
+      - author_installation_name
+      - checksum
+      - created_at
+      - id
+      - number
+      - parent_number
     ShowStatusEnum:
       enum:
       - draft

@@ -21,6 +21,8 @@ urlpatterns = [
     path("organizations/<uuid:org_id>/shows", views.ShowListView.as_view(), name="shows"),
     path("organizations/<uuid:org_id>/shows/<uuid:show_id>", views.ShowDetailView.as_view(), name="show"),
     path("organizations/<uuid:org_id>/shows/<uuid:show_id>/revisions", views.ShowRevisionView.as_view(), name="show-revisions"),
+    path("organizations/<uuid:org_id>/shows/<uuid:show_id>/revisions/<int:number>", views.ShowRevisionDetailView.as_view(),
+         name="show-revision"),
     # Médias
     path("organizations/<uuid:org_id>/assets", views.AssetListView.as_view(), name="assets"),
     path("organizations/<uuid:org_id>/assets/uploads", views.AssetUploadView.as_view(), name="asset-uploads"),

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Lyne Remote">
+  <rect width="512" height="512" fill="#14161a"/>
+  <path d="M176 136 L176 376 L336 376" fill="none" stroke="#3d8bfd" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="336" cy="176" r="44" fill="#e8254f"/>
+</svg>

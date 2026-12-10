@@ -56,6 +56,8 @@ from .serializers import (
     RevisionCreateSerializer,
     ShowCreateSerializer,
     ShowDetailSerializer,
+    ShowRevisionSerializer,
+    ShowRevisionSummarySerializer,
     ShowSerializer,
     UploadCreateSerializer,
     UploadIntentSerializer,
@@ -380,6 +382,14 @@ class ShowDetailView(APIView):
 
 
 class ShowRevisionView(APIView):
+    @extend_schema(responses=ShowRevisionSummarySerializer(many=True),
+                   description="Historique des révisions d'un service, de la plus récente à la plus ancienne, sans leur contenu.")
+    def get(self, request, org_id, show_id):
+        membership = access(request.user, org_id, "shows.read")
+        show = show_or_404(membership.organization, show_id)
+        revisions = show.revisions.select_related("parent", "author", "author_installation").order_by("-number")
+        return Response(ShowRevisionSummarySerializer(revisions, many=True).data)
+
     @extend_schema(parameters=[IDEMPOTENCY_HEADER, IF_MATCH_HEADER], request=RevisionCreateSerializer,
                    responses={201: ShowDetailSerializer, 409: PROBLEM, 428: PROBLEM},
                    description="Publie une révision immuable. Si la base n'est plus la révision courante, répond 409 "
@@ -410,6 +420,18 @@ class ShowRevisionView(APIView):
         audit.record("show.revised", organization=show.organization, actor=request.user, resource_type="show",
                      resource_id=show.id, revision=revision.number)
         return Response(ShowDetailSerializer(show).data, status=status.HTTP_201_CREATED, headers={"ETag": show.etag})
+
+
+class ShowRevisionDetailView(APIView):
+    @extend_schema(responses={200: ShowRevisionSerializer, 404: PROBLEM},
+                   description="Une révision d'un service, avec son contenu. Une révision publiée ne change jamais.")
+    def get(self, request, org_id, show_id, number):
+        membership = access(request.user, org_id, "shows.read")
+        show = show_or_404(membership.organization, show_id)
+        revision = show.revisions.select_related("parent", "author", "author_installation").filter(number=number).first()
+        if revision is None:
+            raise Problem(404, "not_found", "Ressource introuvable", "Cette révision n'existe pas.")
+        return Response(ShowRevisionSerializer(revision).data)
 
 
 # --- Médias ---------------------------------------------------------------------------------------

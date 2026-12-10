@@ -137,13 +137,23 @@ def _valid_manifest(value):
     return value
 
 
-class ShowRevisionSerializer(serializers.ModelSerializer):
+class ShowRevisionSummarySerializer(serializers.ModelSerializer):
+    """Une révision sans son contenu : pour l'historique d'un service."""
+
     parent_number = serializers.IntegerField(source="parent.number", read_only=True, allow_null=True)
     author_email = serializers.CharField(source="author.email", read_only=True, allow_null=True)
+    author_installation_name = serializers.CharField(source="author_installation.name", read_only=True, allow_null=True)
 
     class Meta:
         model = ShowRevision
-        fields = ["id", "number", "checksum", "parent_number", "author_email", "author_installation", "created_at", "manifest"]
+        fields = ["id", "number", "checksum", "parent_number", "author_email", "author_installation",
+                  "author_installation_name", "created_at"]
+        read_only_fields = fields
+
+
+class ShowRevisionSerializer(ShowRevisionSummarySerializer):
+    class Meta(ShowRevisionSummarySerializer.Meta):
+        fields = ShowRevisionSummarySerializer.Meta.fields + ["manifest"]
         read_only_fields = fields
 
 
