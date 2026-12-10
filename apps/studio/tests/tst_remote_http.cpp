@@ -270,7 +270,8 @@ private slots:
         const int port = m_http->port();
         m_http->setAllowedHosts({ QString("localhost:%1").arg(port) });
 
-        const auto fetch = [&](const QList<QSslCertificate> &anchors, const QString &verifyName, QByteArray *answer) {
+        const auto fetch = [&](const QList<QSslCertificate> &anchors, const QString &verifyName, QByteArray *answer,
+                               const QByteArray &hostHeader = {}) {
             QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
             configuration.setCaCertificates(anchors);
             QSslSocket socket;
@@ -280,7 +281,8 @@ private slots:
             if (!QTest::qWaitFor([&] { return socket.isEncrypted() || socket.state() == QAbstractSocket::UnconnectedState; }, 5000)
                 || !socket.isEncrypted())
                 return false;
-            socket.write("GET /index.html HTTP/1.1\r\nHost: localhost:" + QByteArray::number(port) + "\r\n\r\n");
+            socket.write("GET /index.html HTTP/1.1\r\nHost: "
+                         + (hostHeader.isEmpty() ? "localhost:" + QByteArray::number(port) : hostHeader) + "\r\n\r\n");
             (void)QTest::qWaitFor([&] {
                 *answer += socket.readAll();
                 return socket.state() == QAbstractSocket::UnconnectedState;
@@ -295,6 +297,12 @@ private slots:
         QVERIFY2(answer.startsWith("HTTP/1.1 200"), answer.left(60).constData());
         QVERIFY(answer.contains(kIndex));
         QVERIFY(answer.contains("Strict-Transport-Security: max-age="));
+
+        // Même en liaison chiffrée valide, un en-tête Host qui ne désigne pas ce poste n'obtient pas la page.
+        QByteArray misdirected;
+        QVERIFY(fetch(pki.anchors(), "localhost", &misdirected, "regie.attaquant.example"));
+        QVERIFY2(misdirected.startsWith("HTTP/1.1 421"), misdirected.left(60).constData());
+        QVERIFY(!misdirected.contains(kIndex));
 
         // Autorité inconnue du client, ou autre nom : la poignée de main échoue, rien n'est lu.
         QByteArray nothing;
