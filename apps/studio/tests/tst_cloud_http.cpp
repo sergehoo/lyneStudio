@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QTcpServer>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace lyne;
@@ -437,6 +438,277 @@ private slots:
         QTRY_VERIFY(fetched);
         QCOMPARE(m_server->requests.size(), before + 1);
         QVERIFY(!m_server->requests.constLast().headers.contains("cookie"));
+    }
+
+    // --- Médias ------------------------------------------------------------------------------------
+
+    void aMediaIsAnnouncedThenSentAsAStreamOfItsExactBytes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("vidéo d'essai.bin");
+        QByteArray content(300 * 1024, Qt::Uninitialized);
+        for (qsizetype i = 0; i < content.size(); ++i)
+            content[i] = char((i * 37 + i / 251) % 256);            // octets variés, zéros compris
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(content);
+        }
+        const QString sha = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
+
+        m_server->handler = [this](const HttpRequest &request) {
+            HttpAnswer answer;
+            if (request.target.endsWith("/sync/assets")) {
+                answer.status = 201;
+                answer.body = QByteArray("{\"status\":\"upload\",\"upload_method\":\"PUT\",\"upload_url\":\"") + m_server->url().toLatin1()
+                    + "/api/v1/uploads/intention-1?signature=sig\"}";
+            } else if (request.target.startsWith("/api/v1/uploads/")) {
+                answer.body = "{\"received_bytes\":307200}";
+            } else if (request.target.endsWith("/complete")) {
+                answer.body = "{\"status\":\"ready\"}";
+            }
+            return answer;
+        };
+
+        RemoteAsset asset;
+        asset.id = "77777777-7777-4777-8777-777777777777";
+        asset.name = "vidéo d'essai.bin";
+        asset.kind = "other";
+        asset.mime = "application/octet-stream";
+        asset.size = content.size();
+        asset.sha256 = sha;
+        asset.source = "Fabriqué pour l'essai";
+        asset.rightsStatus = "owned";
+
+        CloudError error { "pending", 0, {} };
+        AssetAnnouncement where;
+        m_backend->announceAsset(m_link, asset, [&](const CloudError &e, const AssetAnnouncement &a) { error = e; where = a; });
+        QTRY_VERIFY(error.code != "pending");
+        QVERIFY2(error.ok(), qPrintable(error.message));
+        QVERIFY(!where.present);
+        QVERIFY(where.uploadUrl.endsWith("/api/v1/uploads/intention-1?signature=sig"));
+
+        const HttpRequest announce = m_server->requests.constFirst();
+        QCOMPARE(announce.method, QByteArray("POST"));
+        const QJsonObject sent = QJsonDocument::fromJson(announce.body).object();
+        QCOMPARE(sent.value("id").toString(), asset.id);
+        QCOMPARE(sent.value("sha256").toString(), sha);
+        QCOMPARE(sent.value("size").toInteger(), qint64(content.size()));
+        QCOMPARE(sent.value("name").toString(), asset.name);
+        QCOMPARE(sent.value("provenance").toObject().value("rights_status").toString(), QString("owned"));
+        // L'annonce est signée comme toute requête de synchronisation, corps compris.
+        const QByteArray message = HttpCloudBackend::signedMessage(kInstallation, "POST", QString::fromLatin1(announce.target),
+                                                                   QString::fromLatin1(announce.header("X-Lyne-Timestamp")),
+                                                                   QString::fromLatin1(announce.header("X-Lyne-Nonce")), announce.body);
+        QVERIFY(EcdsaP256::verify(m_keys->publicKey("poste"), message, fromBase64url(announce.header("X-Lyne-Signature"))));
+
+        error.code = "pending";
+        m_backend->uploadAsset(m_link, where, path, asset.mime, [&](const CloudError &e) { error = e; });
+        QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
+        QVERIFY2(error.ok(), qPrintable(error.message));
+        const HttpRequest put = m_server->requests.at(1);
+        QCOMPARE(put.method, QByteArray("PUT"));
+        QCOMPARE(put.target, QByteArray("/api/v1/uploads/intention-1?signature=sig"));
+        QCOMPARE(put.header("Content-Type"), QByteArray("application/octet-stream"));
+        QCOMPARE(put.header("Content-Length"), QByteArray::number(content.size()));
+        QVERIFY(put.body == content);                              // à l'octet près
+        QVERIFY(!put.headers.contains("cookie"));
+
+        error.code = "pending";
+        m_backend->completeAsset(m_link, asset.id, [&](const CloudError &e) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QVERIFY(error.ok());
+        QVERIFY(m_server->requests.at(2).target.endsWith("/sync/assets/" + asset.id.toLatin1() + "/complete"));
+        QVERIFY(!m_server->requests.at(2).header("X-Lyne-Signature").isEmpty());
+    }
+
+    void aMediaTheServerAlreadyHasIsNotSent()
+    {
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.body = "{\"status\":\"present\",\"asset\":{}}";
+            return answer;
+        };
+        RemoteAsset asset;
+        asset.id = "77777777-7777-4777-8777-777777777777";
+        asset.name = "x.png";
+        asset.kind = "image";
+        asset.mime = "image/png";
+        asset.size = 10;
+        asset.sha256 = QString(64, 'a');
+        CloudError error { "pending", 0, {} };
+        AssetAnnouncement where;
+        m_backend->announceAsset(m_link, asset, [&](const CloudError &e, const AssetAnnouncement &a) { error = e; where = a; });
+        QTRY_VERIFY(error.code != "pending");
+        QVERIFY(error.ok());
+        QVERIFY(where.present);
+        // Sans droits précisés, le poste le dit plutôt que de laisser le champ vide.
+        QCOMPARE(QJsonDocument::fromJson(m_server->requests.constFirst().body).object().value("provenance").toObject().value("rights_status").toString(),
+                 QString("unknown"));
+
+        // Refus du serveur : gardé avec son code.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.status = 409;
+            answer.body = "{\"code\":\"asset_content_differs\",\"detail\":\"Un média publié ne change plus.\",\"status\":409}";
+            return answer;
+        };
+        error.code = "pending";
+        m_backend->announceAsset(m_link, asset, [&](const CloudError &e, const AssetAnnouncement &) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QCOMPARE(error.code, QString("asset_content_differs"));
+        QVERIFY(!error.isTransient());
+    }
+
+    void aFileIsNeverSentAnywhereButToTheLinkedServer()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("fichier.bin");
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("contenu");
+        }
+        m_server->handler = [](const HttpRequest &) { return HttpAnswer(); };
+        // Un serveur compromis ou mal réglé qui désignerait une autre adresse de dépôt : rien ne part.
+        for (const char *elsewhere : { "https://autre.exemple.org/api/v1/uploads/x?signature=s", "http://127.0.0.1:9/api/v1/uploads/x?signature=s",
+                                       "ftp://127.0.0.1/x", "" }) {
+            AssetAnnouncement where;
+            where.uploadUrl = elsewhere;
+            CloudError error { "pending", 0, {} };
+            m_backend->uploadAsset(m_link, where, path, "application/octet-stream", [&](const CloudError &e) { error = e; });
+            QCOMPARE(error.code, QString("bad_response"));
+        }
+        // Fichier introuvable sur le poste : dit clairement, sans requête.
+        AssetAnnouncement where;
+        where.uploadUrl = m_server->url() + "/api/v1/uploads/x?signature=s";
+        CloudError error { "pending", 0, {} };
+        m_backend->uploadAsset(m_link, where, dir.filePath("absent.bin"), "application/octet-stream", [&](const CloudError &e) { error = e; });
+        QCOMPARE(error.code, QString("file_unreadable"));
+        QTest::qWait(100);
+        QVERIFY(m_server->requests.isEmpty());
+
+        // Dépôt refusé par le serveur (adresse expirée, par exemple) : rapporté.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.status = 403;
+            answer.body = "{\"code\":\"upload_url_invalid\",\"detail\":\"Cette adresse est expirée.\",\"status\":403}";
+            return answer;
+        };
+        error.code = "pending";
+        m_backend->uploadAsset(m_link, where, path, "application/octet-stream", [&](const CloudError &e) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QCOMPARE(error.code, QString("upload_url_invalid"));
+    }
+
+    void aMediaIsReceivedAsAStreamAndItsFingerprintComputedOnTheWay()
+    {
+        QByteArray content(200 * 1024, Qt::Uninitialized);
+        for (qsizetype i = 0; i < content.size(); ++i)
+            content[i] = char((i * 13 + 7) % 256);
+        const QString sha = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
+        const QByteArray info = "{\"id\":\"77777777-7777-4777-8777-777777777777\",\"name\":\"mire.png\",\"kind\":\"image\",\"mime\":\"image/png\","
+                                "\"size\":204800,\"sha256\":\"" + sha.toLatin1() + "\",\"provenance\":{\"source\":\"Essai\",\"rights_status\":\"licensed\"},"
+                                "\"status\":\"ready\"}";
+        m_server->handler = [content, info](const HttpRequest &request) {
+            HttpAnswer answer;
+            if (request.target.endsWith("/content")) {
+                answer.body = content;
+                answer.contentType = "image/png";
+            } else {
+                answer.body = info;
+            }
+            return answer;
+        };
+
+        CloudError error { "pending", 0, {} };
+        RemoteAsset asset;
+        m_backend->fetchAssetInfo(m_link, "77777777-7777-4777-8777-777777777777", [&](const CloudError &e, const RemoteAsset &a) { error = e; asset = a; });
+        QTRY_VERIFY(error.code != "pending");
+        QVERIFY2(error.ok(), qPrintable(error.message));
+        QCOMPARE(asset.name, QString("mire.png"));
+        QCOMPARE(asset.size, qint64(204800));
+        QCOMPARE(asset.sha256, sha);
+        QCOMPARE(asset.rightsStatus, QString("licensed"));
+        QCOMPARE(asset.source, QString("Essai"));
+
+        QTemporaryDir dir;
+        const QString target = dir.filePath("reçu.partiel");
+        qint64 bytes = -1;
+        QString received;
+        error.code = "pending";
+        m_backend->downloadAsset(m_link, asset.id, target, [&](const CloudError &e, qint64 b, const QString &s) { error = e; bytes = b; received = s; });
+        QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
+        QVERIFY2(error.ok(), qPrintable(error.message));
+        QCOMPARE(bytes, qint64(content.size()));
+        QCOMPARE(received, sha);
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll() == content);
+        // La demande du contenu est signée, pour CE chemin.
+        const HttpRequest download = m_server->requests.constLast();
+        QVERIFY(download.target.endsWith("/sync/assets/" + asset.id.toLatin1() + "/content"));
+        const QByteArray message = HttpCloudBackend::signedMessage(kInstallation, "GET", QString::fromLatin1(download.target),
+                                                                   QString::fromLatin1(download.header("X-Lyne-Timestamp")),
+                                                                   QString::fromLatin1(download.header("X-Lyne-Nonce")), {});
+        QVERIFY(EcdsaP256::verify(m_keys->publicKey("poste"), message, fromBase64url(download.header("X-Lyne-Signature"))));
+    }
+
+    void aRefusedOrInterruptedReceptionLeavesNothingBehind()
+    {
+        QTemporaryDir dir;
+        const QString target = dir.filePath("reçu.partiel");
+        const QString id = "77777777-7777-4777-8777-777777777777";
+
+        // Média annoncé mais pas encore arrivé sur le serveur.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.status = 409;
+            answer.body = "{\"code\":\"asset_not_ready\",\"detail\":\"Son contenu n’est pas encore arrivé.\",\"status\":409}";
+            return answer;
+        };
+        CloudError error { "pending", 0, {} };
+        m_backend->downloadAsset(m_link, id, target, [&](const CloudError &e, qint64, const QString &) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QCOMPARE(error.code, QString("asset_not_ready"));
+        QVERIFY(!QFile::exists(target));                           // le corps de l'erreur n'a pas été pris pour le fichier
+        error.code = "pending";
+        m_backend->fetchAssetInfo(m_link, id, [&](const CloudError &e, const RemoteAsset &) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QCOMPARE(error.code, QString("asset_not_ready"));
+
+        // Réponse coupée en route : le serveur annonce plus qu'il n'envoie.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.body = QByteArray(4096, 'x');
+            answer.declaredLength = 100000;
+            answer.contentType = "application/octet-stream";
+            return answer;
+        };
+        error.code = "pending";
+        m_backend->downloadAsset(m_link, id, target, [&](const CloudError &e, qint64, const QString &) { error = e; });
+        QTRY_VERIFY_WITH_TIMEOUT(error.code != "pending", 10000);
+        QCOMPARE(error.code, QString("network"));
+        QVERIFY(error.isTransient());
+        QVERIFY(!QFile::exists(target));
+
+        // Fiche incohérente : refusée plutôt que crue.
+        m_server->handler = [](const HttpRequest &) {
+            HttpAnswer answer;
+            answer.body = "{\"id\":\"x\",\"name\":\"x\",\"size\":0,\"sha256\":\"court\"}";
+            return answer;
+        };
+        error.code = "pending";
+        m_backend->fetchAssetInfo(m_link, id, [&](const CloudError &e, const RemoteAsset &) { error = e; });
+        QTRY_VERIFY(error.code != "pending");
+        QCOMPARE(error.code, QString("bad_response"));
+
+        // Dossier de réception inutilisable : dit clairement, sans requête.
+        const qsizetype before = m_server->requests.size();
+        error.code = "pending";
+        m_backend->downloadAsset(m_link, id, dir.filePath("dossier/absent/fichier"), [&](const CloudError &e, qint64, const QString &) { error = e; });
+        QCOMPARE(error.code, QString("file_unwritable"));
+        QCOMPARE(m_server->requests.size(), before);
     }
 
 private:

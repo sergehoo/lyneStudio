@@ -211,6 +211,24 @@ QList<QStringList> Database::migrations()
                            " last_error TEXT NOT NULL DEFAULT '')"),
             QStringLiteral("CREATE INDEX sync_outbox_by_service ON sync_outbox(service_id)"),
         },
+
+        // --- Version 4 : médias échangés avec Lyne Admin ------------------------------
+        // Où en est chaque média cité par un service synchronisé : déposé sur le
+        // serveur, reçu, absent du serveur, refusé, illisible sur ce poste.
+        {
+            QStringLiteral("CREATE TABLE sync_media ("
+                           " media_id TEXT PRIMARY KEY,"
+                           " sha256 TEXT NOT NULL DEFAULT '',"
+                           " size INTEGER NOT NULL DEFAULT 0,"
+                           " modified_at TEXT NOT NULL DEFAULT '',"
+                           " state TEXT NOT NULL DEFAULT 'unknown'"
+                           "   CHECK (state IN ('unknown', 'uploaded', 'downloaded', 'received', 'absent', 'differs', 'refused', 'unreadable')),"
+                           " message TEXT NOT NULL DEFAULT '',"
+                           " pending_path TEXT NOT NULL DEFAULT '',"
+                           " attempts INTEGER NOT NULL DEFAULT 0,"
+                           " next_attempt_at TEXT NOT NULL DEFAULT '',"
+                           " updated_at TEXT NOT NULL)"),
+        },
     };
 }
 

@@ -71,6 +71,26 @@ struct OperationResult {
     QString effective() const { return result == QLatin1String("duplicate") ? originalResult : result; }
 };
 
+// Un média tel que le serveur le connaît — ou tel qu'un poste l'annonce.
+struct RemoteAsset {
+    QString id;               // le même que dans la bibliothèque des postes
+    QString name;             // nom de fichier, extension comprise
+    QString kind;             // image, video, audio, other
+    QString mime;
+    qint64 size = 0;
+    QString sha256;
+    QString source;           // provenance déclarée
+    QString license;
+    QString rightsStatus;
+};
+
+// Réponse du serveur à l'annonce d'un média.
+struct AssetAnnouncement {
+    bool present = false;     // le serveur a déjà ce contenu : rien à envoyer
+    QString uploadUrl;        // sinon, adresse temporaire où déposer le fichier
+    QString uploadMethod;
+};
+
 // Ce dont le moteur de synchronisation a besoin du serveur. Tout est
 // asynchrone : aucun appel ne bloque la régie, et la réponse arrive par le
 // rappel, sur le fil de l'interface.
@@ -86,6 +106,9 @@ public:
     using DoneCallback = std::function<void(const CloudError &)>;
     using ChangesCallback = std::function<void(const CloudError &, const ChangesPage &)>;
     using OperationsCallback = std::function<void(const CloudError &, const QList<OperationResult> &)>;
+    using AnnounceCallback = std::function<void(const CloudError &, const AssetAnnouncement &)>;
+    using AssetCallback = std::function<void(const CloudError &, const RemoteAsset &)>;
+    using DownloadCallback = std::function<void(const CloudError &, qint64 bytes, const QString &sha256)>;
 
     // --- Inscription : session d'un membre, le temps d'inscrire le poste ----------------
     // Le mot de passe n'est ni conservé ni journalisé.
@@ -96,6 +119,15 @@ public:
     // --- Synchronisation : requêtes signées par la clé du poste --------------------------
     virtual void fetchChanges(const SyncLink &link, qint64 cursor, int limit, ChangesCallback done) = 0;
     virtual void pushOperations(const SyncLink &link, const QList<SyncOperation> &operations, OperationsCallback done) = 0;
+
+    // --- Médias : dépôt par le poste qui publie, reprise par les autres ------------------
+    virtual void announceAsset(const SyncLink &link, const RemoteAsset &asset, AnnounceCallback done) = 0;
+    // Envoie le fichier en flux à l'adresse donnée par l'annonce.
+    virtual void uploadAsset(const SyncLink &link, const AssetAnnouncement &where, const QString &filePath, const QString &mime, DoneCallback done) = 0;
+    virtual void completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done) = 0;
+    virtual void fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done) = 0;
+    // Écrit le contenu dans `targetPath` au fil de la réception et rend la taille et l'empreinte de ce qui a été écrit.
+    virtual void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) = 0;
 };
 
 namespace CloudUrl {

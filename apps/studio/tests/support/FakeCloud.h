@@ -10,6 +10,8 @@
 #include "cloud/CloudBackend.h"
 #include "core/CanonicalJson.h"
 
+#include <QCryptographicHash>
+#include <QFile>
 #include <QHash>
 #include <QJsonDocument>
 #include <QSet>
@@ -48,6 +50,15 @@ public:
         int baseRevision = 0;
     };
     QHash<QString, KnownOperation> operations;
+    struct StoredAsset {
+        RemoteAsset info;
+        QByteArray content;
+        bool ready = false;
+        QString depositedBy;
+    };
+    QHash<QString, StoredAsset> assets;         // médias déposés, par identifiant
+    QSet<QString> foreignAssets;                // identifiants pris par une autre organisation
+    qint64 assetMaxBytes = 0;                   // 0 : pas de limite
     QHash<QString, QByteArray> installations;   // identifiant → clé publique
     QSet<QString> revoked;
     QSet<QString> foreignShows;                  // identifiants pris par une autre organisation
@@ -142,7 +153,15 @@ public:
     CloudError forcedError;             // réponse d'erreur imposée aux requêtes signées
     bool hold = false;                  // garde les réponses jusqu'à release()
 
+    bool truncateNextDownload = false;  // le fichier arrive incomplet
+    bool loseNextUpload = false;        // l'envoi du fichier échoue en route
+
     // Ce que le poste a réellement envoyé.
+    QStringList calls;                  // dans l'ordre : « announce:id », « upload:id », « push », « download:id »…
+    int announceCalls = 0;
+    int uploadCalls = 0;
+    int downloadCalls = 0;
+    int assetInfoCalls = 0;
     int signInCalls = 0;
     int pushCalls = 0;
     int fetchCalls = 0;
@@ -241,6 +260,7 @@ public:
     void pushOperations(const SyncLink &link, const QList<SyncOperation> &operations, OperationsCallback done) override
     {
         ++pushCalls;
+        calls << QStringLiteral("push");
         pushed.append(operations);
         deliver([this, link, operations, done] {
             const CloudError refusal = refusalFor(link);
@@ -254,6 +274,118 @@ public:
                 return done(offline(), {});   // appliqué côté serveur, mais le poste n'en sait rien
             }
             done({}, results);
+        });
+    }
+
+    // --- Médias ----------------------------------------------------------------------------------
+
+    void announceAsset(const SyncLink &link, const RemoteAsset &asset, AnnounceCallback done) override
+    {
+        ++announceCalls;
+        calls << QStringLiteral("announce:") + asset.id;
+        deliver([this, link, asset, done] {
+            AssetAnnouncement answer;
+            const CloudError refusal = refusalFor(link);
+            if (!refusal.ok())
+                return done(refusal, answer);
+            if (m_server->assetMaxBytes > 0 && asset.size > m_server->assetMaxBytes)
+                return done({ QStringLiteral("asset_too_large"), 413, QStringLiteral("La taille maximale est dépassée.") }, answer);
+            if (m_server->foreignAssets.contains(asset.id))
+                return done({ QStringLiteral("identifier_unavailable"), 409, QStringLiteral("Cet identifiant ne peut pas être utilisé.") }, answer);
+            const auto known = m_server->assets.constFind(asset.id);
+            if (known != m_server->assets.constEnd() && known->ready) {
+                if (known->info.sha256 != asset.sha256 || known->info.size != asset.size) {
+                    return done({ QStringLiteral("asset_content_differs"), 409,
+                                  QStringLiteral("Ce média est déjà disponible avec un autre contenu : un média publié ne change plus.") }, answer);
+                }
+                answer.present = true;
+                return done({}, answer);
+            }
+            m_server->assets.insert(asset.id, { asset, {}, false, link.installationId });
+            answer.uploadUrl = QStringLiteral("https://admin.exemple.org/api/v1/uploads/%1?signature=essai").arg(asset.id);
+            answer.uploadMethod = QStringLiteral("PUT");
+            done({}, answer);
+        });
+    }
+
+    void uploadAsset(const SyncLink &link, const AssetAnnouncement &where, const QString &filePath, const QString &mime, DoneCallback done) override
+    {
+        Q_UNUSED(mime);
+        ++uploadCalls;
+        calls << QStringLiteral("upload:") + where.uploadUrl.section(QLatin1Char('/'), -1).section(QLatin1Char('?'), 0, 0);
+        deliver([this, link, where, filePath, done] {
+            if (!online)
+                return done(offline());
+            if (loseNextUpload) {
+                loseNextUpload = false;
+                return done(offline());
+            }
+            const QString id = where.uploadUrl.section(QLatin1Char('/'), -1).section(QLatin1Char('?'), 0, 0);
+            QFile file(filePath);
+            if (!m_server->assets.contains(id) || !file.open(QIODevice::ReadOnly))
+                return done({ QStringLiteral("upload_url_invalid"), 403, QStringLiteral("Adresse de téléversement invalide.") });
+            m_server->assets[id].content = file.readAll();
+            Q_UNUSED(link);
+            done({});
+        });
+    }
+
+    void completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done) override
+    {
+        deliver([this, link, assetId, done] {
+            const CloudError refusal = refusalFor(link);
+            if (!refusal.ok())
+                return done(refusal);
+            auto asset = m_server->assets.find(assetId);
+            if (asset == m_server->assets.end())
+                return done({ QStringLiteral("not_found"), 404, QStringLiteral("Ce média n'existe pas dans cette organisation.") });
+            const QString sha = QString::fromLatin1(QCryptographicHash::hash(asset->content, QCryptographicHash::Sha256).toHex());
+            if (asset->content.size() != asset->info.size || sha != asset->info.sha256) {
+                asset->content.clear();
+                return done({ QStringLiteral("checksum_mismatch"), 422, QStringLiteral("La taille ou l'empreinte du contenu reçu ne correspond pas.") });
+            }
+            asset->ready = true;
+            done({});
+        });
+    }
+
+    void fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done) override
+    {
+        ++assetInfoCalls;
+        deliver([this, link, assetId, done] {
+            const CloudError refusal = refusalFor(link);
+            if (!refusal.ok())
+                return done(refusal, {});
+            const auto asset = m_server->assets.constFind(assetId);
+            if (asset == m_server->assets.constEnd())
+                return done({ QStringLiteral("not_found"), 404, QStringLiteral("Ce média n'existe pas dans cette organisation.") }, {});
+            if (!asset->ready)
+                return done({ QStringLiteral("asset_not_ready"), 409, QStringLiteral("Ce média a été annoncé mais son contenu n'est pas encore arrivé.") }, {});
+            done({}, asset->info);
+        });
+    }
+
+    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) override
+    {
+        ++downloadCalls;
+        calls << QStringLiteral("download:") + assetId;
+        deliver([this, link, assetId, targetPath, done] {
+            const CloudError refusal = refusalFor(link);
+            if (!refusal.ok())
+                return done(refusal, 0, {});
+            const auto asset = m_server->assets.constFind(assetId);
+            if (asset == m_server->assets.constEnd() || !asset->ready)
+                return done({ QStringLiteral("not_found"), 404, QStringLiteral("Ce média n'existe pas dans cette organisation.") }, 0, {});
+            QByteArray content = asset->content;
+            if (truncateNextDownload) {
+                truncateNextDownload = false;
+                content.chop(content.size() / 2);
+            }
+            QFile file(targetPath);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(content) != content.size())
+                return done({ QStringLiteral("file_unwritable"), 0, QStringLiteral("Écriture impossible.") }, 0, {});
+            file.close();
+            done({}, content.size(), QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex()));
         });
     }
 

@@ -190,7 +190,7 @@ bool SyncStore::clearAll()
 {
     if (!begin())
         return false;
-    for (const char *table : { "sync_outbox", "sync_services", "sync_link" }) {
+    for (const char *table : { "sync_outbox", "sync_services", "sync_media", "sync_link" }) {
         QSqlQuery query(m_database->handle());
         if (!query.exec(QStringLiteral("DELETE FROM %1").arg(QLatin1String(table)))) {
             const QString detail = query.lastError().text();
@@ -254,6 +254,82 @@ bool SyncStore::removeServiceState(const QString &serviceId)
     query.prepare(QStringLiteral("DELETE FROM sync_services WHERE service_id = ?"));
     query.addBindValue(serviceId);
     return query.exec() ? true : fail(tr("État de synchronisation"), query.lastError().text());
+}
+
+// --- Médias -----------------------------------------------------------------------------------
+
+namespace {
+
+const QString kMediaColumns = QStringLiteral(
+    "media_id, sha256, size, modified_at, state, message, pending_path, attempts, next_attempt_at, updated_at");
+
+SyncMediaState readMedia(const QSqlQuery &query)
+{
+    SyncMediaState state;
+    state.mediaId = query.value(0).toString();
+    state.sha256 = query.value(1).toString();
+    state.size = query.value(2).toLongLong();
+    state.modifiedAt = parseStamp(query.value(3));
+    state.state = query.value(4).toString();
+    state.message = query.value(5).toString();
+    state.pendingPath = query.value(6).toString();
+    state.attempts = query.value(7).toInt();
+    state.nextAttemptAt = parseStamp(query.value(8));
+    state.updatedAt = parseStamp(query.value(9));
+    return state;
+}
+
+} // namespace
+
+SyncMediaState SyncStore::mediaState(const QString &mediaId) const
+{
+    QSqlQuery query(m_database->handle());
+    query.prepare(QStringLiteral("SELECT %1 FROM sync_media WHERE media_id = ?").arg(kMediaColumns));
+    query.addBindValue(mediaId);
+    if (!query.exec() || !query.next())
+        return {};
+    return readMedia(query);
+}
+
+QList<SyncMediaState> SyncStore::mediaStates() const
+{
+    QList<SyncMediaState> states;
+    QSqlQuery query(m_database->handle());
+    if (query.exec(QStringLiteral("SELECT %1 FROM sync_media ORDER BY media_id").arg(kMediaColumns))) {
+        while (query.next())
+            states.append(readMedia(query));
+    }
+    return states;
+}
+
+bool SyncStore::saveMediaState(const SyncMediaState &state)
+{
+    QSqlQuery query(m_database->handle());
+    query.prepare(QStringLiteral(
+        "INSERT INTO sync_media (%1) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(media_id) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, modified_at = excluded.modified_at, "
+        "state = excluded.state, message = excluded.message, pending_path = excluded.pending_path, attempts = excluded.attempts, "
+        "next_attempt_at = excluded.next_attempt_at, updated_at = excluded.updated_at")
+                      .arg(kMediaColumns));
+    query.addBindValue(text(state.mediaId));
+    query.addBindValue(text(state.sha256));
+    query.addBindValue(state.size);
+    query.addBindValue(stamp(state.modifiedAt));
+    query.addBindValue(text(state.state));
+    query.addBindValue(text(state.message));
+    query.addBindValue(text(state.pendingPath));
+    query.addBindValue(state.attempts);
+    query.addBindValue(stamp(state.nextAttemptAt));
+    query.addBindValue(stamp(QDateTime::currentDateTimeUtc()));
+    return query.exec() ? true : fail(tr("État des médias"), query.lastError().text());
+}
+
+bool SyncStore::removeMediaState(const QString &mediaId)
+{
+    QSqlQuery query(m_database->handle());
+    query.prepare(QStringLiteral("DELETE FROM sync_media WHERE media_id = ?"));
+    query.addBindValue(mediaId);
+    return query.exec() ? true : fail(tr("État des médias"), query.lastError().text());
 }
 
 // --- File d'envoi ---------------------------------------------------------------------------

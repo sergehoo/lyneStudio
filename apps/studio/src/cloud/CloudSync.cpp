@@ -4,11 +4,22 @@
 #include "core/CanonicalJson.h"
 #include "core/Journal.h"
 #include "data/Library.h"
+#include "data/ShowPackage.h"
+#include "outputs/NativeWindowTools.h"
 #include "presentation/ServiceDocument.h"
 
 #include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QMimeDatabase>
+#include <QRegularExpression>
+#include <QStorageInfo>
+#include <QUrl>
+#include <QtConcurrent>
 
 namespace lyne {
 
@@ -23,6 +34,31 @@ const QString kConflict = QStringLiteral("conflict");
 const QString kUpdate = QStringLiteral("update");
 const QString kRejected = QStringLiteral("rejected");
 const QString kIgnored = QStringLiteral("ignored");
+
+const QString kUploaded = QStringLiteral("uploaded");
+const QString kDownloaded = QStringLiteral("downloaded");
+const QString kReceived = QStringLiteral("received");
+const QString kAbsent = QStringLiteral("absent");
+const QString kDiffers = QStringLiteral("differs");
+const QString kRefused = QStringLiteral("refused");
+const QString kUnreadable = QStringLiteral("unreadable");
+
+// Empreinte d'un fichier, lue par morceaux : appelée hors du fil de l'interface.
+QString hashFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QString sizeText(qint64 bytes)
+{
+    return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
+}
 
 void clearRemote(SyncServiceState &state)
 {
@@ -48,6 +84,18 @@ CloudSync::CloudSync(Library *library, ServiceDocument *document, CloudBackend *
     if (m_library->isOpen())
         m_link = m_store.link();
     connect(m_library, &Library::servicesChanged, this, &CloudSync::refresh);
+    connect(m_library, &Library::mediaChanged, this, &CloudSync::changed);
+
+    m_displayAsleep = [] { return native::isMainDisplayAsleep(); };
+    // Contrôle de lecture par défaut : le même test de décodage réel qu'à l'import d'un fichier.
+    m_verify = [this](const QString &path, std::function<void(const MediaProbeResult &)> done) {
+        auto *probe = new MediaProbe(this);
+        connect(probe, &MediaProbe::finished, this, [probe, done](const MediaProbeResult &result) {
+            probe->deleteLater();
+            done(result);
+        });
+        probe->start(QUrl::fromLocalFile(path));
+    };
 }
 
 void CloudSync::setIntervals(int normalMs, int firstRetryMs, int maxRetryMs)
@@ -133,7 +181,7 @@ QString CloudSync::statusText() const
     if (current == QLatin1String("revoked"))
         return tr("Ce poste a été révoqué par son organisation : il ne se synchronise plus. Le direct n'est pas concerné.");
     if (current == QLatin1String("syncing"))
-        return tr("Synchronisation en cours…");
+        return m_activity.isEmpty() ? tr("Synchronisation en cours…") : m_activity;
     if (current == QLatin1String("offline")) {
         return pending > 0
             ? tr("Serveur injoignable : %n publication(s) en attente, envoyée(s) dès son retour. %1", nullptr, pending).arg(m_cycleError)
@@ -187,14 +235,88 @@ QString CloudSync::checksumOf(const Service &service) const
     return CanonicalJson::checksum(manifestOf(service));
 }
 
-QString CloudSync::cachedChecksum(const ServiceSummary &summary) const
+QStringList CloudSync::mediaOf(const Service &service)
 {
-    const auto known = m_checksums.constFind(summary.id);
-    if (known != m_checksums.constEnd() && known->first == summary.revision)
-        return known->second;
-    const QString checksum = checksumOf(m_library->service(summary.id));
-    m_checksums.insert(summary.id, { summary.revision, checksum });
-    return checksum;
+    // Seulement ce que cite le contenu du service : les thèmes personnels ne sont pas synchronisés.
+    return ShowPackage::referencedMedia(service, {});
+}
+
+QString CloudSync::safeFileName(const QString &name)
+{
+    // Le nom vient du serveur : on n'en garde que ce qui fait un nom de fichier ordinaire.
+    const QString leaf = name.section(QLatin1Char('/'), -1).section(QLatin1Char('\\'), -1).trimmed();
+    QString base = QFileInfo(leaf).completeBaseName();
+    QString extension = QFileInfo(leaf).suffix().toLower();
+    static const QRegularExpression unsafe(QStringLiteral("[^\\p{L}\\p{N} ._-]"));
+    base.replace(unsafe, QStringLiteral("_"));
+    while (base.startsWith(QLatin1Char('.')) || base.startsWith(QLatin1Char(' ')))
+        base.remove(0, 1);
+    base = base.left(80).trimmed();
+    if (base.isEmpty())
+        base = QStringLiteral("media");
+    static const QRegularExpression plainExtension(QStringLiteral("^[a-z0-9]{1,8}$"));
+    if (!plainExtension.match(extension).hasMatch())
+        extension = QStringLiteral("bin");
+    return base + QLatin1Char('.') + extension;
+}
+
+CloudSync::Cached CloudSync::cached(const ServiceSummary &summary) const
+{
+    const auto known = m_cache.constFind(summary.id);
+    if (known != m_cache.constEnd() && known->revision == summary.revision)
+        return *known;
+    const Service service = m_library->service(summary.id);
+    const Cached entry { summary.revision, checksumOf(service), mediaOf(service) };
+    m_cache.insert(summary.id, entry);
+    return entry;
+}
+
+// Ce qu'il faut savoir des médias d'un service : combien, et lesquels manquent encore.
+QString CloudSync::mediaNoteFor(const QStringList &mediaIds, bool *warning) const
+{
+    *warning = false;
+    if (mediaIds.isEmpty())
+        return {};
+    int toReceive = 0;
+    int notOnServer = 0;
+    int unreadable = 0;
+    int waitingCheck = 0;
+    int missingHere = 0;
+    int notSent = 0;
+    for (const QString &id : mediaIds) {
+        const MediaAsset asset = m_library->mediaAsset(id);
+        const SyncMediaState media = m_store.mediaState(id);
+        if (!asset.id.isEmpty()) {
+            if (!asset.exists())
+                ++missingHere;
+            else if (media.state == kDiffers || media.state == kRefused)
+                ++notSent;
+            continue;
+        }
+        if (media.state == kUnreadable)
+            ++unreadable;
+        else if (media.state == kReceived)
+            ++waitingCheck;
+        else if (media.state == kAbsent)
+            ++notOnServer;
+        else
+            ++toReceive;
+    }
+    QStringList parts { tr("%n média(s)", nullptr, int(mediaIds.size())) };
+    if (toReceive > 0)
+        parts << tr("%n à recevoir", nullptr, toReceive);
+    if (waitingCheck > 0)
+        parts << tr("%n reçu(s), contrôle de lecture en attente (écran en veille)", nullptr, waitingCheck);
+    if (notOnServer > 0)
+        parts << tr("%n pas encore sur le serveur", nullptr, notOnServer);
+    if (unreadable > 0)
+        parts << tr("%n illisible(s) sur ce poste", nullptr, unreadable);
+    if (missingHere > 0)
+        parts << tr("%n fichier(s) manquant(s) sur ce poste", nullptr, missingHere);
+    if (notSent > 0)
+        parts << tr("%n non envoyé(s)", nullptr, notSent);
+    *warning = notOnServer + unreadable + missingHere + notSent > 0;
+    return parts.join(QStringLiteral(" · "));
 }
 
 QString CloudSync::stateFor(const SyncServiceState &state, bool pending, const QString &localChecksum) const
@@ -253,7 +375,10 @@ QVariantList CloudSync::services() const
     const QList<ServiceSummary> summaries = m_library->services();
     for (const ServiceSummary &summary : summaries) {
         const SyncServiceState state = states.value(summary.id);
-        const QString effective = stateFor(state, pending.contains(summary.id), cachedChecksum(summary));
+        const Cached entry = cached(summary);
+        const QString effective = stateFor(state, pending.contains(summary.id), entry.checksum);
+        bool mediaWarning = false;
+        const QString mediaNote = mediaNoteFor(entry.media, &mediaWarning);
         const bool live = onAir && summary.id == openId;
 
         QString label;
@@ -307,6 +432,8 @@ QVariantList CloudSync::services() const
             { QStringLiteral("remoteRevision"), state.remoteRevision },
             { QStringLiteral("remoteTitle"), state.remoteTitle },
             { QStringLiteral("open"), summary.id == openId },
+            { QStringLiteral("mediaNote"), mediaNote },
+            { QStringLiteral("mediaWarning"), mediaWarning },
         });
     }
     return rows;
@@ -325,7 +452,7 @@ void CloudSync::reconcileDeletedServices()
         clearRemote(state);
         m_store.saveServiceState(state);
         m_store.removeOperationsFor(state.serviceId);
-        m_checksums.remove(state.serviceId);
+        m_cache.remove(state.serviceId);
         logInfo(kCategory, tr("Service supprimé de ce poste : il n'y sera plus synchronisé (il reste dans Lyne Admin)."));
     }
 }
@@ -491,7 +618,7 @@ QVariantMap CloudSync::unlink()
     m_keys->remove(label);
     m_timer.stop();
     m_link = {};
-    m_checksums.clear();
+    m_cache.clear();
     m_republish.clear();
     m_cycleError.clear();
     m_cycleErrorCode.clear();
@@ -598,8 +725,179 @@ void CloudSync::beginCycle()
     m_again = false;
     m_received = 0;
     m_updated = 0;
+    m_mediaSent = 0;
+    m_mediaReceived = 0;
+    m_activity.clear();
     emit changed();
+    prepareMedia();
+}
+
+// --- Médias : dépôt avant publication -------------------------------------------------------------
+
+// Vrai pour une erreur qui met fin au cycle (serveur injoignable, poste révoqué…) ; faux pour un
+// refus qui ne concerne que le média en cours.
+bool CloudSync::endsCycle(const CloudError &error) const
+{
+    static const QStringList general {
+        QStringLiteral("installation_revoked"), QStringLiteral("installation_not_authenticated"), QStringLiteral("clock_skew"),
+        QStringLiteral("replayed_request"), QStringLiteral("key_unavailable"), QStringLiteral("insecure_url"), QStringLiteral("bad_response"),
+    };
+    return error.isTransient() || general.contains(error.code);
+}
+
+void CloudSync::prepareMedia()
+{
+    // Les médias que citent les publications en attente partent AVANT elles : un poste qui reçoit
+    // le service doit pouvoir trouver ses fichiers.
+    m_uploadQueue.clear();
+    for (const SyncOperation &operation : m_store.pending()) {
+        const Service service = Service::fromJson(QJsonDocument::fromJson(operation.manifest).object());
+        for (const QString &id : mediaOf(service)) {
+            if (!m_uploadQueue.contains(id))
+                m_uploadQueue << id;
+        }
+    }
+    uploadNext();
+}
+
+void CloudSync::uploadNext()
+{
+    while (!m_uploadQueue.isEmpty()) {
+        const QString id = m_uploadQueue.takeFirst();
+        const MediaAsset asset = m_library->mediaAsset(id);
+        if (asset.id.isEmpty() || !asset.exists())
+            continue;   // absent de ce poste : rien à envoyer, et rien n'est inventé
+        const QFileInfo file(asset.path);
+        const qint64 size = file.size();
+        const QDateTime modified = file.lastModified().toUTC();
+        const SyncMediaState known = m_store.mediaState(id);
+        const bool sameFile = known.isValid() && known.size == size
+            && known.modifiedAt.toMSecsSinceEpoch() == modified.toMSecsSinceEpoch();
+        // Déjà sur le serveur, ou déjà refusé, pour CE fichier tel qu'il est : rien à refaire.
+        if (sameFile && (known.state == kUploaded || known.state == kDownloaded || known.state == kDiffers || known.state == kRefused))
+            continue;
+
+        m_activity = tr("Préparation de « %1 »…").arg(asset.name);
+        emit changed();
+        // L'empreinte d'un gros fichier prend du temps : elle se calcule hors du fil de l'interface.
+        auto *watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, asset, size, modified] {
+            const QString sha256 = watcher->result();
+            watcher->deleteLater();
+            onMediaHashed(asset, size, modified, sha256);
+        });
+        watcher->setFuture(QtConcurrent::run(hashFile, asset.path));
+        return;
+    }
+    m_activity.clear();
     flush();
+}
+
+void CloudSync::markUploaded(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256)
+{
+    SyncMediaState state = m_store.mediaState(asset.id);
+    state.mediaId = asset.id;
+    state.sha256 = sha256;
+    state.size = size;
+    state.modifiedAt = modified;
+    state.state = kUploaded;
+    state.message.clear();
+    state.attempts = 0;
+    state.nextAttemptAt = {};
+    m_store.saveMediaState(state);
+}
+
+// Enregistre un refus propre à ce média et dit s'il faut continuer (vrai) ou si le cycle est clos (faux).
+bool CloudSync::mediaRefused(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256, const CloudError &error)
+{
+    if (endsCycle(error)) {
+        finishCycle(error);
+        return false;
+    }
+    SyncMediaState state = m_store.mediaState(asset.id);
+    state.mediaId = asset.id;
+    state.sha256 = sha256;
+    state.size = size;
+    state.modifiedAt = modified;
+    // Adresse expirée, contenu modifié pendant l'envoi : à retenter au prochain cycle.
+    static const QStringList retriable { QStringLiteral("checksum_mismatch"), QStringLiteral("upload_missing"), QStringLiteral("upload_url_invalid"),
+                                         QStringLiteral("upload_already_received") };
+    if (retriable.contains(error.code)) {
+        state.state = QStringLiteral("unknown");
+        state.modifiedAt = {};
+    } else {
+        state.state = error.code == QLatin1String("asset_content_differs") ? kDiffers : kRefused;
+    }
+    state.message = error.code == QLatin1String("asset_content_differs")
+        ? tr("Ce média a déjà été publié avec un autre contenu, et un média publié ne change plus. Pour diffuser ce fichier-ci, importez-le comme un nouveau média.")
+        : error.message;
+    m_store.saveMediaState(state);
+    logWarning(kCategory, tr("Média non envoyé (%1) : %2").arg(error.code, asset.name));
+    if (state.state != QLatin1String("unknown")) {
+        emit notice(QStringLiteral("warning"),
+                    tr("« %1 » n'a pas été envoyé : %2 Le service est publié sans ce média.").arg(asset.name, state.message));
+    }
+    return true;
+}
+
+void CloudSync::onMediaHashed(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256)
+{
+    if (!m_busy)
+        return;   // le cycle a pris fin entre-temps
+    if (sha256.isEmpty()) {
+        if (mediaRefused(asset, size, modified, sha256, { QStringLiteral("file_unreadable"), 0, tr("Le fichier n'a pas pu être lu sur ce poste.") }))
+            uploadNext();
+        return;
+    }
+    RemoteAsset remote;
+    remote.id = asset.id;
+    const QString suffix = QFileInfo(asset.path).suffix();
+    remote.name = suffix.isEmpty() || asset.name.endsWith(QLatin1Char('.') + suffix, Qt::CaseInsensitive)
+        ? asset.name : asset.name + QLatin1Char('.') + suffix;
+    static const QStringList kinds { QStringLiteral("image"), QStringLiteral("video"), QStringLiteral("audio") };
+    remote.kind = kinds.contains(asset.kind) ? asset.kind : QStringLiteral("other");
+    remote.mime = QMimeDatabase().mimeTypeForFile(asset.path).name().toLower();
+    static const QRegularExpression plainMime(QStringLiteral("^[a-z0-9.+-]+/[a-z0-9.+-]+$"));
+    if (!plainMime.match(remote.mime).hasMatch())
+        remote.mime = QStringLiteral("application/octet-stream");
+    remote.size = size;
+    remote.sha256 = sha256;
+    remote.source = asset.provenance.source;
+    remote.license = asset.provenance.license;
+    remote.rightsStatus = asset.provenance.rightsStatus;
+
+    m_backend->announceAsset(m_link, remote, [this, asset, size, modified, sha256, remote](const CloudError &error, const AssetAnnouncement &where) {
+        if (!error.ok()) {
+            if (mediaRefused(asset, size, modified, sha256, error))
+                uploadNext();
+            return;
+        }
+        if (where.present) {
+            markUploaded(asset, size, modified, sha256);   // le serveur a déjà ce contenu : rien à envoyer
+            uploadNext();
+            return;
+        }
+        m_activity = tr("Envoi de « %1 » (%2)…").arg(asset.name, sizeText(size));
+        emit changed();
+        m_backend->uploadAsset(m_link, where, asset.path, remote.mime, [this, asset, size, modified, sha256](const CloudError &sendError) {
+            if (!sendError.ok()) {
+                if (mediaRefused(asset, size, modified, sha256, sendError))
+                    uploadNext();
+                return;
+            }
+            m_backend->completeAsset(m_link, asset.id, [this, asset, size, modified, sha256](const CloudError &checkError) {
+                if (!checkError.ok()) {
+                    if (mediaRefused(asset, size, modified, sha256, checkError))
+                        uploadNext();
+                    return;
+                }
+                markUploaded(asset, size, modified, sha256);
+                ++m_mediaSent;
+                logInfo(kCategory, tr("Média envoyé : %1 (%2).").arg(asset.name, sizeText(size)));
+                uploadNext();
+            });
+        });
+    });
 }
 
 void CloudSync::flush()
@@ -731,7 +1029,7 @@ void CloudSync::pull()
         if (!ok) {
             const QString detail = m_store.lastError().isEmpty() ? m_library->lastError() : m_store.lastError();
             m_store.rollback();
-            m_checksums.clear();
+            m_cache.clear();
             finishCycle({ QStringLiteral("local"), 0, tr("Les changements reçus n'ont pas pu être enregistrés : %1").arg(detail) });
             return;
         }
@@ -744,7 +1042,213 @@ void CloudSync::pull()
         if (page.hasMore && page.nextCursor > from)
             pull();
         else
-            finishCycle({});
+            fetchMedia();
+    });
+}
+
+// --- Médias : reprise après réception ---------------------------------------------------------------
+
+void CloudSync::fetchMedia()
+{
+    // Les médias que citent les services suivis et que ce poste n'a pas. Un média déjà dans la
+    // bibliothèque n'est jamais remplacé : si son fichier manque, c'est à l'opérateur de le relier.
+    m_downloadQueue.clear();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    for (const SyncServiceState &state : m_store.serviceStates()) {
+        if (state.state == kIgnored)
+            continue;
+        const Service service = m_library->service(state.serviceId);
+        if (service.id.isEmpty())
+            continue;
+        for (const QString &id : mediaOf(service)) {
+            if (m_downloadQueue.contains(id) || !m_library->mediaAsset(id).id.isEmpty())
+                continue;
+            const SyncMediaState media = m_store.mediaState(id);
+            if (media.isValid() && media.state != kReceived && media.nextAttemptAt.isValid() && media.nextAttemptAt > now)
+                continue;   // essayé il y a peu : on n'interroge pas le serveur à chaque cycle
+            m_downloadQueue << id;
+        }
+    }
+    downloadNext();
+}
+
+void CloudSync::postponeMedia(const QString &mediaId, const QString &message)
+{
+    SyncMediaState state = m_store.mediaState(mediaId);
+    state.mediaId = mediaId;
+    state.state = kAbsent;
+    state.message = message;
+    state.pendingPath.clear();
+    state.attempts += 1;
+    // Une minute, puis en doublant jusqu'à une heure.
+    const int minutes = qMin(60, 1 << qMin(state.attempts - 1, 6));
+    state.nextAttemptAt = QDateTime::currentDateTimeUtc().addSecs(minutes * 60);
+    m_store.saveMediaState(state);
+}
+
+void CloudSync::downloadNext()
+{
+    if (m_downloadQueue.isEmpty()) {
+        m_activity.clear();
+        finishCycle({});
+        return;
+    }
+    const QString id = m_downloadQueue.takeFirst();
+    m_backend->fetchAssetInfo(m_link, id, [this, id](const CloudError &error, const RemoteAsset &info) {
+        if (!error.ok()) {
+            if (endsCycle(error)) {
+                finishCycle(error);
+                return;
+            }
+            postponeMedia(id, error.code == QLatin1String("asset_not_ready")
+                ? tr("Le poste d'origine n'a pas fini de l'envoyer.") : tr("Pas encore sur le serveur."));
+            downloadNext();
+            return;
+        }
+
+        // Déjà reçu et intègre, en attente du seul contrôle de lecture : pas de nouvelle réception.
+        const SyncMediaState known = m_store.mediaState(id);
+        if (known.state == kReceived && known.sha256 == info.sha256 && QFile::exists(known.pendingPath)) {
+            verifyReceived(info, known.pendingPath);
+            return;
+        }
+
+        const QDir mediaDir(m_library->mediaDirectory());
+        const QString reception = mediaDir.filePath(QStringLiteral(".reception"));
+        QDir().mkpath(reception);
+        const QStorageInfo storage(mediaDir.absolutePath());
+        if (storage.isValid() && storage.bytesAvailable() >= 0 && storage.bytesAvailable() < info.size + kFreeSpaceMargin) {
+            const QString message = tr("Espace disque insuffisant pour recevoir « %1 » (%2).").arg(info.name, sizeText(info.size));
+            postponeMedia(id, message);
+            logWarning(kCategory, message);
+            emit notice(QStringLiteral("warning"), message);
+            downloadNext();
+            return;
+        }
+
+        const QString partial = QDir(reception).filePath(id + QStringLiteral(".partiel"));
+        m_activity = tr("Réception de « %1 » (%2)…").arg(info.name, sizeText(info.size));
+        emit changed();
+        m_backend->downloadAsset(m_link, id, partial, [this, id, info, partial, mediaDir](const CloudError &failure, qint64 bytes, const QString &sha256) {
+            if (!failure.ok()) {
+                QFile::remove(partial);
+                if (endsCycle(failure)) {
+                    finishCycle(failure);
+                    return;
+                }
+                postponeMedia(id, failure.message);
+                downloadNext();
+                return;
+            }
+            if (bytes != info.size || sha256 != info.sha256) {
+                // Incomplet ou altéré : écarté. Rien de douteux n'entre dans la bibliothèque.
+                QFile::remove(partial);
+                postponeMedia(id, tr("Le contenu reçu ne correspondait pas à celui annoncé par le serveur : il a été écarté."));
+                logWarning(kCategory, tr("Média reçu incomplet ou altéré, écarté : %1").arg(info.name));
+                downloadNext();
+                return;
+            }
+            // Nom lisible, rendu unique sans jamais écraser un fichier du poste.
+            const QString wanted = safeFileName(info.name);
+            QString target = mediaDir.filePath(wanted);
+            for (int counter = 2; QFile::exists(target); ++counter)
+                target = mediaDir.filePath(QStringLiteral("%1-%2.%3").arg(QFileInfo(wanted).completeBaseName()).arg(counter).arg(QFileInfo(wanted).suffix()));
+            if (!QFile::rename(partial, target)) {
+                QFile::remove(partial);
+                postponeMedia(id, tr("Le fichier reçu n'a pas pu être rangé dans la bibliothèque."));
+                downloadNext();
+                return;
+            }
+            verifyReceived(info, target);
+        });
+    });
+}
+
+void CloudSync::verifyReceived(const RemoteAsset &info, const QString &path)
+{
+    const auto keepForLater = [this, info, path] {
+        // Écran en veille : le système ne livre aucune image vidéo. Le fichier, intègre, attend son contrôle.
+        SyncMediaState state = m_store.mediaState(info.id);
+        state.mediaId = info.id;
+        state.sha256 = info.sha256;
+        state.size = info.size;
+        state.state = kReceived;
+        state.pendingPath = path;
+        state.message = tr("Reçu ; le contrôle de lecture attend que l'écran soit allumé.");
+        state.nextAttemptAt = {};
+        m_store.saveMediaState(state);
+    };
+    const bool video = info.kind == QLatin1String("video");
+    if (video && m_displayAsleep && m_displayAsleep()) {
+        keepForLater();
+        downloadNext();
+        return;
+    }
+
+    m_activity = tr("Contrôle de lecture de « %1 »…").arg(info.name);
+    emit changed();
+    m_verify(path, [this, info, path, video, keepForLater](const MediaProbeResult &result) {
+        if (!m_busy)
+            return;
+        if (!result.ok) {
+            if (video && m_displayAsleep && m_displayAsleep()) {
+                keepForLater();
+                downloadNext();
+                return;
+            }
+            // Ce poste ne sait pas le lire : comme à l'import, il n'entre pas dans la bibliothèque.
+            QFile::remove(path);
+            SyncMediaState state = m_store.mediaState(info.id);
+            state.mediaId = info.id;
+            state.sha256 = info.sha256;
+            state.size = info.size;
+            state.state = kUnreadable;
+            state.pendingPath.clear();
+            state.message = result.error;
+            state.attempts += 1;
+            state.nextAttemptAt = QDateTime::currentDateTimeUtc().addDays(30);   // un média publié ne change plus : inutile d'insister
+            m_store.saveMediaState(state);
+            logWarning(kCategory, tr("Média reçu mais illisible sur ce poste : %1 — %2").arg(info.name, result.error));
+            emit notice(QStringLiteral("warning"), tr("« %1 » a été reçu mais ce poste ne sait pas le lire : %2").arg(info.name, result.error));
+            downloadNext();
+            return;
+        }
+
+        MediaAsset asset;
+        asset.id = info.id;                       // le même identifiant que sur le poste d'origine : les services le citent
+        asset.name = QFileInfo(info.name).completeBaseName();
+        asset.kind = result.kind.isEmpty() ? info.kind : result.kind;
+        asset.path = path;
+        asset.managed = true;
+        asset.size = QFileInfo(path).size();
+        asset.durationMs = result.durationMs;
+        asset.width = result.resolution.width();
+        asset.height = result.resolution.height();
+        asset.videoCodec = result.videoCodec;
+        asset.audioCodec = result.audioCodec;
+        asset.provenance.source = info.source;
+        asset.provenance.license = info.license;
+        asset.provenance.rightsStatus = info.rightsStatus.isEmpty() ? QStringLiteral("unknown") : info.rightsStatus;
+        if (!m_library->saveMedia(asset)) {
+            QFile::remove(path);
+            postponeMedia(info.id, m_library->lastError());
+            downloadNext();
+            return;
+        }
+        SyncMediaState state = m_store.mediaState(info.id);
+        state.mediaId = info.id;
+        state.sha256 = info.sha256;
+        state.size = asset.size;
+        state.modifiedAt = QFileInfo(path).lastModified().toUTC();
+        state.state = kDownloaded;
+        state.pendingPath.clear();
+        state.message.clear();
+        state.attempts = 0;
+        state.nextAttemptAt = {};
+        m_store.saveMediaState(state);
+        ++m_mediaReceived;
+        logInfo(kCategory, tr("Média reçu de Lyne Admin : %1 (%2).").arg(info.name, sizeText(info.size)));
+        downloadNext();
     });
 }
 
@@ -838,6 +1342,9 @@ bool CloudSync::applyChange(const RemoteChange &change)
 void CloudSync::finishCycle(const CloudError &error)
 {
     m_busy = false;
+    m_activity.clear();
+    m_uploadQueue.clear();
+    m_downloadQueue.clear();
     int next = m_normalMs;
     const QDateTime now = QDateTime::currentDateTimeUtc();
     if (error.ok()) {
@@ -849,6 +1356,8 @@ void CloudSync::finishCycle(const CloudError &error)
             emit notice(QStringLiteral("info"), tr("%n service(s) reçu(s) de Lyne Admin.", nullptr, m_received));
         if (m_updated > 0)
             emit notice(QStringLiteral("info"), tr("%n service(s) mis à jour depuis Lyne Admin.", nullptr, m_updated));
+        if (m_mediaReceived > 0)
+            emit notice(QStringLiteral("info"), tr("%n média(s) reçu(s) de Lyne Admin.", nullptr, m_mediaReceived));
     } else {
         const bool firstFailure = m_cycleErrorCode != error.code;
         m_cycleError = error.message;

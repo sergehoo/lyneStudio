@@ -107,7 +107,7 @@ private slots:
 
         Database upgraded;
         QVERIFY2(upgraded.open(path), qPrintable(upgraded.lastError()));
-        QCOMPARE(upgraded.schemaVersion(), 3);
+        QCOMPARE(upgraded.schemaVersion(), Database::kSchemaVersion);
 
         // Filet : copie faite avant de toucher à la base, restée en version 2.
         QVERIFY(QFile::exists(upgraded.lastBackupPath()));
@@ -218,6 +218,54 @@ private slots:
         QVERIFY(!m_store->saveServiceState(other));
         QVERIFY(m_store->removeServiceState("s0"));
         QCOMPARE(m_store->serviceStates().size(), 1);
+    }
+
+    void mediaStatesRememberWhatWasSentReceivedOrRefused()
+    {
+        QVERIFY(!m_store->mediaState("m1").isValid());
+        SyncMediaState state;
+        state.mediaId = "m1";
+        state.sha256 = QString(64, 'a');
+        state.size = 123456789012;                       // au-delà de 4 Gio : la taille n'est pas tronquée
+        state.modifiedAt = QDateTime::fromString("2026-12-10T10:00:00.250Z", Qt::ISODateWithMs);
+        state.state = "uploaded";
+        QVERIFY2(m_store->saveMediaState(state), qPrintable(m_store->lastError()));
+
+        SyncMediaState read = m_store->mediaState("m1");
+        QCOMPARE(read.sha256, state.sha256);
+        QCOMPARE(read.size, qint64(123456789012));
+        QCOMPARE(read.modifiedAt, state.modifiedAt);
+        QCOMPARE(read.state, QString("uploaded"));
+        QVERIFY(read.updatedAt.isValid());
+
+        // Un média pas encore sur le serveur : on retient quand réessayer, et pourquoi.
+        SyncMediaState waiting;
+        waiting.mediaId = "m2";
+        waiting.state = "absent";
+        waiting.message = "Pas encore sur le serveur.";
+        waiting.attempts = 3;
+        waiting.nextAttemptAt = QDateTime::currentDateTimeUtc().addSecs(600);
+        QVERIFY(m_store->saveMediaState(waiting));
+        read = m_store->mediaState("m2");
+        QCOMPARE(read.attempts, 3);
+        QVERIFY(read.nextAttemptAt > QDateTime::currentDateTimeUtc());
+        QCOMPARE(read.message, waiting.message);
+
+        // Reçu, en attente du contrôle de lecture : le fichier provisoire est retenu.
+        waiting.state = "received";
+        waiting.pendingPath = "/tmp/reception/m2.mp4";
+        QVERIFY(m_store->saveMediaState(waiting));
+        QCOMPARE(m_store->mediaState("m2").pendingPath, QString("/tmp/reception/m2.mp4"));
+        QCOMPARE(m_store->mediaStates().size(), 2);
+
+        waiting.state = "inconnu";
+        QVERIFY(!m_store->saveMediaState(waiting));      // état inconnu refusé par la base
+        QVERIFY(m_store->removeMediaState("m1"));
+        QCOMPARE(m_store->mediaStates().size(), 1);
+
+        // Délier oublie aussi l'état des médias (les fichiers, eux, restent dans la bibliothèque).
+        QVERIFY(m_store->clearAll());
+        QVERIFY(m_store->mediaStates().isEmpty());
     }
 
     void outboxKeepsPublicationsInOrderUntilAnswered()

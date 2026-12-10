@@ -51,6 +51,30 @@ struct SyncServiceState {
     bool isValid() const { return !serviceId.isEmpty(); }
 };
 
+// Où en est un média cité par un service synchronisé.
+struct SyncMediaState {
+    QString mediaId;
+    QString sha256;             // empreinte du fichier local quand elle a été calculée
+    qint64 size = 0;
+    QDateTime modifiedAt;       // date du fichier à ce moment-là : s'il a changé depuis, l'empreinte est à refaire
+    // unknown    : rien de connu
+    // uploaded   : déposé sur le serveur par ce poste (ou déjà présent là-bas, identique)
+    // downloaded : reçu du serveur et ajouté à la bibliothèque
+    // received   : reçu et intègre, en attente du contrôle de lecture (voir pendingPath)
+    // absent     : cité par un service, mais pas (encore) sur le serveur
+    // differs    : le serveur a un autre contenu sous cet identifiant ; non envoyé
+    // refused    : refusé par le serveur ou impossible ici (voir message)
+    // unreadable : reçu, mais ce poste ne sait pas le lire ; non ajouté
+    QString state = QStringLiteral("unknown");
+    QString message;
+    QString pendingPath;
+    int attempts = 0;
+    QDateTime nextAttemptAt;    // pas de nouvel essai avant
+    QDateTime updatedAt;
+
+    bool isValid() const { return !mediaId.isEmpty(); }
+};
+
 // Publication figée dans la file d'envoi.
 struct SyncOperation {
     qint64 seq = 0;
@@ -69,7 +93,7 @@ struct SyncOperation {
     bool isValid() const { return !operationId.isEmpty(); }
 };
 
-// Accès aux tables de synchronisation de la base locale (schéma version 3).
+// Accès aux tables de synchronisation de la base locale (schémas 3 et 4).
 class SyncStore
 {
 public:
@@ -96,6 +120,12 @@ public:
     QList<SyncServiceState> serviceStates() const;
     bool saveServiceState(const SyncServiceState &state);
     bool removeServiceState(const QString &serviceId);
+
+    // --- Médias -----------------------------------------------------------------------
+    SyncMediaState mediaState(const QString &mediaId) const;
+    QList<SyncMediaState> mediaStates() const;
+    bool saveMediaState(const SyncMediaState &state);
+    bool removeMediaState(const QString &mediaId);
 
     // --- File d'envoi -----------------------------------------------------------------
     bool enqueue(SyncOperation &operation);                    // renseigne seq

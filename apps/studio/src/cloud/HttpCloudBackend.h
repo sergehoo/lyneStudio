@@ -36,6 +36,11 @@ public:
     void signOut(DoneCallback done) override;
     void fetchChanges(const SyncLink &link, qint64 cursor, int limit, ChangesCallback done) override;
     void pushOperations(const SyncLink &link, const QList<SyncOperation> &operations, OperationsCallback done) override;
+    void announceAsset(const SyncLink &link, const RemoteAsset &asset, AnnounceCallback done) override;
+    void uploadAsset(const SyncLink &link, const AssetAnnouncement &where, const QString &filePath, const QString &mime, DoneCallback done) override;
+    void completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done) override;
+    void fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done) override;
+    void downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done) override;
 
     // Message signé par le poste pour une requête (exposé pour les essais).
     static QByteArray signedMessage(const QString &installationId, const QByteArray &method, const QString &pathAndQuery,
@@ -57,6 +62,11 @@ private:
     void sessionRequest(const QByteArray &method, const QString &path, const QByteArray &body, ResponseCallback done);
     void signedRequest(const SyncLink &link, const QByteArray &method, const QString &pathAndQuery, const QByteArray &body,
                        const QString &idempotencyKey, ResponseCallback done);
+    // Prépare une requête signée ; renvoie false (et renseigne `error`) si l'adresse ou la clé ne le permettent pas.
+    bool buildSigned(const SyncLink &link, const QByteArray &method, const QString &pathAndQuery, const QByteArray &body,
+                     QNetworkRequest *request, CloudError *error) const;
+    static Response describe(QNetworkReply *reply, const QByteArray &raw);
+    static RemoteAsset assetOf(const QJsonObject &object);
     QString sessionCsrfToken() const;
     void closeSession();
 

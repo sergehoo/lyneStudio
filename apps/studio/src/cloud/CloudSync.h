@@ -3,6 +3,7 @@
 #include "cloud/CloudBackend.h"
 #include "data/Model.h"
 #include "data/SyncStore.h"
+#include "media/MediaProbe.h"
 
 #include <QHash>
 #include <QObject>
@@ -31,7 +32,11 @@ class ServiceDocument;
 //    file locale et y reste jusqu'à la réponse du serveur, même après un
 //    redémarrage ; rejouée, elle n'est jamais appliquée deux fois ;
 //  - un conflit ne détruit rien : le contenu local reste en place, la
-//    révision du serveur est gardée à côté, et l'opérateur choisit.
+//    révision du serveur est gardée à côté, et l'opérateur choisit ;
+//  - les fichiers médias cités par un service voyagent avec lui : déposés
+//    avant sa publication, repris après sa réception, vérifiés (taille,
+//    empreinte, puis lecture réelle) avant d'entrer dans la bibliothèque.
+//    Un média publié ne change plus ; rien n'écrase un fichier du poste.
 class CloudSync : public QObject
 {
     Q_OBJECT
@@ -47,6 +52,8 @@ class CloudSync : public QObject
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString statusText READ statusText NOTIFY changed)
     Q_PROPERTY(QString chipText READ chipText NOTIFY changed)
+    // Ce que le poste est en train de faire pendant une synchronisation (envoi ou réception d'un média…).
+    Q_PROPERTY(QString activity READ activity NOTIFY changed)
     Q_PROPERTY(bool busy READ isBusy NOTIFY changed)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)
     Q_PROPERTY(int attentionCount READ attentionCount NOTIFY changed)
@@ -63,12 +70,19 @@ public:
     static constexpr int kBatchMaxOperations = 50;
     static constexpr int kBatchMaxBytes = 3 * 1024 * 1024;   // sous la limite de 4 Mio du serveur
     static constexpr int kPageSize = 50;
+    static constexpr qint64 kFreeSpaceMargin = 256LL * 1024 * 1024;   // gardé libre après la réception d'un média
 
     CloudSync(Library *library, ServiceDocument *document, CloudBackend *backend, InstallationKeyStore *keys,
               QObject *parent = nullptr);
 
     // Le service ouvert est-il à l'antenne ? (branché sur la session de direct)
     void setOnAirProbe(std::function<bool()> probe) { m_onAir = std::move(probe); }
+    // Contrôle de lecture d'un média reçu, avant son entrée dans la bibliothèque. Par
+    // défaut : le test de décodage réel du poste (MediaProbe).
+    using MediaVerifier = std::function<void(const QString &path, std::function<void(const MediaProbeResult &)> done)>;
+    void setMediaVerifier(MediaVerifier verifier) { m_verify = std::move(verifier); }
+    // L'écran est-il en veille ? (le système ne livre alors aucune image vidéo)
+    void setDisplayAsleepProbe(std::function<bool()> probe) { m_displayAsleep = std::move(probe); }
     // Cadence des synchronisations automatiques ; 0 : seulement à la demande (essais).
     void setIntervals(int normalMs, int firstRetryMs, int maxRetryMs);
     // À appeler une fois l'application prête : reprend la file laissée à l'arrêt.
@@ -85,6 +99,7 @@ public:
     QString status() const;
     QString statusText() const;
     QString chipText() const;
+    QString activity() const { return m_activity; }
     bool isBusy() const { return m_busy; }
     int pendingCount() const;
     int attentionCount() const;
@@ -104,6 +119,10 @@ public:
     // Ce que le poste envoie pour un service : son contenu, sans l'état du
     // direct (« en préparation », « en direct »), qui est propre à chaque poste.
     static QJsonObject manifestOf(const Service &service);
+    // Médias cités par le contenu d'un service (fonds, images, vidéos, éléments média).
+    static QStringList mediaOf(const Service &service);
+    // Nom de fichier sûr pour ranger un média reçu : jamais de chemin, jamais de caractère piégé.
+    static QString safeFileName(const QString &name);
 
     // --- Inscription ---------------------------------------------------------------
     // Le mot de passe sert à ouvrir une session le temps d'inscrire le poste ;
@@ -137,13 +156,32 @@ signals:
 private:
     QVariantMap result(bool ok, const QString &message) const;
     QString checksumOf(const Service &service) const;
-    QString cachedChecksum(const ServiceSummary &summary) const;
     QString stateFor(const SyncServiceState &state, bool pending, const QString &localChecksum) const;
     void reconcileDeletedServices();
     void refresh();
     void schedule(int delayMs);
 
+    struct Cached {
+        int revision = -1;
+        QString checksum;
+        QStringList media;
+    };
+    Cached cached(const ServiceSummary &summary) const;
+    QString mediaNoteFor(const QStringList &mediaIds, bool *warning) const;
+
     void beginCycle();
+    // Médias : dépôt avant la publication des services…
+    void prepareMedia();
+    void uploadNext();
+    void onMediaHashed(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256);
+    void markUploaded(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256);
+    bool mediaRefused(const MediaAsset &asset, qint64 size, const QDateTime &modified, const QString &sha256, const CloudError &error);
+    // … reprise après la réception des services.
+    void fetchMedia();
+    void downloadNext();
+    void verifyReceived(const RemoteAsset &info, const QString &path);
+    void postponeMedia(const QString &mediaId, const QString &message);
+    bool endsCycle(const CloudError &error) const;
     void flush();
     void handleResult(const SyncOperation &operation, const OperationResult &result);
     void pull();
@@ -180,7 +218,15 @@ private:
     QVariantList m_organizations;
     QString m_enrollError;
 
-    mutable QHash<QString, QPair<int, QString>> m_checksums;  // service → (révision locale, empreinte)
+    MediaVerifier m_verify;
+    std::function<bool()> m_displayAsleep;
+    QString m_activity;
+    QStringList m_uploadQueue;
+    QStringList m_downloadQueue;
+    int m_mediaSent = 0;
+    int m_mediaReceived = 0;
+
+    mutable QHash<QString, Cached> m_cache;  // service → empreinte et médias cités, pour sa révision locale
 };
 
 } // namespace lyne

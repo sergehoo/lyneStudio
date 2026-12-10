@@ -25,6 +25,7 @@ struct HttpAnswer {
     QByteArray body = "{}";
     QList<QByteArray> headers;   // lignes complètes, par exemple « Set-Cookie: a=b »
     bool silent = false;         // ne répond jamais (pour essayer le délai d'attente)
+    qint64 declaredLength = -1;  // longueur annoncée, si elle doit différer du corps envoyé (réponse coupée en route)
     QByteArray contentType = "application/json";
 };
 
@@ -74,7 +75,7 @@ public:
                         return;
                     QByteArray response = "HTTP/1.1 " + QByteArray::number(answer.status) + " Essai\r\n";
                     response += "Content-Type: " + answer.contentType + "\r\n";
-                    response += "Content-Length: " + QByteArray::number(answer.body.size()) + "\r\n";
+                    response += "Content-Length: " + QByteArray::number(answer.declaredLength >= 0 ? answer.declaredLength : answer.body.size()) + "\r\n";
                     response += "Connection: close\r\n";
                     for (const QByteArray &line : answer.headers)
                         response += line + "\r\n";

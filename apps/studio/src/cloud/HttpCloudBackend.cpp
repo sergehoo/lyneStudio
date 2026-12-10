@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -140,6 +141,38 @@ void HttpCloudBackend::prepare(QNetworkRequest &request) const
                       QStringLiteral("LyneStudio/%1 (%2)").arg(QCoreApplication::applicationVersion(), QSysInfo::productType()));
 }
 
+HttpCloudBackend::Response HttpCloudBackend::describe(QNetworkReply *reply, const QByteArray &raw)
+{
+    Response response;
+    response.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (response.status == 0) {
+        response.error = transportError(reply);
+        return response;
+    }
+    response.body = QJsonDocument::fromJson(raw).object();
+    response.error.httpStatus = response.status;
+    if (response.status >= 200 && response.status < 300)
+        return response;
+    if (response.status >= 300 && response.status < 400) {
+        response.error.code = QStringLiteral("bad_response");
+        response.error.message = tr("Le serveur a répondu par une redirection (%1) : vérifiez l'adresse, qui doit être en https://")
+                                     .arg(response.status);
+    } else if (response.status >= 500) {
+        response.error.code = QStringLiteral("server_error");
+        response.error.message = tr("Le serveur a rencontré une erreur (%1). Réessai plus tard.").arg(response.status);
+    } else {
+        // Erreur décrite par le serveur (application/problem+json).
+        response.error.code = response.body.value(QStringLiteral("code")).toString();
+        if (response.error.code.isEmpty())
+            response.error.code = QStringLiteral("bad_response");
+        const QString detail = response.body.value(QStringLiteral("detail")).toString();
+        const QString title = response.body.value(QStringLiteral("title")).toString();
+        response.error.message = !detail.isEmpty() ? detail
+            : !title.isEmpty() ? title : tr("Réponse inattendue du serveur (%1).").arg(response.status);
+    }
+    return response;
+}
+
 void HttpCloudBackend::finish(QNetworkReply *reply, ResponseCallback done)
 {
     QPointer<HttpCloudBackend> self(this);
@@ -147,38 +180,7 @@ void HttpCloudBackend::finish(QNetworkReply *reply, ResponseCallback done)
         reply->deleteLater();
         if (!self)
             return;
-        Response response;
-        response.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (response.status == 0) {
-            response.error = transportError(reply);
-            done(response);
-            return;
-        }
-        const QByteArray raw = reply->readAll();
-        response.body = QJsonDocument::fromJson(raw).object();
-        response.error.httpStatus = response.status;
-        if (response.status >= 200 && response.status < 300) {
-            done(response);
-            return;
-        }
-        if (response.status >= 300 && response.status < 400) {
-            response.error.code = QStringLiteral("bad_response");
-            response.error.message = tr("Le serveur a répondu par une redirection (%1) : vérifiez l'adresse, qui doit être en https://")
-                                         .arg(response.status);
-        } else if (response.status >= 500) {
-            response.error.code = QStringLiteral("server_error");
-            response.error.message = tr("Le serveur a rencontré une erreur (%1). Réessai plus tard.").arg(response.status);
-        } else {
-            // Erreur décrite par le serveur (application/problem+json).
-            response.error.code = response.body.value(QStringLiteral("code")).toString();
-            if (response.error.code.isEmpty())
-                response.error.code = QStringLiteral("bad_response");
-            const QString detail = response.body.value(QStringLiteral("detail")).toString();
-            const QString title = response.body.value(QStringLiteral("title")).toString();
-            response.error.message = !detail.isEmpty() ? detail
-                : !title.isEmpty() ? title : tr("Réponse inattendue du serveur (%1).").arg(response.status);
-        }
-        done(response);
+        done(describe(reply, reply->readAll()));
     });
 }
 
@@ -330,16 +332,14 @@ QByteArray HttpCloudBackend::signedMessage(const QString &installationId, const 
     return message;
 }
 
-void HttpCloudBackend::signedRequest(const SyncLink &link, const QByteArray &method, const QString &pathAndQuery,
-                                     const QByteArray &body, const QString &idempotencyKey, ResponseCallback done)
+bool HttpCloudBackend::buildSigned(const SyncLink &link, const QByteArray &method, const QString &pathAndQuery, const QByteArray &body,
+                                   QNetworkRequest *request, CloudError *error) const
 {
-    Response refused;
     QString urlError;
     const QString base = CloudUrl::normalize(link.serverUrl, &urlError);
     if (base.isEmpty()) {
-        refused.error = { QStringLiteral("insecure_url"), 0, urlError };
-        done(refused);
-        return;
+        *error = { QStringLiteral("insecure_url"), 0, urlError };
+        return false;
     }
     const QUrl url(base + pathAndQuery);
     // Ce que le serveur verra et vérifiera : le chemin complet, préfixe compris.
@@ -356,21 +356,32 @@ void HttpCloudBackend::signedRequest(const SyncLink &link, const QByteArray &met
     const QByteArray signature = m_keys ? m_keys->sign(link.keyLabel, signedMessage(link.installationId, method, signedPath, timestamp, nonce, body), &keyError)
                                         : QByteArray();
     if (signature.isEmpty()) {
-        refused.error = { QStringLiteral("key_unavailable"), 0,
-                          tr("La clé de ce poste est inutilisable : %1").arg(keyError.isEmpty() ? tr("clé introuvable") : keyError) };
+        *error = { QStringLiteral("key_unavailable"), 0,
+                   tr("La clé de ce poste est inutilisable : %1").arg(keyError.isEmpty() ? tr("clé introuvable") : keyError) };
+        return false;
+    }
+
+    *request = QNetworkRequest(url);
+    prepare(*request);
+    // Ni cookie envoyé, ni cookie gardé : la signature est la seule preuve.
+    request->setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request->setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request->setRawHeader("X-Lyne-Installation", link.installationId.toLatin1());
+    request->setRawHeader("X-Lyne-Timestamp", timestamp.toLatin1());
+    request->setRawHeader("X-Lyne-Nonce", nonce.toLatin1());
+    request->setRawHeader("X-Lyne-Signature", base64url(signature));
+    return true;
+}
+
+void HttpCloudBackend::signedRequest(const SyncLink &link, const QByteArray &method, const QString &pathAndQuery,
+                                     const QByteArray &body, const QString &idempotencyKey, ResponseCallback done)
+{
+    Response refused;
+    QNetworkRequest request;
+    if (!buildSigned(link, method, pathAndQuery, body, &request, &refused.error)) {
         done(refused);
         return;
     }
-
-    QNetworkRequest request(url);
-    prepare(request);
-    // Ni cookie envoyé, ni cookie gardé : la signature est la seule preuve.
-    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
-    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
-    request.setRawHeader("X-Lyne-Installation", link.installationId.toLatin1());
-    request.setRawHeader("X-Lyne-Timestamp", timestamp.toLatin1());
-    request.setRawHeader("X-Lyne-Nonce", nonce.toLatin1());
-    request.setRawHeader("X-Lyne-Signature", base64url(signature));
     if (!idempotencyKey.isEmpty())
         request.setRawHeader("Idempotency-Key", idempotencyKey.toLatin1());
     if (method != "GET")
@@ -477,6 +488,180 @@ void HttpCloudBackend::pushOperations(const SyncLink &link, const QList<SyncOper
             results.append(result);
         }
         done({}, results);
+    });
+}
+
+// --- Médias ---------------------------------------------------------------------------------------
+
+RemoteAsset HttpCloudBackend::assetOf(const QJsonObject &object)
+{
+    RemoteAsset asset;
+    asset.id = object.value(QStringLiteral("id")).toString();
+    asset.name = object.value(QStringLiteral("name")).toString();
+    asset.kind = object.value(QStringLiteral("kind")).toString();
+    asset.mime = object.value(QStringLiteral("mime")).toString();
+    asset.size = object.value(QStringLiteral("size")).toInteger();
+    asset.sha256 = object.value(QStringLiteral("sha256")).toString();
+    const QJsonObject provenance = object.value(QStringLiteral("provenance")).toObject();
+    asset.source = provenance.value(QStringLiteral("source")).toString();
+    asset.license = provenance.value(QStringLiteral("license")).toString();
+    asset.rightsStatus = provenance.value(QStringLiteral("rights_status")).toString();
+    return asset;
+}
+
+void HttpCloudBackend::announceAsset(const SyncLink &link, const RemoteAsset &asset, AnnounceCallback done)
+{
+    QJsonObject provenance { { QStringLiteral("rights_status"), asset.rightsStatus.isEmpty() ? QStringLiteral("unknown") : asset.rightsStatus } };
+    if (!asset.source.isEmpty())
+        provenance.insert(QStringLiteral("source"), asset.source.left(300));
+    if (!asset.license.isEmpty())
+        provenance.insert(QStringLiteral("license"), asset.license.left(300));
+    const QByteArray body = CanonicalJson::serialize(QJsonObject {
+        { QStringLiteral("id"), asset.id },
+        { QStringLiteral("name"), asset.name.left(200) },
+        { QStringLiteral("kind"), asset.kind },
+        { QStringLiteral("mime"), asset.mime },
+        { QStringLiteral("size"), asset.size },
+        { QStringLiteral("sha256"), asset.sha256 },
+        { QStringLiteral("provenance"), provenance },
+    });
+    const QString path = QStringLiteral("/api/v1/organizations/%1/sync/assets").arg(link.organizationId);
+    signedRequest(link, "POST", path, body, {}, [done](const Response &response) {
+        AssetAnnouncement announcement;
+        if (!response.error.ok()) {
+            done(response.error, announcement);
+            return;
+        }
+        const QString status = response.body.value(QStringLiteral("status")).toString();
+        announcement.present = status == QLatin1String("present");
+        announcement.uploadUrl = response.body.value(QStringLiteral("upload_url")).toString();
+        announcement.uploadMethod = response.body.value(QStringLiteral("upload_method")).toString();
+        if (!announcement.present && (status != QLatin1String("upload") || announcement.uploadUrl.isEmpty())) {
+            done({ QStringLiteral("bad_response"), response.status, tr("Réponse inattendue du serveur (annonce d'un média).") }, announcement);
+            return;
+        }
+        done({}, announcement);
+    });
+}
+
+void HttpCloudBackend::uploadAsset(const SyncLink &link, const AssetAnnouncement &where, const QString &filePath, const QString &mime, DoneCallback done)
+{
+    // Le fichier ne part que vers le serveur auquel ce poste est relié, jamais vers une adresse tierce.
+    const QUrl target(where.uploadUrl);
+    const QUrl base(CloudUrl::normalize(link.serverUrl));
+    if (!target.isValid() || base.isEmpty() || target.scheme() != base.scheme() || target.host() != base.host()
+        || target.port(-1) != base.port(-1)) {
+        done({ QStringLiteral("bad_response"), 0, tr("Le serveur a indiqué une adresse de dépôt qui n'est pas la sienne : rien n'a été envoyé.") });
+        return;
+    }
+    auto *file = new QFile(filePath);
+    if (!file->open(QIODevice::ReadOnly)) {
+        const QString reason = file->errorString();
+        delete file;
+        done({ QStringLiteral("file_unreadable"), 0, tr("Le fichier n'a pas pu être lu : %1").arg(reason) });
+        return;
+    }
+    QNetworkRequest request(target);
+    prepare(request);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, mime);
+    request.setHeader(QNetworkRequest::ContentLengthHeader, file->size());
+    // Le fichier est lu au fil de l'envoi : il n'est jamais chargé en entier en mémoire.
+    QNetworkReply *reply = m_network->sendCustomRequest(request, where.uploadMethod.isEmpty() ? QByteArray("PUT") : where.uploadMethod.toLatin1(), file);
+    file->setParent(reply);
+    finish(reply, [done](const Response &response) { done(response.error); });
+}
+
+void HttpCloudBackend::completeAsset(const SyncLink &link, const QString &assetId, DoneCallback done)
+{
+    const QString path = QStringLiteral("/api/v1/organizations/%1/sync/assets/%2/complete").arg(link.organizationId, assetId);
+    signedRequest(link, "POST", path, "{}", {}, [done](const Response &response) { done(response.error); });
+}
+
+void HttpCloudBackend::fetchAssetInfo(const SyncLink &link, const QString &assetId, AssetCallback done)
+{
+    const QString path = QStringLiteral("/api/v1/organizations/%1/sync/assets/%2").arg(link.organizationId, assetId);
+    signedRequest(link, "GET", path, {}, {}, [done](const Response &response) {
+        if (!response.error.ok()) {
+            done(response.error, {});
+            return;
+        }
+        const RemoteAsset asset = assetOf(response.body);
+        if (asset.id.isEmpty() || asset.sha256.size() != 64 || asset.size <= 0) {
+            done({ QStringLiteral("bad_response"), response.status, tr("Réponse inattendue du serveur (fiche d'un média).") }, {});
+            return;
+        }
+        done({}, asset);
+    });
+}
+
+void HttpCloudBackend::downloadAsset(const SyncLink &link, const QString &assetId, const QString &targetPath, DownloadCallback done)
+{
+    const QString path = QStringLiteral("/api/v1/organizations/%1/sync/assets/%2/content").arg(link.organizationId, assetId);
+    QNetworkRequest request;
+    CloudError refusal;
+    if (!buildSigned(link, "GET", path, {}, &request, &refusal)) {
+        done(refusal, 0, {});
+        return;
+    }
+    request.setRawHeader("Accept", "*/*");
+
+    // État du transfert, partagé par les rappels de la réponse.
+    struct Transfer {
+        QFile file;
+        QCryptographicHash hash { QCryptographicHash::Sha256 };
+        QByteArray refusalBody;     // corps d'une réponse d'erreur, gardé pour en lire le motif
+        qint64 bytes = 0;
+        bool writeFailed = false;
+    };
+    auto transfer = std::make_shared<Transfer>();
+    transfer->file.setFileName(targetPath);
+    if (!transfer->file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        done({ QStringLiteral("file_unwritable"), 0, tr("Le fichier reçu n'a pas pu être écrit : %1").arg(transfer->file.errorString()) }, 0, {});
+        return;
+    }
+
+    QNetworkReply *reply = m_network->get(request);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, transfer] {
+        const QByteArray chunk = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status != 200) {
+            if (transfer->refusalBody.size() < 64 * 1024)
+                transfer->refusalBody += chunk;
+            return;
+        }
+        // Écrit au fil de l'eau : le fichier n'est jamais tenu en entier en mémoire.
+        transfer->hash.addData(chunk);
+        transfer->bytes += chunk.size();
+        if (transfer->file.write(chunk) != chunk.size())
+            transfer->writeFailed = true;
+    });
+    QPointer<HttpCloudBackend> self(this);
+    connect(reply, &QNetworkReply::finished, this, [self, reply, transfer, targetPath, done] {
+        reply->deleteLater();
+        transfer->file.close();
+        if (!self)
+            return;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool complete = status == 200 && reply->error() == QNetworkReply::NoError && !transfer->writeFailed;
+        if (complete) {
+            done({}, transfer->bytes, QString::fromLatin1(transfer->hash.result().toHex()));
+            return;
+        }
+        QFile::remove(targetPath);   // rien de partiel ne reste sur le disque
+        if (transfer->writeFailed) {
+            done({ QStringLiteral("file_unwritable"), 0, tr("Le fichier reçu n'a pas pu être écrit (disque plein ?).") }, 0, {});
+            return;
+        }
+        CloudError error = describe(reply, transfer->refusalBody).error;
+        if (status == 200) {
+            // Réponse commencée puis coupée en route.
+            error = { QStringLiteral("network"), 0, tr("La réception a été interrompue (%1).").arg(reply->errorString()) };
+        } else if (error.ok()) {
+            error = { QStringLiteral("bad_response"), status, tr("Réponse inattendue du serveur (%1).").arg(status) };
+        }
+        done(error, 0, {});
     });
 }
 
