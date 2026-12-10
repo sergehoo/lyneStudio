@@ -6,6 +6,22 @@ set(LYNE_CORE_SOURCES
     src/core/AppInfo.h
     src/core/Journal.h
     src/core/Journal.cpp
+    src/core/TextUtils.h
+    src/core/TextUtils.cpp
+    src/data/Model.h
+    src/data/Model.cpp
+    src/data/Database.h
+    src/data/Database.cpp
+    src/data/Library.h
+    src/data/Library.cpp
+    src/content/BuiltinThemes.h
+    src/content/BuiltinThemes.cpp
+    src/content/SongParser.h
+    src/content/SongParser.cpp
+    src/content/Bible.h
+    src/content/Bible.cpp
+    src/content/SlideBuilder.h
+    src/content/SlideBuilder.cpp
     src/outputs/ScreenManager.h
     src/outputs/ScreenManager.cpp
     src/outputs/OutputRouting.h
@@ -51,7 +67,7 @@ qt_add_library(lyne_studio_core STATIC ${LYNE_CORE_SOURCES})
 target_include_directories(lyne_studio_core PUBLIC src)
 target_compile_definitions(lyne_studio_core PUBLIC LYNE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lyne_studio_core PUBLIC
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql)
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
         "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")

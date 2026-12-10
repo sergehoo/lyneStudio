@@ -15,10 +15,10 @@ if(APPLE)
     set(CMAKE_OBJCXX_STANDARD 20)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS
-    Core Gui Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS
+    Core Gui Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Test)
 
-qt_standard_project_setup(REQUIRES 6.5)
+qt_standard_project_setup(REQUIRES 6.8)
 
 option(LYNE_BUILD_TESTS "Compiler les tests automatiques" ON)
 option(LYNE_BUILD_SIMULATORS "Compiler les simulateurs de matériel" ON)

@@ -1,0 +1,53 @@
+#pragma once
+
+#include "content/Bible.h"
+#include "data/Model.h"
+
+namespace lyne {
+
+// Fabrique les éléments de déroulé et leurs diapositives à partir des
+// contenus de la bibliothèque.
+//
+// Contenu d'une diapositive (voir docs/formats/diapositive.md) :
+//   layout     : lyrics, scripture, announcement, media, countdown, blank
+//   background : { type: "theme" } | { type: "color", color } | { type: "media", mediaId }
+//   objects    : liste d'objets { type: text | image | shape | countdown, role, … }
+//
+// Un objet sans géométrie (x, y, w, h) est placé par le thème au moment du
+// rendu : changer de thème remet donc en page sans rien régénérer.
+namespace SlideBuilder {
+
+struct Options {
+    int maxLinesPerSlide = 4;      // paroles : lignes par diapositive
+    int versesPerSlide = 2;        // versets par diapositive
+    int maxScriptureChars = 300;   // au-delà, on coupe même avant versesPerSlide
+};
+
+// --- Diapositives ----------------------------------------------------------
+QList<Slide> songSlides(const Song &song, const Options &options = {});
+QList<Slide> scriptureSlides(const BibleTranslation &translation, const BibleReference &reference,
+                             const QList<BibleVerse> &verses, const Options &options = {});
+Slide announcementSlide(const QString &title, const QString &body);
+Slide textSlide(const QString &body, const QString &label = {});
+Slide mediaSlide(const MediaAsset &asset);
+Slide countdownSlide(int seconds, const QString &caption);
+Slide blankSlide();
+
+// --- Éléments de déroulé ----------------------------------------------------
+ServiceItem sectionItem(const QString &title);
+ServiceItem songItem(const Song &song, const Options &options = {});
+ServiceItem scriptureItem(const BibleTranslation &translation, const BibleReference &reference,
+                          const QList<BibleVerse> &verses, const Options &options = {});
+ServiceItem announcementItem(const QString &title, const QString &body);
+ServiceItem mediaItem(const MediaAsset &asset);
+ServiceItem countdownItem(int seconds, const QString &caption);
+ServiceItem freeItem(const QString &title);
+
+// Coupe un texte en groupes de lignes équilibrés d'au plus maxLines lignes.
+QList<QStringList> splitLines(const QStringList &lines, int maxLines);
+
+QJsonObject textObject(const QString &role, const QString &text);
+
+} // namespace SlideBuilder
+
+} // namespace lyne
