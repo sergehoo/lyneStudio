@@ -520,6 +520,33 @@ class UploadContentView(View):
         return JsonResponse({"received_bytes": stored.size}, status=200)
 
 
+def complete_asset(asset: LibraryAsset, actor) -> LibraryAsset:
+    """Vérifie la taille et l'empreinte du contenu reçu, puis rend le média disponible.
+
+    L'appelant tient le verrou des changements de l'organisation et la ligne du
+    média. Un contenu qui diffère de l'annonce est supprimé, et le refus dit
+    pourquoi. `actor` est un compte ou un poste.
+    """
+    if asset.status == LibraryAsset.Status.READY:
+        return asset
+    stored = storage().inspect(asset.storage_key)
+    if stored is None:
+        raise Problem(422, "upload_missing", "Contenu non reçu", "Aucun contenu n'a été téléversé pour ce média.")
+    if stored.size != asset.size or stored.sha256 != asset.sha256:
+        storage().delete(asset.storage_key)
+        UploadIntent.objects.filter(asset=asset).update(received_at=None)
+        audit.record("asset.upload_rejected", organization=asset.organization, actor=actor, resource_type="asset",
+                     resource_id=asset.id, outcome="rejected", expected_size=asset.size, received_size=stored.size)
+        raise Problem(422, "checksum_mismatch", "Contenu différent de l'annonce",
+                      "La taille ou l'empreinte du contenu reçu ne correspond pas : il a été supprimé.",
+                      expected_size=asset.size, received_size=stored.size)
+    asset.status = LibraryAsset.Status.READY
+    asset.save(update_fields=["status", "updated_at"])
+    log_change(asset.organization, "asset", asset.id, asset.revision, "created")
+    audit.record("asset.ready", organization=asset.organization, actor=actor, resource_type="asset", resource_id=asset.id)
+    return asset
+
+
 class AssetCompleteView(APIView):
     @extend_schema(parameters=[IDEMPOTENCY_HEADER], request=None, responses={200: AssetSerializer, 422: PROBLEM},
                    description="Vérifie la taille et l'empreinte SHA-256 du contenu reçu, puis rend le média disponible. "
@@ -531,25 +558,7 @@ class AssetCompleteView(APIView):
         asset = LibraryAsset.objects.select_for_update().filter(pk=asset_id, organization=membership.organization).first()
         if asset is None:
             raise Problem(404, "not_found", "Ressource introuvable", "Ce média n'existe pas dans cette organisation.")
-        if asset.status == LibraryAsset.Status.READY:
-            return Response(AssetSerializer(asset).data)
-
-        stored = storage().inspect(asset.storage_key)
-        if stored is None:
-            raise Problem(422, "upload_missing", "Contenu non reçu", "Aucun contenu n'a été téléversé pour ce média.")
-        if stored.size != asset.size or stored.sha256 != asset.sha256:
-            storage().delete(asset.storage_key)
-            UploadIntent.objects.filter(asset=asset).update(received_at=None)
-            audit.record("asset.upload_rejected", organization=asset.organization, actor=request.user, resource_type="asset",
-                         resource_id=asset.id, outcome="rejected", expected_size=asset.size, received_size=stored.size)
-            raise Problem(422, "checksum_mismatch", "Contenu différent de l'annonce",
-                          "La taille ou l'empreinte du contenu reçu ne correspond pas : il a été supprimé.",
-                          expected_size=asset.size, received_size=stored.size)
-        asset.status = LibraryAsset.Status.READY
-        asset.save(update_fields=["status", "updated_at"])
-        log_change(asset.organization, "asset", asset.id, asset.revision, "created")
-        audit.record("asset.ready", organization=asset.organization, actor=request.user, resource_type="asset", resource_id=asset.id)
-        return Response(AssetSerializer(asset).data)
+        return Response(AssetSerializer(complete_asset(asset, request.user)).data)
 
 
 # --- Postes Lyne Studio ----------------------------------------------------------------------------

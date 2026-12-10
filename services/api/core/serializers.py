@@ -220,6 +220,12 @@ class UploadCreateSerializer(serializers.Serializer):
         return {name: str(value[name])[:300] for name in value}
 
 
+class SyncAssetAnnounceSerializer(UploadCreateSerializer):
+    """Annonce d'un média par un poste : son identifiant est celui qu'il porte dans la bibliothèque du poste."""
+
+    id = serializers.UUIDField(help_text="Identifiant du média dans la bibliothèque du poste : le même sur tous les postes.")
+
+
 class UploadIntentSerializer(serializers.Serializer):
     asset = AssetSerializer()
     upload_url = serializers.CharField()

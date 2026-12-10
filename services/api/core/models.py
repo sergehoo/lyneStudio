@@ -193,6 +193,8 @@ class LibraryAsset(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     revision = models.IntegerField(default=1)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    # Renseigné quand le média vient d'un poste Lyne Studio (synchronisation) plutôt que d'un membre.
+    created_by_installation = models.ForeignKey("StudioInstallation", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

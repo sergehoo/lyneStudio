@@ -31,6 +31,10 @@ urlpatterns = [
     # Synchronisation des postes (requêtes signées par la clé du poste)
     path("organizations/<uuid:org_id>/sync/changes", sync.SyncChangesView.as_view(), name="sync-changes"),
     path("organizations/<uuid:org_id>/sync/operations", sync.SyncOperationsView.as_view(), name="sync-operations"),
+    path("organizations/<uuid:org_id>/sync/assets", sync.SyncAssetAnnounceView.as_view(), name="sync-assets"),
+    path("organizations/<uuid:org_id>/sync/assets/<uuid:asset_id>", sync.SyncAssetDetailView.as_view(), name="sync-asset"),
+    path("organizations/<uuid:org_id>/sync/assets/<uuid:asset_id>/complete", sync.SyncAssetCompleteView.as_view(), name="sync-asset-complete"),
+    path("organizations/<uuid:org_id>/sync/assets/<uuid:asset_id>/content", sync.SyncAssetContentView.as_view(), name="sync-asset-content"),
     # Postes Lyne Studio
     path("organizations/<uuid:org_id>/installations", views.InstallationListView.as_view(), name="installations"),
     path("organizations/<uuid:org_id>/installations/<uuid:installation_id>", views.InstallationDetailView.as_view(), name="installation"),

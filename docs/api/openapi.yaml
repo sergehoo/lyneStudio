@@ -728,6 +728,241 @@ paths:
           description: ''
         '404':
           description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/assets:
+    post:
+      operationId: organizations_sync_assets_create
+      description: 'Un poste annonce un média de sa bibliothèque. Réponse 200 `present`
+        : le serveur a déjà ce contenu, rien à envoyer. Réponse 201 `upload` : envoyer
+        le contenu par PUT à l''adresse temporaire, puis appeler « complete ». Un
+        média déjà disponible sous un autre contenu est refusé (409 `asset_content_differs`).'
+      parameters:
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncAssetAnnounceRequest'
+        required: true
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncAssetPresent'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncAssetUpload'
+          description: ''
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+        '413':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/assets/{asset_id}:
+    get:
+      operationId: organizations_sync_assets_retrieve
+      description: 'Fiche d''un média disponible : nom, type, taille, empreinte. 409
+        `asset_not_ready` tant que le poste d''origine n''a pas fini de le déposer.'
+      parameters:
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+          description: ''
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/assets/{asset_id}/complete:
+    post:
+      operationId: organizations_sync_assets_complete_create
+      description: Vérifie la taille et l'empreinte du contenu déposé par le poste,
+        puis rend le média disponible.
+      parameters:
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+          description: ''
+        '422':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+  /api/v1/organizations/{org_id}/sync/assets/{asset_id}/content:
+    get:
+      operationId: organizations_sync_assets_content_retrieve
+      description: Contenu d'un média disponible, envoyé en flux. L'en-tête X-Lyne-Sha256
+        porte son empreinte, que le poste vérifie après réception.
+      parameters:
+      - in: header
+        name: X-Lyne-Installation
+        schema:
+          type: string
+        description: Identifiant du poste inscrit.
+        required: true
+      - in: header
+        name: X-Lyne-Nonce
+        schema:
+          type: string
+        description: Aléa à usage unique.
+        required: true
+      - in: header
+        name: X-Lyne-Signature
+        schema:
+          type: string
+        description: Signature ECDSA P-256 de la requête par la clé du poste.
+        required: true
+      - in: header
+        name: X-Lyne-Timestamp
+        schema:
+          type: string
+        description: Date UTC ISO 8601 de la requête.
+        required: true
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - signatureDuPoste: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '404':
+          description: Erreur au format application/problem+json, avec un `code` stable.
+        '409':
+          description: Erreur au format application/problem+json, avec un `code` stable.
   /api/v1/organizations/{org_id}/sync/changes:
     get:
       operationId: organizations_sync_changes_retrieve
@@ -1502,6 +1737,74 @@ components:
         * `draft` - Draft
         * `published` - Published
         * `archived` - Archived
+    SyncAssetAnnounceRequest:
+      type: object
+      description: 'Annonce d''un média par un poste : son identifiant est celui qu''il
+        porte dans la bibliothèque du poste.'
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        kind:
+          $ref: '#/components/schemas/KindEnum'
+        mime:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: ^[a-z0-9.+-]+/[a-z0-9.+-]+$
+        size:
+          type: integer
+          minimum: 1
+        sha256:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+        provenance:
+          type: object
+          additionalProperties: {}
+        id:
+          type: string
+          format: uuid
+          description: 'Identifiant du média dans la bibliothèque du poste : le même
+            sur tous les postes.'
+      required:
+      - id
+      - kind
+      - mime
+      - name
+      - sha256
+      - size
+    SyncAssetPresent:
+      type: object
+      properties:
+        status:
+          type: string
+        asset:
+          $ref: '#/components/schemas/Asset'
+      required:
+      - asset
+      - status
+    SyncAssetUpload:
+      type: object
+      properties:
+        status:
+          type: string
+        asset:
+          $ref: '#/components/schemas/Asset'
+        upload_url:
+          type: string
+        upload_method:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - asset
+      - expires_at
+      - status
+      - upload_method
+      - upload_url
     SyncBatchRequest:
       type: object
       properties:

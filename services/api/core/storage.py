@@ -58,6 +58,15 @@ class LocalDiskStorage:
                 digest.update(chunk)
         return StoredObject(path.stat().st_size, digest.hexdigest())
 
+    def open_read(self, key: str):
+        """Ouvre le contenu en lecture binaire, pour un envoi en flux ; None s'il n'existe pas."""
+        path = self._path(key)
+        return path.open("rb") if path.is_file() else None
+
+    def size(self, key: str) -> int | None:
+        path = self._path(key)
+        return path.stat().st_size if path.is_file() else None
+
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
 
