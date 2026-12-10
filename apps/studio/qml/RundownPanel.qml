@@ -1,0 +1,294 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import Lyne.Backend
+
+// Déroulé du service : sections et éléments dans l'ordre de passage.
+// Clic : sélectionner. Double-clic : envoyer l'élément à l'antenne.
+// La poignée à gauche réordonne par glisser-déposer.
+Panel {
+    id: root
+
+    title: qsTr("Déroulé")
+    badge: Live.serviceOpen ? qsTr("%n élément(s)", "", Live.rundown.count) : ""
+
+    signal removeRequested(int index, string title)
+
+    function kindColor(kind) {
+        switch (kind) {
+        case "song": return "#5aa9ff"
+        case "bible": return "#c59bff"
+        case "announcement": return "#ffb86b"
+        case "media": return "#5fd3a2"
+        case "countdown": return "#ff8fa3"
+        case "section": return Theme.textDim
+        default: return "#b8c0cc"
+        }
+    }
+
+    function formatDuration(seconds) {
+        if (seconds <= 0)
+            return ""
+        return Math.floor(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + (seconds % 60)
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 8
+
+        // --- Barre d'outils ---------------------------------------------------
+        // Disposition fluide : les boutons passent à la ligne quand le panneau est étroit.
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            LButton {
+                text: qsTr("Section")
+                hint: qsTr("Ajouter un titre de section après l'élément sélectionné")
+                enabled: Live.serviceOpen
+                disabledReason: qsTr("Ouvrez ou créez d'abord un service")
+                onClicked: Studio.addSection(qsTr("Nouvelle section"))
+            }
+
+            LButton {
+                text: qsTr("Libre")
+                hint: qsTr("Ajouter un élément libre avec une diapositive vide")
+                enabled: Live.serviceOpen
+                disabledReason: qsTr("Ouvrez ou créez d'abord un service")
+                onClicked: Studio.addFreeItem(qsTr("Élément libre"))
+            }
+
+            LButton {
+                text: "▲"
+                implicitWidth: 30
+                hint: qsTr("Monter l'élément sélectionné")
+                enabled: Live.selectedItem > 0
+                disabledReason: qsTr("Sélectionnez un élément qui n'est pas déjà en tête")
+                onClicked: Studio.moveItem(Live.selectedItem, Live.selectedItem - 1)
+            }
+
+            LButton {
+                text: "▼"
+                implicitWidth: 30
+                hint: qsTr("Descendre l'élément sélectionné")
+                enabled: Live.selectedItem >= 0 && Live.selectedItem < Live.rundown.count - 1
+                disabledReason: qsTr("Sélectionnez un élément qui n'est pas déjà en fin de déroulé")
+                onClicked: Studio.moveItem(Live.selectedItem, Live.selectedItem + 1)
+            }
+
+            LButton {
+                text: qsTr("Dupliquer")
+                enabled: Live.selectedItem >= 0
+                disabledReason: qsTr("Sélectionnez un élément")
+                onClicked: Studio.duplicateItem(Live.selectedItem)
+            }
+
+            LButton {
+                text: qsTr("Supprimer")
+                hint: qsTr("Retirer du déroulé (annulable avec Édition > Annuler)")
+                enabled: Live.selectedItem >= 0
+                disabledReason: qsTr("Sélectionnez un élément")
+                onClicked: root.removeRequested(Live.selectedItem, Live.selectedItemTitle)
+            }
+        }
+
+        // --- Liste ---------------------------------------------------------------
+        ListView {
+            id: list
+            objectName: "rundownList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 4
+            model: Live.rundown
+            boundsBehavior: Flickable.StopAtBounds
+
+            // Position de défilement conservée quand la liste est reconstruite.
+            property real savedY: 0
+            Connections {
+                target: Live.rundown
+                function onModelAboutToBeReset() { list.savedY = list.contentY }
+                function onModelReset() { list.contentY = Math.min(list.savedY, Math.max(0, list.contentHeight - list.height)) }
+            }
+
+            ScrollBar.vertical: ScrollBar { }
+
+            // Indicateur de dépôt pendant un réordonnancement.
+            property int dropIndex: -1
+
+            delegate: Item {
+                id: row
+
+                required property int index
+                required property string kind
+                required property string kindLabel
+                required property string title
+                required property bool hidden
+                required property int slideCount
+                required property int duration
+                required property bool live
+                required property bool next
+                required property bool selected
+                required property string warning
+
+                readonly property bool isSection: kind === "section"
+
+                width: list.width - 10
+                height: isSection ? 30 : 46
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius
+                    opacity: row.hidden ? 0.45 : 1
+                    color: row.selected ? Qt.rgba(Theme.selection.r, Theme.selection.g, Theme.selection.b, 0.22)
+                                        : (row.isSection ? "transparent" : Theme.panelAlt)
+                    border.width: row.live || row.next ? 2 : 1
+                    border.color: row.live ? Theme.live
+                                           : (row.next ? Theme.preview
+                                                       : (row.selected ? Theme.selection
+                                                                       : (row.isSection ? "transparent" : Theme.border)))
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        // Poignée de réordonnancement.
+                        Item {
+                            Layout.preferredWidth: 16
+                            Layout.fillHeight: true
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "⋮⋮"
+                                color: Theme.textDim
+                                font.pixelSize: 11
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.OpenHandCursor
+                                preventStealing: true
+                                onPositionChanged: (mouse) => {
+                                    if (!pressed)
+                                        return
+                                    const point = mapToItem(list.contentItem, mouse.x, mouse.y)
+                                    const target = list.indexAt(10, point.y)
+                                    list.dropIndex = target >= 0 ? target : list.count - 1
+                                }
+                                onReleased: {
+                                    const target = list.dropIndex
+                                    list.dropIndex = -1
+                                    if (target >= 0 && target !== row.index)
+                                        Studio.moveItem(row.index, target)
+                                }
+                                onCanceled: list.dropIndex = -1
+                            }
+                        }
+
+                        Rectangle {
+                            visible: !row.isSection
+                            Layout.preferredWidth: 4
+                            Layout.preferredHeight: 28
+                            radius: 2
+                            color: root.kindColor(row.kind)
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: row.title
+                                color: row.isSection ? Theme.textDim : Theme.text
+                                font.pixelSize: row.isSection ? Theme.fontSmall : Theme.fontBase
+                                font.weight: Font.DemiBold
+                                font.capitalization: row.isSection ? Font.AllUppercase : Font.MixedCase
+                                font.letterSpacing: row.isSection ? 1 : 0
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: !row.isSection
+                                elide: Text.ElideRight
+                                font.pixelSize: Theme.fontSmall
+                                color: row.warning.length > 0 ? Theme.error : Theme.textDim
+                                text: row.warning.length > 0
+                                      ? row.warning
+                                      : row.kindLabel + qsTr(" · %n diapo(s)", "", row.slideCount)
+                                        + (row.duration > 0 ? " · " + root.formatDuration(row.duration) : "")
+                                        + (row.hidden ? qsTr(" · masqué") : "")
+                            }
+                        }
+
+                        Text {
+                            visible: row.live || row.next
+                            text: row.live ? (Live.rehearsal ? qsTr("RÉPÉT.") : qsTr("DIRECT")) : qsTr("SUIVANT")
+                            color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : Theme.preview
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                        }
+                    }
+                }
+
+                // Trait d'insertion pendant un glisser-déposer.
+                Rectangle {
+                    visible: list.dropIndex === row.index
+                    width: parent.width
+                    height: 2
+                    y: -3
+                    color: Theme.selection
+                }
+
+                TapHandler {
+                    onTapped: Live.selectItem(row.index)
+                    onDoubleTapped: {
+                        if (!row.isSection)
+                            Live.goToItem(row.index)
+                    }
+                }
+            }
+
+            // Dépôt d'un contenu glissé depuis la bibliothèque.
+            DropArea {
+                anchors.fill: parent
+                keys: ["application/x-lyne-library"]
+                onDropped: (drop) => {
+                    const payload = JSON.parse(drop.getDataAsString("application/x-lyne-library"))
+                    const point = mapToItem(list.contentItem, drop.x, drop.y)
+                    const target = list.indexAt(10, point.y)
+                    if (target >= 0)
+                        Live.selectItem(target)   // l'ajout se place après l'élément survolé
+                    switch (payload.kind) {
+                    case "song":
+                        Studio.addSong(payload.id)
+                        break
+                    case "media":
+                        Studio.addMedia(payload.id)
+                        break
+                    case "scripture":
+                        Studio.addScripture(payload.translationId, payload.reference)
+                        break
+                    }
+                    drop.accept(Qt.CopyAction)
+                }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 30
+                visible: list.count === 0
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: Theme.textDim
+                font.pixelSize: Theme.fontBase
+                text: Live.serviceOpen
+                      ? qsTr("Déroulé vide. Ajoutez un chant, un passage biblique, un média ou une annonce depuis la bibliothèque.")
+                      : qsTr("Aucun service ouvert. Créez-en un avec « Nouveau service ».")
+            }
+        }
+    }
+}

@@ -8,6 +8,14 @@ set(LYNE_CORE_SOURCES
     src/core/Journal.cpp
     src/core/TextUtils.h
     src/core/TextUtils.cpp
+    src/core/VariantListModel.h
+    src/core/VariantListModel.cpp
+    src/core/SystemMonitor.h
+    src/core/SystemMonitor.cpp
+    src/core/ShortcutSettings.h
+    src/core/ShortcutSettings.cpp
+    src/app/StudioController.h
+    src/app/StudioController.cpp
     src/data/Model.h
     src/data/Model.cpp
     src/data/Database.h
@@ -29,8 +37,16 @@ set(LYNE_CORE_SOURCES
     src/outputs/OutputController.h
     src/outputs/OutputController.cpp
     src/outputs/NativeWindowTools.h
-    src/presentation/LiveState.h
-    src/presentation/LiveState.cpp
+    src/outputs/StageDisplay.h
+    src/outputs/StageDisplay.cpp
+    src/outputs/ScreenConfig.h
+    src/outputs/ScreenConfig.cpp
+    src/presentation/SlideResolver.h
+    src/presentation/SlideResolver.cpp
+    src/presentation/ServiceDocument.h
+    src/presentation/ServiceDocument.cpp
+    src/presentation/LiveSession.h
+    src/presentation/LiveSession.cpp
     src/media/MediaCapabilities.h
     src/media/MediaCapabilities.cpp
     src/media/MediaProbe.h
@@ -39,6 +55,8 @@ set(LYNE_CORE_SOURCES
     src/media/MediaEngine.cpp
     src/media/MediaLab.h
     src/media/MediaLab.cpp
+    src/media/MediaImporter.h
+    src/media/MediaImporter.cpp
     src/media/NativeMediaInspector.h
     src/control/LocalControlServer.h
     src/control/LocalControlServer.cpp
@@ -67,7 +85,7 @@ qt_add_library(lyne_studio_core STATIC ${LYNE_CORE_SOURCES})
 target_include_directories(lyne_studio_core PUBLIC src)
 target_compile_definitions(lyne_studio_core PUBLIC LYNE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lyne_studio_core PUBLIC
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent)
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
         "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox")
@@ -84,23 +102,49 @@ qt_add_executable(lyne-studio
 )
 
 set(LYNE_QML_FILES
-    qml/Main.qml
-    qml/Theme.qml
-    qml/LButton.qml
-    qml/LField.qml
-    qml/LComboBox.qml
-    qml/Panel.qml
-    qml/TestPattern.qml
-    qml/SlideSurface.qml
-    qml/OutputView.qml
-    qml/IdentifyOverlay.qml
-    qml/ScreensPanel.qml
-    qml/LivePanel.qml
-    qml/MediaPanel.qml
-    qml/DevicesPanel.qml
+    qml/AvDialog.qml
+    qml/BoundArea.qml
+    qml/BoundField.qml
+    qml/CommandBar.qml
+    qml/ConfirmDialog.qml
     qml/ControlPanel.qml
-    qml/ObsPanel.qml
+    qml/DevicesPanel.qml
+    qml/IdentifyOverlay.qml
+    qml/InspectorPanel.qml
     qml/JournalPanel.qml
+    qml/LButton.qml
+    qml/LCheck.qml
+    qml/LComboBox.qml
+    qml/LDialog.qml
+    qml/LField.qml
+    qml/LTextArea.qml
+    qml/LibBible.qml
+    qml/LibDevices.qml
+    qml/LibMedia.qml
+    qml/LibQuick.qml
+    qml/LibServices.qml
+    qml/LibSongs.qml
+    qml/LibThemes.qml
+    qml/LibraryPanel.qml
+    qml/LibraryRow.qml
+    qml/Main.qml
+    qml/ObsPanel.qml
+    qml/OutputView.qml
+    qml/Panel.qml
+    qml/PreviewPanel.qml
+    qml/PromptDialog.qml
+    qml/RundownPanel.qml
+    qml/ScreenConfigDialog.qml
+    qml/ShortcutsDialog.qml
+    qml/SlideLayer.qml
+    qml/SlideView.qml
+    qml/SlidesPanel.qml
+    qml/SongDialog.qml
+    qml/StageView.qml
+    qml/TestPattern.qml
+    qml/TestView.qml
+    qml/Theme.qml
+    qml/TopBar.qml
 )
 
 # Les fichiers QML sont rangés à plat dans le module : ils voisinent ainsi avec

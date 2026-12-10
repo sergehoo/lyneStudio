@@ -1,18 +1,24 @@
 #include "selftest/SelfTest.h"
 
+#include "app/StudioController.h"
 #include "control/LocalControlServer.h"
 #include "core/Journal.h"
+#include "core/ShortcutSettings.h"
+#include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
 #include "hardware/encoders/ObsWebSocketAdapter.h"
 #include "media/MediaCapabilities.h"
 #include "media/MediaEngine.h"
-#include "media/MediaProbe.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
+#include "outputs/ScreenConfig.h"
 #include "outputs/ScreenManager.h"
-#include "presentation/LiveState.h"
+#include "outputs/StageDisplay.h"
+#include "presentation/LiveSession.h"
+#include "presentation/ServiceDocument.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -63,47 +69,62 @@ QString rectText(const QRect &rect)
     return QStringLiteral("%1,%2 %3x%4").arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height());
 }
 
-QString visibilityText(QWindow::Visibility visibility)
-{
-    switch (visibility) {
-    case QWindow::Hidden:
-        return QStringLiteral("hidden");
-    case QWindow::Windowed:
-        return QStringLiteral("windowed");
-    case QWindow::Minimized:
-        return QStringLiteral("minimized");
-    case QWindow::Maximized:
-        return QStringLiteral("maximized");
-    case QWindow::FullScreen:
-        return QStringLiteral("fullscreen");
-    case QWindow::AutomaticVisibility:
-        break;
-    }
-    return QStringLiteral("automatic");
-}
-
-// Luminosité d'une capture, mesurée sur une grille de points en ignorant les
-// bords : sert à distinguer un écran noir d'un contenu affiché.
-void analyse(const QImage &image, double *meanLuma, int *maxChannel)
+// Luminosité maximale relevée sur une grille de points, bords exclus : sert
+// à distinguer un écran noir d'un contenu affiché.
+int brightest(const QImage &image)
 {
     constexpr int kGrid = 32;
-    double sum = 0.0;
     int peak = 0;
-    int count = 0;
     for (int gy = 1; gy < kGrid; ++gy) {
         for (int gx = 1; gx < kGrid; ++gx) {
             const QRgb pixel = image.pixel(image.width() * gx / kGrid, image.height() * gy / kGrid);
-            sum += 0.2126 * qRed(pixel) + 0.7152 * qGreen(pixel) + 0.0722 * qBlue(pixel);
             peak = qMax(peak, qMax(qRed(pixel), qMax(qGreen(pixel), qBlue(pixel))));
-            ++count;
         }
     }
-    *meanLuma = count ? sum / count : 0.0;
-    *maxChannel = peak;
+    return peak;
 }
 
-constexpr int kBlackThreshold = 10;   // au plus : c'est du noir
-constexpr int kContentThreshold = 60; // au moins : quelque chose est affiché
+// Écart moyen entre deux captures ramenées à la même petite taille (0 : identiques).
+double difference(const QImage &a, const QImage &b)
+{
+    if (a.isNull() || b.isNull())
+        return 255.0;
+    const QSize size(96, 54);
+    const QImage left = a.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    const QImage right = b.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    double sum = 0.0;
+    for (int y = 0; y < size.height(); ++y) {
+        for (int x = 0; x < size.width(); ++x) {
+            const QRgb p = left.pixel(x, y);
+            const QRgb q = right.pixel(x, y);
+            sum += qAbs(qRed(p) - qRed(q)) + qAbs(qGreen(p) - qGreen(q)) + qAbs(qBlue(p) - qBlue(q));
+        }
+    }
+    return sum / (size.width() * size.height() * 3.0);
+}
+
+QByteArray fileHash(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(&file);
+    return hash.result().toHex();
+}
+
+QStringList kindsOf(const Service &service)
+{
+    QStringList kinds;
+    for (const ServiceItem &item : service.items)
+        kinds << item.kind;
+    return kinds;
+}
+
+constexpr int kBlackThreshold = 10;
+constexpr int kContentThreshold = 60;
+constexpr double kSameImage = 1.0;       // au plus : deux captures identiques
+constexpr double kDifferentImage = 4.0;  // au moins : deux contenus différents
 
 } // namespace
 
@@ -118,120 +139,141 @@ void SelfTest::record(const QString &name, bool ok, const QJsonObject &details)
 {
     if (!ok)
         ++m_failures;
-    m_steps.append(QJsonObject {
-        { QStringLiteral("name"), name },
-        { QStringLiteral("ok"), ok },
-        { QStringLiteral("details"), details },
-    });
+    m_steps.append(QJsonObject { { QStringLiteral("name"), name }, { QStringLiteral("ok"), ok }, { QStringLiteral("details"), details } });
     out() << (ok ? "[OK]    " : "[ÉCHEC] ") << name << '\n' << Qt::flush;
 }
 
-QString SelfTest::targetScreenId() const
+void SelfTest::skip(const QString &name, const QString &reason)
 {
-    if (m_options.screenFilter.isEmpty())
-        return m_ctx.screens->primaryId();
+    m_skipped.append(QJsonObject { { QStringLiteral("name"), name }, { QStringLiteral("reason"), reason } });
+    out() << "[NON ESSAYÉ] " << name << " — " << reason << '\n' << Qt::flush;
+}
+
+QImage SelfTest::capture(QQuickWindow *window, const QString &fileName, QJsonObject *details)
+{
+    if (!window) {
+        details->insert(QStringLiteral("captureError"), QStringLiteral("fenêtre absente"));
+        return {};
+    }
+    const QImage image = window->grabWindow();
+    if (image.isNull()) {
+        details->insert(QStringLiteral("captureError"), QStringLiteral("capture vide"));
+        return {};
+    }
+    if (!fileName.isEmpty()) {
+        image.save(QDir(m_options.outputDir).filePath(fileName));
+        details->insert(QStringLiteral("capture"), fileName);
+    }
+    details->insert(QStringLiteral("brightest"), brightest(image));
+    return image;
+}
+
+QString SelfTest::sample(const QString &relativePath) const
+{
+    return QDir(m_options.samplesDir).filePath(relativePath);
+}
+
+QString SelfTest::screenIdMatching(const QString &filter) const
+{
+    if (filter.isEmpty())
+        return {};
     const auto screens = m_ctx.screens->screens();
     for (const ScreenInfo &info : screens) {
-        if (info.name.contains(m_options.screenFilter, Qt::CaseInsensitive))
+        if (info.name.contains(filter, Qt::CaseInsensitive))
             return info.id;
     }
     return {};
 }
 
-bool SelfTest::grab(QQuickWindow *window, const QString &fileName, QJsonObject *details)
+void SelfTest::showLibraryTab(int index)
 {
-    if (!window) {
-        details->insert(QStringLiteral("captureError"), QStringLiteral("fenêtre absente"));
-        return false;
-    }
-
-    const QImage image = window->grabWindow();
-    if (image.isNull()) {
-        details->insert(QStringLiteral("captureError"), QStringLiteral("capture vide"));
-        return false;
-    }
-
-    double meanLuma = 0.0;
-    int maxChannel = 0;
-    analyse(image, &meanLuma, &maxChannel);
-
-    const QString path = QDir(m_options.outputDir).filePath(fileName);
-    const bool saved = image.save(path);
-    details->insert(QStringLiteral("capture"), fileName);
-    details->insert(QStringLiteral("captureSize"), QStringLiteral("%1x%2").arg(image.width()).arg(image.height()));
-    details->insert(QStringLiteral("meanLuma"), qRound(meanLuma * 10.0) / 10.0);
-    details->insert(QStringLiteral("maxChannel"), maxChannel);
-    return saved;
+    if (QObject *tabs = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("libraryTabs")))
+        tabs->setProperty("current", index);
+    pump(350);
 }
 
-bool SelfTest::openOutput(const QString &mode, QJsonObject *details)
+bool SelfTest::importMedia(const QString &path, bool copy, QString *mediaId, QString *message)
 {
-    const QString id = targetScreenId();
-    if (id.isEmpty()) {
-        details->insert(QStringLiteral("error"), QStringLiteral("écran cible introuvable : %1").arg(m_options.screenFilter));
-        return false;
-    }
-    if (!m_ctx.output->open(id, mode)) {
-        details->insert(QStringLiteral("error"), QStringLiteral("ouverture de la sortie refusée"));
-        return false;
-    }
+    bool done = false;
+    bool success = false;
+    const auto connection = connect(m_ctx.studio->importer(), &MediaImporter::finished, this,
+                                    [&](bool ok, const QString &text, const QString &id) {
+                                        done = true;
+                                        success = ok;
+                                        *message = text;
+                                        *mediaId = id;
+                                    });
+    m_ctx.studio->importer()->importFile(QUrl::fromLocalFile(path), QStringLiteral("owned"), copy);
+    waitUntil([&] { return done; }, 20000);
+    disconnect(connection);
+    return done && success;
+}
 
-    if (!waitUntil([this] { return m_ctx.output->view() && m_ctx.output->view()->isExposed(); }, 5000)) {
-        details->insert(QStringLiteral("error"), QStringLiteral("la fenêtre de sortie n'a jamais été exposée"));
-        return false;
+int SelfTest::itemIndexOfKind(const QString &kind, int occurrence) const
+{
+    const auto &items = m_ctx.document->service().items;
+    for (int i = 0; i < items.size(); ++i) {
+        if (items.at(i).kind == kind && occurrence-- == 0)
+            return i;
     }
-    // On attend que le contrôleur ait vérifié le placement (le plein écran
-    // système de macOS s'installe avec une animation).
-    pump(mode == QLatin1String("native") ? 3000 : 900);
+    return -1;
+}
 
-    QQuickView *view = m_ctx.output->view();
-    QScreen *screen = m_ctx.screens->screenById(id);
-    if (!view && !m_ctx.output->isActive() && !m_ctx.output->lastError().isEmpty()) {
-        // Le contrôleur a refermé la sortie plutôt que de la laisser sur un autre écran.
-        details->insert(QStringLiteral("refusedSafely"), true);
-        details->insert(QStringLiteral("error"), m_ctx.output->lastError());
-        return false;
-    }
-    if (!view || !screen) {
-        details->insert(QStringLiteral("error"), QStringLiteral("fenêtre ou écran disparu pendant l'ouverture"));
-        return false;
-    }
-
-    details->insert(QStringLiteral("screen"), screen->name());
-    details->insert(QStringLiteral("mode"), mode);
-    details->insert(QStringLiteral("windowGeometry"), rectText(view->geometry()));
-    details->insert(QStringLiteral("screenGeometry"), rectText(screen->geometry()));
-    details->insert(QStringLiteral("windowScreen"), view->screen() ? view->screen()->name() : QString());
-    details->insert(QStringLiteral("visibility"), visibilityText(view->visibility()));
-    details->insert(QStringLiteral("nativeWindowLevel"), int(native::windowLevel(view)));
-    return true;
+QQuickWindow *SelfTest::audienceWindow() const
+{
+    return m_ctx.audienceOutput->view();
 }
 
 void SelfTest::run()
 {
     QDir().mkpath(m_options.outputDir);
-    out() << "Autotest Lyne Studio — résultats dans " << m_options.outputDir << '\n' << Qt::flush;
+    out() << "Autotest Lyne Studio (" << m_options.phase << ") — résultats dans " << m_options.outputDir << '\n' << Qt::flush;
+
+    if (!m_ctx.library->isOpen()) {
+        record(QStringLiteral("Bibliothèque locale ouverte"), false, { { QStringLiteral("error"), m_ctx.library->lastError() } });
+        finish();
+        return;
+    }
+
+    if (m_options.phase == QLatin1String("reopen")) {
+        stepVerifyAfterRestart();
+        finish();
+        return;
+    }
 
     stepEnvironment();
-    stepMainWindow();
-    stepOutputModeList();
-    stepWindowedOutput();
-    stepNavigation();
-    stepBlackAndSafety();
-    stepPattern();
-    stepMedia();
-    stepMissingMedia();
-    m_ctx.output->close();
-    pump(300);
-    stepControlServer();
-    stepSerialPorts();
-    stepObs();
-    stepFullscreen();
-    stepMisplacedOutput();
-    stepHotplug();
+    stepEmptyWindow();
+    stepBuildService();
 
-    m_ctx.output->close();
-    pump(300);
+    if (m_options.phase == QLatin1String("prepare")) {
+        stepPrepareForRestart();
+        finish();
+        return;
+    }
+
+    stepCloseAndReopenInProcess();
+    stepScreenConfiguration();
+    stepPreviewAndLive();
+    stepBlackAndSafety();
+    stepStageDisplay();
+    stepVideo();
+    stepMissingMedia();
+    stepUnsupportedMedia();
+    stepRehearsal();
+    stepUndo();
+    stepInspectorAndThemes();
+    stepShortcuts();
+    stepControlServer();
+    stepObs();
+    stepHotplug();
+    finish();
+}
+
+void SelfTest::finish()
+{
+    m_ctx.audienceOutput->close();
+    m_ctx.stageOutput->close();
+    pump(400);
 
     QJsonArray journal;
     if (auto *log = Journal::instance()) {
@@ -247,22 +289,27 @@ void SelfTest::run()
 
     const QJsonObject report {
         { QStringLiteral("generatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate) },
-        { QStringLiteral("application"), QCoreApplication::applicationName() },
+        { QStringLiteral("phase"), m_options.phase },
         { QStringLiteral("version"), QCoreApplication::applicationVersion() },
         { QStringLiteral("total"), m_steps.size() },
         { QStringLiteral("failures"), m_failures },
         { QStringLiteral("steps"), m_steps },
+        { QStringLiteral("skipped"), m_skipped },
         { QStringLiteral("journal"), journal },
     };
 
-    QFile file(QDir(m_options.outputDir).filePath(QStringLiteral("rapport.json")));
+    const QString name = m_options.phase == QLatin1String("all") ? QStringLiteral("rapport.json")
+                                                                  : QStringLiteral("rapport-%1.json").arg(m_options.phase);
+    QFile file(QDir(m_options.outputDir).filePath(name));
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         file.write(QJsonDocument(report).toJson(QJsonDocument::Indented));
 
-    out() << '\n' << m_steps.size() << " essais, " << m_failures << " échec(s). Rapport : " << file.fileName() << '\n'
-          << Qt::flush;
+    out() << '\n' << m_steps.size() << " essais, " << m_failures << " échec(s), " << m_skipped.size()
+          << " non essayé(s). Rapport : " << file.fileName() << '\n' << Qt::flush;
     QCoreApplication::exit(m_failures == 0 ? 0 : 1);
 }
+
+// --- Environnement --------------------------------------------------------------------
 
 void SelfTest::stepEnvironment()
 {
@@ -271,257 +318,569 @@ void SelfTest::stepEnvironment()
     for (const ScreenInfo &info : infos) {
         screens.append(QJsonObject {
             { QStringLiteral("name"), info.name },
-            { QStringLiteral("manufacturer"), info.manufacturer },
-            { QStringLiteral("model"), info.model },
-            { QStringLiteral("serialNumber"), info.serialNumber },
             { QStringLiteral("resolution"), info.resolutionText() },
             { QStringLiteral("geometry"), rectText(info.geometry) },
             { QStringLiteral("primary"), info.primary },
         });
     }
-
-    record(QStringLiteral("Environnement et détection des écrans"), !infos.isEmpty(), {
+    record(QStringLiteral("Environnement, bibliothèque locale et écrans"), !infos.isEmpty(), {
         { QStringLiteral("system"), QSysInfo::prettyProductName() },
-        { QStringLiteral("kernel"), QSysInfo::kernelVersion() },
         { QStringLiteral("cpuArchitecture"), QSysInfo::currentCpuArchitecture() },
         { QStringLiteral("qtVersion"), QString::fromLatin1(qVersion()) },
+        { QStringLiteral("schemaVersion"), m_ctx.library->database().schemaVersion() },
         { QStringLiteral("screens"), screens },
         { QStringLiteral("mediaCapabilities"), m_ctx.capabilities->toJson() },
     });
 }
 
-void SelfTest::stepMainWindow()
+void SelfTest::stepEmptyWindow()
 {
-    pump(700);
+    pump(600);
     QJsonObject details;
-    const bool ok = grab(m_ctx.mainWindow, QStringLiteral("00-regie.png"), &details)
-        && details.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold;
-    record(QStringLiteral("Fenêtre de régie chargée et rendue"), ok, details);
+    const QImage image = capture(m_ctx.mainWindow, QStringLiteral("00-regie-vide.png"), &details);
+    record(QStringLiteral("Fenêtre de régie chargée, sans service"),
+           !image.isNull() && brightest(image) > kContentThreshold && !m_ctx.live->isServiceOpen(), details);
 }
 
-void SelfTest::showTab(int index)
+// --- Critères 1 et 2 : créer un service et son déroulé ---------------------------------
+
+void SelfTest::stepBuildService()
 {
-    if (QObject *tabs = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("sideTabs")))
-        tabs->setProperty("currentIndex", index);
-    pump(350);
+    QJsonObject details;
+    bool ok = m_ctx.studio->newService(QStringLiteral("Culte d'essai — autotest"));
+
+    // Traduction biblique d'exemple (texte fictif), au format documenté.
+    const QVariantMap bible = m_ctx.studio->importBible(QUrl::fromLocalFile(sample(QStringLiteral("bible/exemple.lyne-bible.json"))));
+    details.insert(QStringLiteral("bibleImport"), QJsonObject::fromVariantMap(bible));
+    ok = ok && bible.value(QStringLiteral("ok")).toBool();
+    const QString translationId = bible.value(QStringLiteral("translationId")).toString();
+
+    // Chant importé depuis un fichier texte.
+    const QVariantMap text = m_ctx.studio->readTextFile(QUrl::fromLocalFile(sample(QStringLiteral("chants/chant-exemple.txt"))));
+    const QVariantMap song = m_ctx.studio->saveSong({}, text.value(QStringLiteral("text")).toString(), QStringLiteral("owned"));
+    details.insert(QStringLiteral("songImport"), QJsonObject::fromVariantMap(song));
+    ok = ok && song.value(QStringLiteral("ok")).toBool();
+    m_songId = song.value(QStringLiteral("songId")).toString();
+
+    // Médias : chacun passe un test de décodage ; la vidéo est copiée dans la bibliothèque.
+    QString message;
+    const bool imageOk = importMedia(sample(QStringLiteral("media/lyne-mire.png")), false, &m_imageId, &message);
+    details.insert(QStringLiteral("imageImport"), message);
+    const bool videoOk = importMedia(sample(QStringLiteral("media/lyne-mire-h264-aac.mp4")), true, &m_videoId, &message);
+    details.insert(QStringLiteral("videoImport"), message);
+    const MediaAsset video = m_ctx.library->mediaAsset(m_videoId);
+    const bool videoCopied = video.managed && video.path.startsWith(m_ctx.library->mediaDirectory()) && video.exists();
+    details.insert(QStringLiteral("videoCopiedIntoLibrary"), videoCopied);
+    details.insert(QStringLiteral("videoCodec"), video.videoCodec);
+    ok = ok && imageOk && videoOk && videoCopied;
+
+    // Déroulé : chaque ajout se place après l'élément sélectionné.
+    ok = ok && m_ctx.studio->addSection(QStringLiteral("Accueil")) == 0;
+    ok = ok && m_ctx.studio->addCountdown(90, QStringLiteral("Le culte commence bientôt")) == 1;
+    ok = ok && m_ctx.studio->addSection(QStringLiteral("Louange")) == 2;
+    ok = ok && m_ctx.studio->addSong(m_songId) == 3;
+    ok = ok && m_ctx.studio->addScripture(translationId, QStringLiteral("Jean 3:16-18")) == 4;
+    ok = ok && m_ctx.studio->addMedia(m_imageId) == 5;
+    ok = ok && m_ctx.studio->addMedia(m_videoId) == 6;
+    ok = ok && m_ctx.studio->addAnnouncement(QStringLiteral("Repas partagé"), QStringLiteral("Dimanche prochain à midi\ndans la grande salle")) == 7;
+
+    const Service &service = m_ctx.document->service();
+    const QStringList expected { QStringLiteral("section"), QStringLiteral("countdown"), QStringLiteral("section"),
+                                 QStringLiteral("song"), QStringLiteral("bible"), QStringLiteral("media"),
+                                 QStringLiteral("media"), QStringLiteral("announcement") };
+    ok = ok && kindsOf(service) == expected;
+    details.insert(QStringLiteral("kinds"), QJsonArray::fromStringList(kindsOf(service)));
+    details.insert(QStringLiteral("totalSlides"), service.totalSlides());
+    ok = ok && service.items.value(3).slides.size() == 5 && service.items.value(4).slides.size() == 2;
+
+    // Refus attendus : référence inconnue, passage absent de la traduction.
+    const bool refusedUnknown = m_ctx.studio->addScripture(translationId, QStringLiteral("Livre inventé 3:1")) == -1;
+    const bool refusedAbsent = m_ctx.studio->addScripture(translationId, QStringLiteral("Apocalypse 1:1")) == -1;
+    details.insert(QStringLiteral("badReferencesRefused"), refusedUnknown && refusedAbsent);
+    ok = ok && refusedUnknown && refusedAbsent && m_ctx.document->service().items.size() == 8;
+
+    m_ctx.live->selectItem(3);
+    showLibraryTab(1);
+    capture(m_ctx.mainWindow, QStringLiteral("01-regie-service.png"), &details);
+
+    record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce et compte à rebours"), ok, details);
 }
 
-void SelfTest::stepOutputModeList()
+void SelfTest::stepCloseAndReopenInProcess()
 {
-    // La liste des modes de sortie n'est construite qu'à l'ouverture : on
-    // l'ouvre réellement, on vérifie ses entrées et on la capture.
+    const QString id = m_ctx.document->service().id;
+    const QJsonObject before = m_ctx.document->service().toJson();
+
+    m_ctx.document->close();
+    const bool closed = !m_ctx.live->isServiceOpen() && m_ctx.live->rundown()->count() == 0;
+    const bool reopened = m_ctx.studio->openService(id);
+    const QJsonObject after = m_ctx.document->service().toJson();
+
+    record(QStringLiteral("Service fermé puis rouvert : ordre et contenus identiques"), closed && reopened && before == after, {
+        { QStringLiteral("closed"), closed },
+        { QStringLiteral("reopened"), reopened },
+        { QStringLiteral("identical"), before == after },
+        { QStringLiteral("items"), int(m_ctx.document->service().items.size()) },
+    });
+}
+
+// --- Critère 4 : écrans et sorties -------------------------------------------------------
+
+void SelfTest::stepScreenConfiguration()
+{
     QJsonObject details;
-    QObject *box = m_ctx.mainWindow->findChild<QObject *>(QStringLiteral("outputModeBox"));
-    QObject *popup = box ? box->property("popup").value<QObject *>() : nullptr;
-    bool ok = box && popup && box->property("count").toInt() == 3;
+    QString audienceId = screenIdMatching(m_options.screenFilter);
+    if (audienceId.isEmpty())
+        audienceId = m_ctx.screens->primaryId();
+    const QString stageId = screenIdMatching(m_options.stageScreenFilter);
 
-    if (ok) {
-        QMetaObject::invokeMethod(popup, "open");
-        pump(450);
-        ok = popup->property("opened").toBool() && grab(m_ctx.mainWindow, QStringLiteral("00b-liste-des-modes.png"), &details);
-        QMetaObject::invokeMethod(popup, "close");
-        pump(250);
+    m_ctx.screenConfig->setRole(audienceId, QStringLiteral("audience"));
+    if (!stageId.isEmpty())
+        m_ctx.screenConfig->setRole(stageId, QStringLiteral("stage"));
+    const bool dirtyBefore = m_ctx.screenConfig->isDirty();
+    bool ok = m_ctx.screenConfig->apply();
+    ok = ok && waitUntil([this] { return audienceWindow() && audienceWindow()->isExposed(); }, 5000);
+    if (!stageId.isEmpty())
+        ok = ok && waitUntil([this] { return m_ctx.stageOutput->view() && m_ctx.stageOutput->view()->isExposed(); }, 5000);
+    pump(900);
 
-        QStringList values;
-        for (int i = 0; i < 3; ++i) {
-            box->setProperty("currentIndex", i);
-            values << box->property("currentValue").toString();
-        }
-        box->setProperty("currentIndex", 0);
-        details.insert(QStringLiteral("modes"), QJsonArray::fromStringList(values));
-        ok = ok && values == QStringList { QStringLiteral("windowed"), QStringLiteral("borderless"), QStringLiteral("native") };
+    QScreen *screen = m_ctx.screens->screenById(audienceId);
+    if (ok && audienceWindow() && screen) {
+        details.insert(QStringLiteral("audienceScreen"), screen->name());
+        details.insert(QStringLiteral("audienceMode"), m_ctx.audienceOutput->modeKey());
+        details.insert(QStringLiteral("audienceWindow"), rectText(audienceWindow()->geometry()));
+        details.insert(QStringLiteral("screenGeometry"), rectText(screen->geometry()));
+        details.insert(QStringLiteral("nativeWindowLevel"), int(native::windowLevel(audienceWindow())));
+        if (m_ctx.audienceOutput->modeKey() == QLatin1String("borderless"))
+            ok = ok && audienceWindow()->screen() == screen && audienceWindow()->geometry().contains(screen->geometry());
     }
-    record(QStringLiteral("Liste des modes de sortie ouverte et cohérente"), ok, details);
+    details.insert(QStringLiteral("stageActive"), m_ctx.stageOutput->isActive());
+    details.insert(QStringLiteral("summary"), m_ctx.screenConfig->summary());
+
+    // Annuler : un changement préparé puis abandonné ne touche pas à la sortie.
+    m_ctx.screenConfig->setRole(audienceId, QStringLiteral("none"));
+    const bool pending = m_ctx.screenConfig->isDirty();
+    m_ctx.screenConfig->cancel();
+    const bool cancelled = pending && !m_ctx.screenConfig->isDirty() && m_ctx.audienceOutput->isActive();
+    details.insert(QStringLiteral("cancelKeepsOutput"), cancelled);
+
+    // Restaurer la configuration précédente : on ferme tout, puis on revient en arrière.
+    m_ctx.screenConfig->setRole(audienceId, QStringLiteral("none"));
+    if (!stageId.isEmpty())
+        m_ctx.screenConfig->setRole(stageId, QStringLiteral("none"));
+    m_ctx.screenConfig->apply();
+    pump(500);
+    const bool closedAll = !m_ctx.audienceOutput->isActive() && !m_ctx.stageOutput->isActive();
+    const bool restored = m_ctx.screenConfig->hasPrevious() && m_ctx.screenConfig->restorePrevious()
+        && waitUntil([this] { return audienceWindow() && audienceWindow()->isExposed(); }, 5000);
+    pump(900);
+    details.insert(QStringLiteral("closedThenRestored"), closedAll && restored);
+
+    // La configuration est enregistrée pour le prochain démarrage.
+    const bool saved = !m_ctx.library->settingObject(QStringLiteral("screens.config")).isEmpty();
+    details.insert(QStringLiteral("savedForNextStart"), saved);
+
+    record(QStringLiteral("Configuration des écrans : appliquer, annuler, restaurer la précédente"),
+           dirtyBefore && ok && cancelled && closedAll && restored && saved, details);
 }
 
-void SelfTest::stepWindowedOutput()
+// --- Critère 3 : prévisualiser, envoyer, suivant, retour -----------------------------------
+
+void SelfTest::stepPreviewAndLive()
 {
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-    m_ctx.live->goTo(0);
-
     QJsonObject details;
-    bool ok = openOutput(QStringLiteral("windowed"), &details);
-    ok = ok && grab(m_ctx.output->view(), QStringLiteral("01-sortie-diapositive.png"), &details)
-        && details.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold;
-    details.insert(QStringLiteral("slideTitle"), m_ctx.live->slideTitle());
-    record(QStringLiteral("Sortie ouverte sur l'écran choisi, diapositive affichée"), ok, details);
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+
+    // Prévisualiser : sélectionner un élément n'envoie rien à l'antenne.
+    m_ctx.live->selectItem(song);
+    m_ctx.live->selectSlide(song, 1);
+    pump(300);
+    const bool previewOnly = !m_ctx.live->isOnAir() && m_ctx.live->slides()->count() == 5;
+    const QImage empty = capture(audienceWindow(), QStringLiteral("02-sortie-avant-direct.png"), &details);
+    const bool outputStillEmpty = !empty.isNull() && brightest(empty) <= kBlackThreshold;
+    QJsonObject desk;
+    capture(m_ctx.mainWindow, QStringLiteral("03-regie-previsualisation.png"), &desk);
+
+    // Envoyer en direct la diapositive sélectionnée.
+    const bool sent = m_ctx.live->sendSelectionLive() && m_ctx.live->liveItem() == song && m_ctx.live->liveSlide() == 1;
+    pump(350);
+    const QImage first = capture(audienceWindow(), QStringLiteral("04-sortie-en-direct.png"), &details);
+    const bool shown = !first.isNull() && brightest(first) > kContentThreshold;
+
+    // Suivant, puis retour : la sortie change, puis revient exactement.
+    const bool advanced = m_ctx.live->next() && m_ctx.live->liveSlide() == 2;
+    pump(350);
+    QJsonObject nextDetails;
+    const QImage second = capture(audienceWindow(), QStringLiteral("05-sortie-suivante.png"), &nextDetails);
+    const bool returned = m_ctx.live->previous() && m_ctx.live->liveSlide() == 1;
+    pump(350);
+    QJsonObject backDetails;
+    const QImage third = capture(audienceWindow(), {}, &backDetails);
+    capture(m_ctx.mainWindow, QStringLiteral("06-regie-en-direct.png"), &desk);
+
+    details.insert(QStringLiteral("previewDidNotGoLive"), previewOnly && outputStillEmpty);
+    details.insert(QStringLiteral("sent"), sent);
+    details.insert(QStringLiteral("differenceAfterNext"), difference(first, second));
+    details.insert(QStringLiteral("differenceAfterReturn"), difference(first, third));
+    details.insert(QStringLiteral("serviceStatus"), m_ctx.live->serviceStatus());
+
+    record(QStringLiteral("Prévisualiser, envoyer en direct, diapositive suivante, retour en arrière"),
+           previewOnly && outputStillEmpty && sent && shown && advanced && returned
+               && difference(first, second) > kDifferentImage && difference(first, third) < kSameImage
+               && m_ctx.live->serviceStatus() == QLatin1String("live"),
+           details);
 }
 
-void SelfTest::stepNavigation()
-{
-    QJsonObject details;
-    m_ctx.live->goTo(0);
-
-    const bool refusedAtStart = !m_ctx.live->previous();
-    const bool advanced = m_ctx.live->next() && m_ctx.live->slideIndex() == 1;
-    pump(250);
-    const bool captured = grab(m_ctx.output->view(), QStringLiteral("02-diapositive-suivante.png"), &details);
-    const bool returned = m_ctx.live->previous() && m_ctx.live->slideIndex() == 0;
-
-    details.insert(QStringLiteral("previousRefusedAtStart"), refusedAtStart);
-    details.insert(QStringLiteral("advanced"), advanced);
-    details.insert(QStringLiteral("returned"), returned);
-    record(QStringLiteral("Diapositive suivante puis retour en arrière"), refusedAtStart && advanced && captured && returned, details);
-}
+// --- Critère 5 : noir et sécurité -------------------------------------------------------------
 
 void SelfTest::stepBlackAndSafety()
 {
-    m_ctx.live->goTo(1);
-    pump(200);
+    QJsonObject details;
+    const int item = m_ctx.live->liveItem();
+    const int slide = m_ctx.live->liveSlide();
+    QJsonObject scratch;
+    const QImage before = capture(audienceWindow(), {}, &scratch);
 
-    QJsonObject black;
     m_ctx.live->setBlack(true);
     pump(300);
-    bool blackOk = grab(m_ctx.output->view(), QStringLiteral("03-noir.png"), &black)
-        && black.value(QStringLiteral("maxChannel")).toInt() <= kBlackThreshold;
-    black.insert(QStringLiteral("slideIndexDuringBlack"), m_ctx.live->slideIndex());
-
-    QJsonObject restored;
+    const QImage black = capture(audienceWindow(), QStringLiteral("07-sortie-noir.png"), &details);
+    const bool blackOk = !black.isNull() && brightest(black) <= kBlackThreshold;
     m_ctx.live->setBlack(false);
     pump(300);
-    const bool restoredOk = grab(m_ctx.output->view(), QStringLiteral("03b-apres-noir.png"), &restored)
-        && restored.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold
-        && m_ctx.live->slideIndex() == 1;
-    black.insert(QStringLiteral("restored"), restored);
-    record(QStringLiteral("Écran noir immédiat puis contenu précédent restauré"), blackOk && restoredOk, black);
+    const QImage restored = capture(audienceWindow(), {}, &scratch);
 
-    QJsonObject safety;
     m_ctx.live->setSafety(true);
     pump(300);
-    const bool safetyOk = grab(m_ctx.output->view(), QStringLiteral("04-securite.png"), &safety)
-        && safety.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold
-        && m_ctx.live->slideIndex() == 1;
+    QJsonObject safetyDetails;
+    const QImage safety = capture(audienceWindow(), QStringLiteral("08-sortie-securite.png"), &safetyDetails);
+    const bool safetyOk = !safety.isNull() && brightest(safety) > kContentThreshold && difference(before, safety) > kDifferentImage;
     m_ctx.live->setSafety(false);
-    safety.insert(QStringLiteral("slideIndexAfter"), m_ctx.live->slideIndex());
-    record(QStringLiteral("Diapositive de sécurité sans perte de l'état"), safetyOk, safety);
+    pump(300);
+    const QImage afterSafety = capture(audienceWindow(), {}, &scratch);
+
+    const bool statePreserved = m_ctx.live->liveItem() == item && m_ctx.live->liveSlide() == slide;
+    details.insert(QStringLiteral("restoredAfterBlack"), difference(before, restored));
+    details.insert(QStringLiteral("restoredAfterSafety"), difference(before, afterSafety));
+    details.insert(QStringLiteral("statePreserved"), statePreserved);
+
+    record(QStringLiteral("Écran noir et diapositive de sécurité immédiats, sans perte de l'état"),
+           blackOk && safetyOk && statePreserved && difference(before, restored) < kSameImage
+               && difference(before, afterSafety) < kSameImage,
+           details);
 }
 
-void SelfTest::stepPattern()
+void SelfTest::stepStageDisplay()
+{
+    const QString name = QStringLiteral("Retour scène : contenu distinct de l'Assemblée, message, mode miroir");
+    QQuickWindow *stage = m_ctx.stageOutput->view();
+    if (!stage || !m_ctx.stageOutput->isActive()) {
+        skip(name, QStringLiteral("aucun écran attribué au retour scène (un seul écran en plus de la régie)"));
+        return;
+    }
+
+    QJsonObject details;
+    m_ctx.stageDisplay->setMirror(false);
+    pump(400);
+    QJsonObject scratch;
+    const QImage audience = capture(audienceWindow(), {}, &scratch);
+    const QImage stageImage = capture(stage, QStringLiteral("09-retour-scene.png"), &details);
+    const double distinct = difference(audience, stageImage);
+
+    m_ctx.stageDisplay->setMessage(QStringLiteral("Encore 5 minutes"));
+    pump(400);
+    const QImage withMessage = capture(stage, QStringLiteral("10-retour-scene-message.png"), &scratch);
+    const double messageChange = difference(stageImage, withMessage);
+    m_ctx.stageDisplay->setMessage({});
+
+    m_ctx.stageDisplay->setMirror(true);
+    pump(500);
+    const QImage mirrored = capture(stage, QStringLiteral("11-retour-scene-miroir.png"), &scratch);
+    const double mirrorDifference = difference(audience, mirrored);
+    m_ctx.stageDisplay->setMirror(false);
+    pump(300);
+
+    details.insert(QStringLiteral("stageScreen"), m_ctx.stageOutput->targetScreenName());
+    details.insert(QStringLiteral("differenceFromAudience"), distinct);
+    details.insert(QStringLiteral("changeWithMessage"), messageChange);
+    details.insert(QStringLiteral("mirrorDifference"), mirrorDifference);
+    record(name, brightest(stageImage) > kContentThreshold && distinct > kDifferentImage && messageChange > 1.0
+                     && mirrorDifference < kDifferentImage,
+           details);
+}
+
+void SelfTest::stepVideo()
 {
     QJsonObject details;
-    m_ctx.live->setContentMode(QStringLiteral("pattern"));
-    pump(350);
-    const bool ok = grab(m_ctx.output->view(), QStringLiteral("05-mire.png"), &details)
-        && details.value(QStringLiteral("maxChannel")).toInt() > 150;
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-    record(QStringLiteral("Mire de test affichée sur la sortie"), ok, details);
+    const int video = itemIndexOfKind(QStringLiteral("media"), 1);
+    bool ok = m_ctx.live->goToItem(video);
+
+    // La lecture démarre d'elle-même à la mise à l'antenne.
+    const bool frames = waitUntil([this] { return m_ctx.media->framesDelivered() >= 10; }, 10000);
+    pump(400);
+    const QImage playing = capture(audienceWindow(), QStringLiteral("12-sortie-video.png"), &details);
+    QJsonObject desk;
+    capture(m_ctx.mainWindow, QStringLiteral("13-regie-video.png"), &desk);
+    details.insert(QStringLiteral("framesDelivered"), m_ctx.media->framesDelivered());
+    details.insert(QStringLiteral("frameInfo"), m_ctx.media->frameInfo());
+
+    m_ctx.media->pause();
+    pump(200);
+    const bool paused = m_ctx.media->stateName() == QLatin1String("paused");
+    const bool resumed = m_ctx.media->play();
+
+    // « Effacer média » retire la vidéo de l'antenne et arrête la lecture.
+    m_ctx.live->setMediaCleared(true);
+    pump(400);
+    QJsonObject scratch;
+    const QImage cleared = capture(audienceWindow(), {}, &scratch);
+    const bool clearedOk = !m_ctx.media->isLoaded() && brightest(cleared) <= kBlackThreshold;
+    m_ctx.live->setMediaCleared(false);
+    const bool back = waitUntil([this] { return m_ctx.media->isLoaded(); }, 6000);
+
+    details.insert(QStringLiteral("autoplay"), frames);
+    details.insert(QStringLiteral("pause"), paused);
+    details.insert(QStringLiteral("clearMedia"), clearedOk);
+    details.insert(QStringLiteral("mediaBackAfterClear"), back);
+    m_ctx.media->stop();
+
+    record(QStringLiteral("Vidéo à l'antenne : lecture automatique, pause, effacement du média"),
+           ok && frames && brightest(playing) > kContentThreshold && paused && resumed && clearedOk && back, details);
 }
 
-void SelfTest::stepMedia()
-{
-    for (const QString &path : std::as_const(m_options.playableMedia)) {
-        const QFileInfo info(path);
-        const QUrl url = QUrl::fromLocalFile(info.absoluteFilePath());
-        const MediaProbeResult probe = MediaProbe::probeBlocking(url);
-
-        QJsonObject details { { QStringLiteral("probe"), probe.toJson() } };
-        bool ok = probe.ok;
-
-        if (probe.ok && probe.kind == QLatin1String("video")) {
-            // Les clips d'essai sont courts : la boucle évite qu'ils se
-            // terminent pendant les mesures.
-            m_ctx.media->setLooping(true);
-            m_ctx.media->load(url);
-            ok = waitUntil([this] { return m_ctx.media->isLoaded() || !m_ctx.media->error().isEmpty(); }, 6000)
-                && m_ctx.media->isLoaded();
-            m_ctx.live->setContentMode(QStringLiteral("video"));
-            ok = ok && m_ctx.media->play();
-            const bool frames = waitUntil([this] { return m_ctx.media->framesDelivered() >= 10; }, 8000);
-
-            // Cadence réellement livrée aux vues pendant une courte fenêtre.
-            QElapsedTimer window;
-            window.start();
-            const qint64 framesAtStart = m_ctx.media->framesDelivered();
-            pump(600);
-            const double deliveredFps = (m_ctx.media->framesDelivered() - framesAtStart) * 1000.0 / qMax<qint64>(1, window.elapsed());
-            details.insert(QStringLiteral("deliveredFps"), qRound(deliveredFps * 10.0) / 10.0);
-
-            QJsonObject capture;
-            const bool captured = grab(m_ctx.output->view(), QStringLiteral("06-video-%1.png").arg(info.completeBaseName()), &capture)
-                && capture.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold;
-            QJsonObject desk;
-            grab(m_ctx.mainWindow, QStringLiteral("06-regie-%1.png").arg(info.completeBaseName()), &desk);
-
-            m_ctx.media->pause();
-            pump(150);
-            const bool paused = m_ctx.media->stateName() == QLatin1String("paused");
-
-            // Reprise après un arrêt demandé par l'opérateur.
-            m_ctx.media->stop();
-            pump(150);
-            qint64 mark = m_ctx.media->framesDelivered();
-            const bool replayAfterStop = m_ctx.media->play()
-                && waitUntil([&] { return m_ctx.media->framesDelivered() >= mark + 5; }, 5000);
-
-            // Fin naturelle du média, puis relecture.
-            m_ctx.media->setLooping(false);
-            m_ctx.media->seek(qMax<qint64>(0, m_ctx.media->duration() - 500));
-            const bool ended = waitUntil([this] { return m_ctx.media->stateName() == QLatin1String("stopped"); }, 6000);
-            mark = m_ctx.media->framesDelivered();
-            const bool replayAfterEnd = ended && m_ctx.media->play()
-                && waitUntil([&] { return m_ctx.media->framesDelivered() >= mark + 5; }, 5000);
-            m_ctx.media->stop();
-
-            details.insert(QStringLiteral("framesDelivered"), m_ctx.media->framesDelivered());
-            details.insert(QStringLiteral("frameInfo"), m_ctx.media->frameInfo());
-            details.insert(QStringLiteral("outputCapture"), capture);
-            details.insert(QStringLiteral("pauseWorked"), paused);
-            details.insert(QStringLiteral("replayAfterStop"), replayAfterStop);
-            details.insert(QStringLiteral("naturalEndReached"), ended);
-            details.insert(QStringLiteral("replayAfterEnd"), replayAfterEnd);
-            ok = ok && frames && captured && paused && replayAfterStop && replayAfterEnd;
-        }
-
-        record(QStringLiteral("Média lisible : %1").arg(info.fileName()), ok, details);
-    }
-
-    for (const QString &path : std::as_const(m_options.rejectedMedia)) {
-        const QFileInfo info(path);
-        const QUrl url = QUrl::fromLocalFile(info.absoluteFilePath());
-        const MediaProbeResult probe = MediaProbe::probeBlocking(url);
-
-        // Le fichier doit être refusé avec un motif, et l'application rester debout.
-        m_ctx.media->load(url);
-        waitUntil([this] { return !m_ctx.media->error().isEmpty() || m_ctx.media->isLoaded(); }, 4000);
-
-        QJsonObject details {
-            { QStringLiteral("probe"), probe.toJson() },
-            { QStringLiteral("engineError"), m_ctx.media->error() },
-            { QStringLiteral("engineLoaded"), m_ctx.media->isLoaded() },
-        };
-        record(QStringLiteral("Média refusé proprement : %1").arg(info.fileName()), !probe.ok && !probe.error.isEmpty(), details);
-    }
-
-    m_ctx.media->unload();
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-}
+// --- Critère 10 : média manquant ----------------------------------------------------------------
 
 void SelfTest::stepMissingMedia()
 {
-    m_ctx.media->load(QUrl::fromLocalFile(QStringLiteral("/chemin/inexistant/media-absent.mp4")));
-    pump(200);
-    const bool playRefused = !m_ctx.media->play();
-    const QJsonObject details {
-        { QStringLiteral("engineError"), m_ctx.media->error() },
-        { QStringLiteral("playRefused"), playRefused },
-    };
-    const bool ok = !m_ctx.media->error().isEmpty() && !m_ctx.media->isLoaded() && playRefused;
-    m_ctx.media->unload();
-    record(QStringLiteral("Média manquant signalé sans fermer l'application"), ok, details);
+    QJsonObject details;
+    const QString working = QDir(m_options.outputDir).filePath(QStringLiteral("a-supprimer.png"));
+    QFile::remove(working);
+    bool ok = QFile::copy(sample(QStringLiteral("media/lyne-mire.png")), working);
+
+    QString mediaId, message;
+    ok = ok && importMedia(working, false, &mediaId, &message);
+    const int item = m_ctx.studio->addMedia(mediaId);
+    ok = ok && item >= 0;
+
+    // Le fichier disparaît du disque pendant la préparation.
+    ok = ok && QFile::remove(working);
+    const bool wentLive = m_ctx.live->goToItem(item);
+    pump(400);
+    const QStringList warnings = m_ctx.live->programWarnings();
+    const QString rowWarning = m_ctx.live->rundown()->get(item).value(QStringLiteral("warning")).toString();
+    capture(m_ctx.mainWindow, QStringLiteral("14-regie-media-manquant.png"), &details);
+    const bool stillRunning = m_ctx.live->next() || m_ctx.live->previous();
+
+    // Relier le média à un nouvel emplacement.
+    bool relinked = false;
+    bool done = false;
+    const auto connection = connect(m_ctx.studio->importer(), &MediaImporter::finished, this, [&](bool success, const QString &, const QString &) {
+        done = true;
+        relinked = success;
+    });
+    m_ctx.studio->importer()->relink(mediaId, QUrl::fromLocalFile(sample(QStringLiteral("media/lyne-mire.png"))));
+    waitUntil([&] { return done; }, 10000);
+    disconnect(connection);
+    m_ctx.live->goToItem(item);
+    pump(300);
+    const bool healed = m_ctx.live->programWarnings().isEmpty();
+
+    details.insert(QStringLiteral("wentLiveAnyway"), wentLive);
+    details.insert(QStringLiteral("programWarnings"), QJsonArray::fromStringList(warnings));
+    details.insert(QStringLiteral("rundownWarning"), rowWarning);
+    details.insert(QStringLiteral("relinked"), relinked);
+    details.insert(QStringLiteral("warningGoneAfterRelink"), healed);
+
+    record(QStringLiteral("Média manquant signalé clairement, application intacte, puis média relié"),
+           ok && wentLive && !warnings.isEmpty() && !rowWarning.isEmpty() && stillRunning && relinked && healed, details);
 }
+
+// --- Critère 17 : codec non pris en charge --------------------------------------------------------
+
+void SelfTest::stepUnsupportedMedia()
+{
+    QJsonObject details;
+    const QString source = sample(QStringLiteral("media/lyne-mire-vp9-opus.webm"));
+    const QByteArray hashBefore = fileHash(source);
+    const int countBefore = int(m_ctx.library->media().size());
+
+    QString mediaId, message;
+    const bool refused = !importMedia(source, false, &mediaId, &message);
+    const bool nothingAdded = int(m_ctx.library->media().size()) == countBefore;
+    const bool offered = !m_ctx.studio->importer()->convertibleSource().isEmpty();
+    details.insert(QStringLiteral("refusalMessage"), message);
+    details.insert(QStringLiteral("conversionOffered"), offered);
+    details.insert(QStringLiteral("converterAvailable"), m_ctx.studio->importer()->isConverterAvailable());
+
+    QString corruptId, corruptMessage;
+    const bool corruptRefused = !importMedia(sample(QStringLiteral("media/lyne-corrompu.mp4")), false, &corruptId, &corruptMessage);
+    details.insert(QStringLiteral("corruptRefused"), corruptRefused);
+
+    bool converted = true;
+    if (m_ctx.studio->importer()->isConverterAvailable()) {
+        // Le fichier corrompu a remplacé la proposition : on redemande l'import du WebM.
+        importMedia(source, false, &mediaId, &message);
+        bool done = false;
+        QString convertedId;
+        const auto connection = connect(m_ctx.studio->importer(), &MediaImporter::finished, this,
+                                        [&](bool success, const QString &text, const QString &id) {
+                                            done = true;
+                                            converted = success;
+                                            convertedId = id;
+                                            details.insert(QStringLiteral("conversionMessage"), text);
+                                        });
+        m_ctx.studio->importer()->convertAndImport(QStringLiteral("owned"));
+        waitUntil([&] { return done; }, 90000);
+        disconnect(connection);
+
+        const MediaAsset asset = m_ctx.library->mediaAsset(convertedId);
+        converted = done && converted && asset.kind == QLatin1String("video") && asset.managed && asset.exists()
+            && asset.path.endsWith(QLatin1String(".mp4"));
+        details.insert(QStringLiteral("convertedCodec"), asset.videoCodec);
+        details.insert(QStringLiteral("convertedPath"), QFileInfo(asset.path).fileName());
+    } else {
+        skip(QStringLiteral("Conversion hors direct d'un média non pris en charge"),
+             QStringLiteral("l'outil ffmpeg n'est pas installé sur ce poste"));
+    }
+
+    const bool originalIntact = !hashBefore.isEmpty() && fileHash(source) == hashBefore;
+    details.insert(QStringLiteral("originalIntact"), originalIntact);
+
+    record(QStringLiteral("Média non pris en charge : refusé avec motif, conversion proposée, original préservé"),
+           refused && nothingAdded && offered && corruptRefused && converted && originalIntact, details);
+}
+
+// --- Mode répétition ----------------------------------------------------------------------------------
+
+void SelfTest::stepRehearsal()
+{
+    QJsonObject details;
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    bool ok = m_ctx.live->goTo(song, 0);
+    pump(350);
+    QJsonObject scratch;
+    const QImage program = capture(audienceWindow(), {}, &scratch);
+    const QVariantMap programSlide = m_ctx.live->programSlide();
+
+    m_ctx.live->setRehearsal(true);
+    ok = ok && m_ctx.live->next() && m_ctx.live->next() && m_ctx.live->liveSlide() == 2;
+    pump(400);
+    const QImage during = capture(audienceWindow(), {}, &scratch);
+    capture(m_ctx.mainWindow, QStringLiteral("15-regie-repetition.png"), &details);
+    const bool outputUntouched = difference(program, during) < kSameImage && m_ctx.live->programSlide() == programSlide;
+    const bool monitorFollows = m_ctx.live->currentSlide() != programSlide;
+
+    m_ctx.live->setRehearsal(false);
+    const bool backToProgram = m_ctx.live->liveItem() == song && m_ctx.live->liveSlide() == 0;
+
+    details.insert(QStringLiteral("outputUntouched"), outputUntouched);
+    details.insert(QStringLiteral("monitorFollowsRehearsal"), monitorFollows);
+    details.insert(QStringLiteral("backToProgram"), backToProgram);
+    record(QStringLiteral("Mode répétition : les diapositives s'enchaînent sans atteindre la sortie publique"),
+           ok && outputUntouched && monitorFollows && backToProgram, details);
+}
+
+void SelfTest::stepUndo()
+{
+    const int count = int(m_ctx.document->service().items.size());
+    const QJsonObject before = m_ctx.document->service().toJson();
+    const int announcement = itemIndexOfKind(QStringLiteral("announcement"));
+
+    const bool removed = m_ctx.studio->removeItem(announcement) && m_ctx.document->service().items.size() == count - 1;
+    const bool moved = m_ctx.studio->moveItem(1, 3);
+    const bool undone = m_ctx.studio->undo() && m_ctx.studio->undo();
+    const bool identical = m_ctx.document->service().toJson() == before;
+    const bool redone = m_ctx.studio->redo() && m_ctx.document->service().items.size() == count - 1;
+    m_ctx.studio->undo();
+
+    record(QStringLiteral("Suppression et déplacement dans le déroulé annulés puis rétablis"),
+           removed && moved && undone && identical && redone && m_ctx.document->service().toJson() == before, {
+               { QStringLiteral("removed"), removed },
+               { QStringLiteral("restoredIdentical"), identical },
+               { QStringLiteral("redone"), redone },
+           });
+}
+
+void SelfTest::stepInspectorAndThemes()
+{
+    QJsonObject details;
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    m_ctx.live->selectSlide(song, 0);
+
+    QVariantMap info = m_ctx.studio->slideInfo(song, 0);
+    const QVariantMap object = info.value(QStringLiteral("objects")).toList().value(0).toMap();
+    const QString objectId = object.value(QStringLiteral("id")).toString();
+    const int themeSize = object.value(QStringLiteral("size")).toInt();
+
+    // Régler un objet, puis le rendre au thème.
+    bool ok = m_ctx.studio->updateObject(song, 0, objectId, { { QStringLiteral("size"), 50 }, { QStringLiteral("color"), QStringLiteral("#ffcc00") } });
+    QVariantMap edited = m_ctx.studio->slideInfo(song, 0).value(QStringLiteral("objects")).toList().value(0).toMap();
+    const bool overridden = edited.value(QStringLiteral("size")).toInt() == 50
+        && edited.value(QStringLiteral("color")).toString() == QLatin1String("#ffcc00");
+    ok = ok && m_ctx.studio->updateObject(song, 0, objectId, { { QStringLiteral("size"), QVariant() }, { QStringLiteral("color"), QVariant() } });
+    edited = m_ctx.studio->slideInfo(song, 0).value(QStringLiteral("objects")).toList().value(0).toMap();
+    const bool backToTheme = edited.value(QStringLiteral("size")).toInt() == themeSize;
+
+    // Thème personnel appliqué à l'élément.
+    const QString themeId = m_ctx.studio->duplicateTheme(m_ctx.library->defaultThemeId(), QStringLiteral("Thème d'essai"));
+    ok = ok && !themeId.isEmpty()
+        && m_ctx.studio->setThemeValue(themeId, QStringLiteral("text.body.color"), QStringLiteral("#33ddaa"))
+        && m_ctx.studio->setItemField(song, QStringLiteral("themeId"), themeId);
+    const QVariantMap themed = m_ctx.live->resolvedSlide(song, 0).value(QStringLiteral("objects")).toList().value(0).toMap();
+    const bool themeApplied = themed.value(QStringLiteral("color")).toString() == QLatin1String("#33ddaa");
+
+    showLibraryTab(5);
+    capture(m_ctx.mainWindow, QStringLiteral("16-regie-themes-inspecteur.png"), &details);
+
+    // Un thème fourni ne se modifie pas.
+    const bool builtinProtected = !m_ctx.studio->setThemeValue(m_ctx.library->defaultThemeId(), QStringLiteral("text.body.color"),
+                                                               QStringLiteral("#000000"));
+
+    m_ctx.studio->setItemField(song, QStringLiteral("themeId"), QString());
+    m_ctx.studio->deleteTheme(themeId);
+    showLibraryTab(0);
+
+    details.insert(QStringLiteral("objectOverride"), overridden);
+    details.insert(QStringLiteral("backToTheme"), backToTheme);
+    details.insert(QStringLiteral("customThemeApplied"), themeApplied);
+    details.insert(QStringLiteral("builtinThemeProtected"), builtinProtected);
+    record(QStringLiteral("Inspecteur et thèmes : réglage d'un objet, retour au thème, thème personnel"),
+           ok && overridden && backToTheme && themeApplied && builtinProtected, details);
+}
+
+void SelfTest::stepShortcuts()
+{
+    if (!m_ctx.shortcuts)
+        return;
+    const QString original = m_ctx.shortcuts->sequence(QStringLiteral("black"));
+    const bool duplicateRefused = !m_ctx.shortcuts->setSequence(QStringLiteral("safety"), original).isEmpty();
+    const bool invalidRefused = !m_ctx.shortcuts->setSequence(QStringLiteral("safety"), QStringLiteral("pas une touche")).isEmpty();
+    const bool changed = m_ctx.shortcuts->setSequence(QStringLiteral("safety"), QStringLiteral("F8")).isEmpty()
+        && m_ctx.shortcuts->sequence(QStringLiteral("safety")) == QLatin1String("F8");
+    const bool persisted = m_ctx.library->settingObject(QStringLiteral("shortcuts")).value(QStringLiteral("safety")).toString() == QLatin1String("F8");
+    m_ctx.shortcuts->reset();
+    const bool reset = m_ctx.shortcuts->sequence(QStringLiteral("safety")) == QLatin1String("F9");
+
+    record(QStringLiteral("Raccourcis personnalisables : doublon refusé, changement enregistré, retour d'origine"),
+           duplicateRefused && invalidRefused && changed && persisted && reset, {
+               { QStringLiteral("duplicateRefused"), duplicateRefused },
+               { QStringLiteral("invalidRefused"), invalidRefused },
+               { QStringLiteral("persisted"), persisted },
+           });
+}
+
+// --- Critère 7 : télécommande sur le contrôle local -----------------------------------------------------
 
 void SelfTest::stepControlServer()
 {
     QJsonObject details;
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-    m_ctx.live->goTo(0);
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    m_ctx.live->goTo(song, 0);
 
     if (!m_ctx.control->start(0, false)) {
         details.insert(QStringLiteral("error"), m_ctx.control->errorText());
-        record(QStringLiteral("Serveur de contrôle local : jumelage et commandes"), false, details);
+        record(QStringLiteral("Contrôle local : jumelage, commande reflétée, coupure sans faux succès"), false, details);
         return;
     }
-    details.insert(QStringLiteral("address"), m_ctx.control->address());
 
     QList<QJsonObject> received;
     QWebSocket socket;
@@ -530,8 +889,6 @@ void SelfTest::stepControlServer()
     });
     socket.open(QUrl(m_ctx.control->address()));
 
-    // Envoie un message et renvoie la première réponse qui n'est pas une
-    // diffusion d'état.
     const auto request = [&](const QJsonObject &message) {
         const qsizetype from = received.size();
         socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
@@ -547,270 +904,191 @@ void SelfTest::stepControlServer()
         }, 3000);
         return reply;
     };
+    const auto command = [&](const QString &name) {
+        return request({ { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("id"), name },
+                         { QStringLiteral("name"), name } });
+    };
     const auto errorCode = [](const QJsonObject &reply) {
         return reply.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toString();
     };
 
-    const bool hello = waitUntil([&] { return !received.isEmpty(); }, 3000)
-        && received.constFirst().value(QStringLiteral("type")).toString() == QLatin1String("hello");
-
-    // 1. Aucune commande sans jumelage.
-    const QJsonObject unpaired = request({ { QStringLiteral("type"), QStringLiteral("command") },
-                                           { QStringLiteral("id"), QStringLiteral("a") },
-                                           { QStringLiteral("name"), QStringLiteral("slide.next") } });
-    const bool refusedUnpaired = !unpaired.value(QStringLiteral("ok")).toBool(true)
-        && errorCode(unpaired) == QLatin1String("not_paired") && m_ctx.live->slideIndex() == 0;
-
-    // 2. Mauvais code refusé.
-    const QString wrongCode = m_ctx.control->pairingCode() == QLatin1String("000000") ? QStringLiteral("111111")
-                                                                                       : QStringLiteral("000000");
-    const QJsonObject wrong = request({ { QStringLiteral("type"), QStringLiteral("pair") },
-                                        { QStringLiteral("code"), wrongCode },
-                                        { QStringLiteral("name"), QStringLiteral("Autotest") } });
-    const bool refusedWrongCode = errorCode(wrong) == QLatin1String("pairing_failed");
-
-    // 3. Bon code accepté.
+    const bool hello = waitUntil([&] { return !received.isEmpty(); }, 3000);
+    const bool refusedUnpaired = errorCode(command(QStringLiteral("slide.next"))) == QLatin1String("not_paired")
+        && m_ctx.live->liveSlide() == 0;
     const QJsonObject paired = request({ { QStringLiteral("type"), QStringLiteral("pair") },
                                          { QStringLiteral("code"), m_ctx.control->pairingCode() },
                                          { QStringLiteral("name"), QStringLiteral("Autotest") } });
-    const bool pairedOk = paired.value(QStringLiteral("type")).toString() == QLatin1String("paired")
-        && !paired.value(QStringLiteral("token")).toString().isEmpty();
+    const bool pairedOk = paired.value(QStringLiteral("type")).toString() == QLatin1String("paired");
 
-    // 4. Commande exécutée et reflétée dans l'état du direct.
-    const QJsonObject next = request({ { QStringLiteral("type"), QStringLiteral("command") },
-                                       { QStringLiteral("id"), QStringLiteral("b") },
-                                       { QStringLiteral("name"), QStringLiteral("slide.next") } });
-    const bool commandOk = next.value(QStringLiteral("ok")).toBool() && m_ctx.live->slideIndex() == 1
+    // Commande réussie : reflétée dans l'état du poste et dans la réponse.
+    const QJsonObject next = command(QStringLiteral("slide.next"));
+    const bool reflected = next.value(QStringLiteral("ok")).toBool() && m_ctx.live->liveSlide() == 1
         && next.value(QStringLiteral("state")).toObject().value(QStringLiteral("slideIndex")).toInt() == 1;
+    pump(300);
+    QJsonObject desk;
+    capture(m_ctx.mainWindow, QStringLiteral("17-regie-telecommande.png"), &desk);
 
-    // 5. Refus honnête : revenir deux fois en arrière depuis la diapositive 2.
-    request({ { QStringLiteral("type"), QStringLiteral("command") }, { QStringLiteral("id"), QStringLiteral("c") },
-              { QStringLiteral("name"), QStringLiteral("slide.previous") } });
-    const QJsonObject atStart = request({ { QStringLiteral("type"), QStringLiteral("command") },
-                                          { QStringLiteral("id"), QStringLiteral("d") },
-                                          { QStringLiteral("name"), QStringLiteral("slide.previous") } });
-    const bool honestRefusal = !atStart.value(QStringLiteral("ok")).toBool(true) && errorCode(atStart) == QLatin1String("at_start");
+    // Un changement fait sur le poste est diffusé à la télécommande.
+    const qsizetype before = received.size();
+    m_ctx.live->setBlack(true);
+    const bool broadcast = waitUntil([&] {
+        for (qsizetype i = before; i < received.size(); ++i) {
+            if (received.at(i).value(QStringLiteral("state")).toObject().value(QStringLiteral("black")).toBool())
+                return true;
+        }
+        return false;
+    }, 3000);
+    m_ctx.live->setBlack(false);
 
-    // Capture du panneau Contrôle avec une télécommande jumelée.
-    showTab(2);
-    QJsonObject panel;
-    grab(m_ctx.mainWindow, QStringLiteral("09-onglet-controle.png"), &panel);
-
-    // 6. Révocation : la télécommande est déconnectée.
-    m_ctx.control->revokeAll();
-    const bool revoked = waitUntil([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
-
+    // Coupure : le serveur s'arrête, la télécommande le voit et plus rien n'est accepté.
     m_ctx.control->stop();
+    const bool disconnected = waitUntil([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
+    const int slideAtCut = m_ctx.live->liveSlide();
+    socket.sendTextMessage(QStringLiteral("{\"type\":\"command\",\"id\":\"x\",\"name\":\"slide.next\"}"));
+    pump(300);
+    const bool nothingAfterCut = m_ctx.live->liveSlide() == slideAtCut;
 
     details.insert(QStringLiteral("hello"), hello);
-    details.insert(QStringLiteral("commandRefusedBeforePairing"), refusedUnpaired);
-    details.insert(QStringLiteral("wrongCodeRefused"), refusedWrongCode);
+    details.insert(QStringLiteral("refusedBeforePairing"), refusedUnpaired);
     details.insert(QStringLiteral("paired"), pairedOk);
-    details.insert(QStringLiteral("commandExecutedAndReflected"), commandOk);
-    details.insert(QStringLiteral("refusalReportedAtStart"), honestRefusal);
-    details.insert(QStringLiteral("sessionRevoked"), revoked);
-    record(QStringLiteral("Serveur de contrôle local : jumelage et commandes"),
-           hello && refusedUnpaired && refusedWrongCode && pairedOk && commandOk && honestRefusal && revoked, details);
-}
-
-void SelfTest::stepSerialPorts()
-{
-    m_ctx.serialPorts->refresh();
-    showTab(1);
-    QJsonObject panel;
-    grab(m_ctx.mainWindow, QStringLiteral("09-onglet-ports-serie.png"), &panel);
-    record(QStringLiteral("Détection des ports série"), true, {
-        { QStringLiteral("count"), m_ctx.serialPorts->count() },
-        { QStringLiteral("ports"), m_ctx.serialPorts->toJson() },
-    });
+    details.insert(QStringLiteral("commandReflected"), reflected);
+    details.insert(QStringLiteral("stateBroadcast"), broadcast);
+    details.insert(QStringLiteral("disconnectionSeen"), disconnected);
+    details.insert(QStringLiteral("nothingAcceptedAfterCut"), nothingAfterCut);
+    record(QStringLiteral("Contrôle local : jumelage, commande reflétée, coupure sans faux succès"),
+           hello && refusedUnpaired && pairedOk && reflected && broadcast && disconnected && nothingAfterCut, details);
 }
 
 void SelfTest::stepObs()
 {
     if (m_options.obsPort <= 0)
         return;
-
     m_ctx.obs->setHost(QStringLiteral("127.0.0.1"));
     m_ctx.obs->setPort(m_options.obsPort);
     m_ctx.obs->setPassword(m_options.obsPassword);
     m_ctx.obs->connectDevice();
-
     waitUntil([this] { return m_ctx.obs->isConnected() || m_ctx.obs->connection() == DeviceAdapter::Connection::Failed; }, 8000);
     if (m_ctx.obs->isConnected())
-        waitUntil([this] { return m_ctx.obs->isStreamKnown() && m_ctx.obs->isRecordKnown() && !m_ctx.obs->scenes().isEmpty(); }, 4000);
-
+        waitUntil([this] { return m_ctx.obs->isStreamKnown() && !m_ctx.obs->scenes().isEmpty(); }, 4000);
     const bool ok = m_ctx.obs->isConnected() && m_ctx.obs->isStreamKnown();
     const QJsonObject details = m_ctx.obs->diagnostics();
-    showTab(3);
-    QJsonObject panel;
-    grab(m_ctx.mainWindow, QStringLiteral("09-onglet-obs.png"), &panel);
     m_ctx.obs->disconnectDevice();
-    showTab(0);
     record(QStringLiteral("Connexion OBS WebSocket et lecture d'état"), ok, details);
 }
 
-void SelfTest::stepFullscreen()
-{
-    if (!m_options.fullscreen)
-        return;
-
-    m_ctx.live->setContentMode(QStringLiteral("pattern"));
-
-    for (const QString &mode : { QStringLiteral("borderless"), QStringLiteral("native") }) {
-        QJsonObject details;
-        bool ok = openOutput(mode, &details);
-        if (ok) {
-            QQuickView *view = m_ctx.output->view();
-            QScreen *screen = m_ctx.screens->screenById(targetScreenId());
-            const bool onTarget = view->screen() == screen;
-            const bool covers = view->geometry().contains(screen->geometry());
-            const bool fullscreenState = view->visibility() == QWindow::FullScreen;
-            details.insert(QStringLiteral("onTargetScreen"), onTarget);
-            details.insert(QStringLiteral("coversScreen"), covers);
-            ok = onTarget && (mode == QLatin1String("native") ? fullscreenState : covers);
-            ok = grab(view, QStringLiteral("07-plein-ecran-%1.png").arg(mode), &details) && ok;
-            details.insert(QStringLiteral("outcome"), QStringLiteral("placée sur l'écran cible"));
-        } else if (mode == QLatin1String("native") && details.value(QStringLiteral("refusedSafely")).toBool()) {
-            // Le plein écran système dépend du bon vouloir de macOS. Ce qui est
-            // exigé : soit la sortie est sur le bon écran, soit elle est
-            // refermée et l'erreur est dite — jamais une sortie au mauvais endroit.
-            ok = true;
-            details.insert(QStringLiteral("outcome"), QStringLiteral("mal placée par le système, refermée par sécurité"));
-        }
-        m_ctx.output->close();
-        pump(mode == QLatin1String("native") ? 1800 : 500);
-        record(mode == QLatin1String("native")
-                   ? QStringLiteral("Plein écran système : bon écran, ou refus sûr")
-                   : QStringLiteral("Plein écran sans bordure sur l'écran cible"),
-               ok, details);
-    }
-
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-}
-
-void SelfTest::stepMisplacedOutput()
-{
-    // Simule l'erreur de placement constatée avec le plein écran système : on
-    // déplace nous-mêmes la fenêtre de sortie vers un autre écran juste après
-    // l'ouverture, puis on regarde ce que fait le contrôleur.
-    if (!m_options.fullscreen)
-        return;
-
-    const QString targetId = targetScreenId();
-    QScreen *target = m_ctx.screens->screenById(targetId);
-    QScreen *other = nullptr;
-    const auto screens = m_ctx.screens->screens();
-    for (const ScreenInfo &info : screens) {
-        if (info.id != targetId)
-            other = m_ctx.screens->screenById(info.id);
-    }
-    if (!target || !other)
-        return;  // il faut deux écrans pour cet essai
-
-    const QRect elsewhere(other->geometry().topLeft() + QPoint(120, 120), QSize(640, 360));
-    m_ctx.live->setContentMode(QStringLiteral("pattern"));
-
-    // 1. Sans bordure : le contrôleur doit remettre la sortie à sa place.
-    {
-        QJsonObject details;
-        bool ok = m_ctx.output->open(targetId, QStringLiteral("borderless")) && m_ctx.output->view();
-        if (ok) {
-            m_ctx.output->view()->setScreen(other);
-            m_ctx.output->view()->setGeometry(elsewhere);
-            pump(1500);
-            QQuickView *view = m_ctx.output->view();
-            ok = view && m_ctx.output->isActive() && view->screen() == target
-                && view->geometry().contains(target->geometry());
-            details.insert(QStringLiteral("stillActive"), m_ctx.output->isActive());
-            details.insert(QStringLiteral("windowScreen"), view && view->screen() ? view->screen()->name() : QString());
-            details.insert(QStringLiteral("windowGeometry"), view ? rectText(view->geometry()) : QString());
-        }
-        m_ctx.output->close();
-        pump(500);
-        record(QStringLiteral("Sortie sans bordure déplacée par erreur : remise sur l'écran cible"), ok, details);
-    }
-
-    // 2. Plein écran système parti sur le mauvais écran : refus sûr.
-    {
-        QJsonObject details;
-        bool ok = m_ctx.output->open(targetId, QStringLiteral("native")) && m_ctx.output->view();
-        if (ok) {
-            m_ctx.output->view()->setScreen(other);
-            m_ctx.output->view()->setGeometry(elsewhere);
-            const bool closed = waitUntil([this] { return !m_ctx.output->isActive(); }, 7000);
-            pump(1800);  // fin de l'animation de sortie du plein écran
-            ok = closed && m_ctx.output->view() == nullptr && !m_ctx.output->lastError().isEmpty();
-            details.insert(QStringLiteral("closedByController"), closed);
-            details.insert(QStringLiteral("reportedError"), m_ctx.output->lastError());
-        }
-        m_ctx.output->close();
-        pump(500);
-        record(QStringLiteral("Plein écran système sur le mauvais écran : sortie refermée et erreur dite"), ok, details);
-    }
-
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-}
+// --- Critère 6 : débranchement puis reconnexion d'un écran ------------------------------------------------
 
 void SelfTest::stepHotplug()
 {
     if (m_options.hotplugSeconds <= 0)
         return;
-
-    const QString name = QStringLiteral("Écran débranché puis rebranché : service conservé, sortie rétablie");
+    const QString name = QStringLiteral("Écran débranché puis rebranché : avertissement, service conservé, sortie rétablie");
     QJsonObject details;
 
-    m_ctx.live->setContentMode(QStringLiteral("slide"));
-    m_ctx.live->goTo(2);
-    const int slideBefore = m_ctx.live->slideIndex();
-
-    if (!openOutput(QStringLiteral("borderless"), &details)) {
-        record(name, false, details);
+    if (!m_ctx.audienceOutput->isActive() || m_ctx.audienceOutput->modeKey() != QLatin1String("borderless")) {
+        skip(name, QStringLiteral("la sortie Assemblée n'est pas sur un écran dédié"));
         return;
     }
-    const QString targetName = m_ctx.output->targetScreenName();
+
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    m_ctx.live->goTo(song, 3);
+    pump(300);
+    const QVariantMap programBefore = m_ctx.live->programSlide();
+    const QJsonObject serviceBefore = m_ctx.document->service().toJson();
+    const QString targetName = m_ctx.audienceOutput->targetScreenName();
 
     QElapsedTimer clock;
     clock.start();
     const int budget = m_options.hotplugSeconds * 1000;
 
     out() << "HOTPLUG: sortie ouverte sur \"" << targetName << "\" — débranchez l'écran maintenant\n" << Qt::flush;
-    const bool lost = waitUntil([this] { return m_ctx.output->isTargetLost(); }, budget);
+    const bool lost = waitUntil([this] { return m_ctx.audienceOutput->isTargetLost(); }, budget);
     details.insert(QStringLiteral("lostDetected"), lost);
-    details.insert(QStringLiteral("lostAfterMs"), lost ? clock.elapsed() : -1);
-    details.insert(QStringLiteral("windowRemovedWhenLost"), m_ctx.output->view() == nullptr);
-    details.insert(QStringLiteral("slideIndexWhenLost"), m_ctx.live->slideIndex());
+    details.insert(QStringLiteral("windowRemovedWhenLost"), audienceWindow() == nullptr);
 
     bool restored = false;
-    QJsonObject capture;
+    bool navigatedWhileLost = false;
+    QJsonObject captureDetails;
+    QImage after;
     if (lost) {
-        // La régie reste utilisable pendant la coupure.
-        QJsonObject desk;
         pump(400);
-        grab(m_ctx.mainWindow, QStringLiteral("08-regie-ecran-perdu.png"), &desk);
+        capture(m_ctx.mainWindow, QStringLiteral("18-regie-ecran-perdu.png"), &details);
+        // La régie reste utilisable pendant la coupure.
+        navigatedWhileLost = m_ctx.live->next() && m_ctx.live->previous();
 
         out() << "HOTPLUG: perte détectée — rebranchez l'écran maintenant\n" << Qt::flush;
         restored = waitUntil([this] {
-            return m_ctx.output->isActive() && m_ctx.output->view() && m_ctx.output->view()->isExposed();
+            return m_ctx.audienceOutput->isActive() && audienceWindow() && audienceWindow()->isExposed();
         }, qMax(1000, budget - int(clock.elapsed())));
-        details.insert(QStringLiteral("restoredAfterMs"), restored ? clock.elapsed() : -1);
-
         if (restored) {
             pump(900);
-            QQuickView *view = m_ctx.output->view();
-            details.insert(QStringLiteral("restoredOnScreen"), view && view->screen() ? view->screen()->name() : QString());
-            details.insert(QStringLiteral("restoredGeometry"), view ? rectText(view->geometry()) : QString());
-            grab(view, QStringLiteral("08-apres-reconnexion.png"), &capture);
-            details.insert(QStringLiteral("captureAfterRestore"), capture);
+            after = capture(audienceWindow(), QStringLiteral("19-sortie-apres-reconnexion.png"), &captureDetails);
+            details.insert(QStringLiteral("restoredOnScreen"), audienceWindow()->screen() ? audienceWindow()->screen()->name() : QString());
             out() << "HOTPLUG: sortie rétablie\n" << Qt::flush;
         }
     }
 
-    const bool statePreserved = m_ctx.live->slideIndex() == slideBefore;
+    const bool preserved = m_ctx.live->programSlide() == programBefore && m_ctx.document->service().toJson() == serviceBefore;
     details.insert(QStringLiteral("restored"), restored);
-    details.insert(QStringLiteral("liveStatePreserved"), statePreserved);
-    const bool contentBack = capture.value(QStringLiteral("maxChannel")).toInt() > kContentThreshold;
+    details.insert(QStringLiteral("navigationWorkedWhileLost"), navigatedWhileLost);
+    details.insert(QStringLiteral("serviceAndProgramPreserved"), preserved);
+    record(name, lost && restored && navigatedWhileLost && preserved && brightest(after) > kContentThreshold, details);
+}
 
-    record(name, lost && restored && statePreserved && contentBack, details);
+// --- Critère 1, de bout en bout : arrêt puis redémarrage du programme -------------------------------------
+
+void SelfTest::stepPrepareForRestart()
+{
+    const int bible = itemIndexOfKind(QStringLiteral("bible"));
+    const bool live = m_ctx.live->goTo(bible, 1);
+    pump(500);  // laisse la session enregistrer sa position
+
+    const QJsonObject expected {
+        { QStringLiteral("service"), m_ctx.document->service().toJson() },
+        { QStringLiteral("resumeLabel"), QStringLiteral("%1 — %2").arg(m_ctx.live->liveItemTitle(), m_ctx.live->liveSlideLabel()) },
+        { QStringLiteral("item"), bible },
+        { QStringLiteral("slide"), 1 },
+    };
+    QFile file(QDir(m_options.outputDir).filePath(QStringLiteral("attendu.json")));
+    const bool written = file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        && file.write(QJsonDocument(expected).toJson()) > 0;
+
+    record(QStringLiteral("Service préparé et mis à l'antenne avant l'arrêt du programme"), live && written, {
+        { QStringLiteral("items"), int(m_ctx.document->service().items.size()) },
+        { QStringLiteral("position"), expected.value(QStringLiteral("resumeLabel")) },
+    });
+}
+
+void SelfTest::stepVerifyAfterRestart()
+{
+    QJsonObject details;
+    QFile file(QDir(m_options.outputDir).filePath(QStringLiteral("attendu.json")));
+    if (!file.open(QIODevice::ReadOnly)) {
+        record(QStringLiteral("Après redémarrage : service retrouvé à l'identique"), false,
+               { { QStringLiteral("error"), QStringLiteral("attendu.json introuvable : lancer d'abord la phase « prepare »") } });
+        return;
+    }
+    const QJsonObject expected = QJsonDocument::fromJson(file.readAll()).object();
+
+    pump(600);
+    const bool reopened = m_ctx.live->isServiceOpen();
+    const bool identical = m_ctx.document->service().toJson() == expected.value(QStringLiteral("service")).toObject();
+    details.insert(QStringLiteral("reopenedAutomatically"), reopened);
+    details.insert(QStringLiteral("identical"), identical);
+    details.insert(QStringLiteral("items"), int(m_ctx.document->service().items.size()));
+    record(QStringLiteral("Après redémarrage : dernier service rouvert, ordre et contenus identiques"), reopened && identical, details);
+
+    QJsonObject resume;
+    const bool offered = m_ctx.live->isResumeAvailable() && !m_ctx.live->isOnAir();
+    const bool labelMatches = m_ctx.live->resumeLabel() == expected.value(QStringLiteral("resumeLabel")).toString();
+    capture(m_ctx.mainWindow, QStringLiteral("20-regie-reprise.png"), &resume);
+    const bool resumed = m_ctx.live->resume() && m_ctx.live->liveItem() == expected.value(QStringLiteral("item")).toInt()
+        && m_ctx.live->liveSlide() == expected.value(QStringLiteral("slide")).toInt();
+    resume.insert(QStringLiteral("offeredWithoutGoingLive"), offered);
+    resume.insert(QStringLiteral("label"), m_ctx.live->resumeLabel());
+    resume.insert(QStringLiteral("resumedAtSamePosition"), resumed);
+    record(QStringLiteral("Après redémarrage : reprise proposée à la dernière position, rien envoyé sans l'opérateur"),
+           offered && labelMatches && resumed, resume);
 }
 
 } // namespace lyne

@@ -1,29 +1,41 @@
 #pragma once
 
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include <QStringList>
 
 class QQuickWindow;
 
 namespace lyne {
 
-class LiveState;
+class Library;
+class LiveSession;
 class LocalControlServer;
 class MediaCapabilities;
 class MediaEngine;
 class ObsWebSocketAdapter;
 class OutputController;
+class ScreenConfig;
 class ScreenManager;
 class SerialPortScanner;
+class ServiceDocument;
+class ShortcutSettings;
+class StageDisplay;
+class StudioController;
 
 // Autotest de bout en bout lancé par `lyne-studio --selftest <dossier>`.
-// Il pilote la vraie application (vraies fenêtres, vrai décodage, vrai
-// serveur de contrôle), enregistre des captures et écrit rapport.json.
-// C'est l'outil de vérification de la Phase 0 : il dit ce qui a réellement
+// Il pilote la vraie application (vraie base SQLite, vraies fenêtres, vrai
+// décodage, vrai serveur de contrôle) dans une bibliothèque temporaire,
+// enregistre des captures et écrit rapport.json. Il dit ce qui a réellement
 // fonctionné sur la machine où il tourne, rien de plus.
+//
+// Phases :
+//   all     — tout le scénario dans un seul processus ;
+//   prepare — crée le service, passe à l'antenne, puis quitte ;
+//   reopen  — nouveau processus sur la même bibliothèque : le service doit
+//             revenir à l'identique et la reprise être proposée.
 class SelfTest : public QObject
 {
     Q_OBJECT
@@ -31,20 +43,27 @@ class SelfTest : public QObject
 public:
     struct Options {
         QString outputDir;
-        QString screenFilter;       // sous-chaîne du nom de l'écran cible (défaut : principal)
-        QStringList playableMedia;  // fichiers censés être lisibles
-        QStringList rejectedMedia;  // fichiers censés être refusés proprement
-        bool fullscreen = false;    // essaie les deux modes plein écran sur la cible
-        int hotplugSeconds = 0;     // attend un débranchement puis un retour de la cible
-        int obsPort = 0;            // teste la connexion OBS sur 127.0.0.1:<port>
+        QString phase = QStringLiteral("all");
+        QString screenFilter;       // écran de l'Assemblée (défaut : principal)
+        QString stageScreenFilter;  // écran du retour scène (défaut : aucun)
+        QString samplesDir;         // dossier « samples » du dépôt
+        int hotplugSeconds = 0;
+        int obsPort = 0;
         QString obsPassword;
     };
 
     struct Context {
         QQuickWindow *mainWindow = nullptr;
+        Library *library = nullptr;
+        ServiceDocument *document = nullptr;
+        LiveSession *live = nullptr;
+        StudioController *studio = nullptr;
         ScreenManager *screens = nullptr;
-        OutputController *output = nullptr;
-        LiveState *live = nullptr;
+        ScreenConfig *screenConfig = nullptr;
+        OutputController *audienceOutput = nullptr;
+        OutputController *stageOutput = nullptr;
+        StageDisplay *stageDisplay = nullptr;
+        ShortcutSettings *shortcuts = nullptr;
         MediaEngine *media = nullptr;
         MediaCapabilities *capabilities = nullptr;
         SerialPortScanner *serialPorts = nullptr;
@@ -54,35 +73,51 @@ public:
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
 
-    // Exécute tous les essais puis quitte l'application (code 0 si tout passe).
+    // Exécute le scénario puis quitte l'application (code 0 si tout passe).
     void run();
 
 private:
     void record(const QString &name, bool ok, const QJsonObject &details = {});
-    QString targetScreenId() const;
-    bool grab(QQuickWindow *window, const QString &fileName, QJsonObject *details);
-    bool openOutput(const QString &mode, QJsonObject *details);
-    void showTab(int index);
+    // Essai qui n'a pas pu être mené sur ce poste : noté à part, jamais compté comme réussi.
+    void skip(const QString &name, const QString &reason);
+    void finish();
+    // Capture une fenêtre ; l'enregistre si `fileName` n'est pas vide.
+    QImage capture(QQuickWindow *window, const QString &fileName, QJsonObject *details);
+    QQuickWindow *audienceWindow() const;
+    QString sample(const QString &relativePath) const;
+    QString screenIdMatching(const QString &filter) const;
+    void showLibraryTab(int index);
+    bool importMedia(const QString &path, bool copy, QString *mediaId, QString *message);
+    int itemIndexOfKind(const QString &kind, int occurrence = 0) const;
 
     void stepEnvironment();
-    void stepMainWindow();
-    void stepOutputModeList();
-    void stepWindowedOutput();
-    void stepNavigation();
+    void stepEmptyWindow();
+    void stepBuildService();
+    void stepCloseAndReopenInProcess();
+    void stepScreenConfiguration();
+    void stepPreviewAndLive();
     void stepBlackAndSafety();
-    void stepPattern();
-    void stepMedia();
+    void stepStageDisplay();
+    void stepVideo();
     void stepMissingMedia();
+    void stepUnsupportedMedia();
+    void stepRehearsal();
+    void stepUndo();
+    void stepInspectorAndThemes();
+    void stepShortcuts();
     void stepControlServer();
-    void stepSerialPorts();
     void stepObs();
-    void stepFullscreen();
-    void stepMisplacedOutput();
     void stepHotplug();
+    void stepPrepareForRestart();
+    void stepVerifyAfterRestart();
 
     Context m_ctx;
     Options m_options;
     QJsonArray m_steps;
+    QJsonArray m_skipped;
+    QString m_songId;
+    QString m_imageId;
+    QString m_videoId;
     int m_failures = 0;
 };
 

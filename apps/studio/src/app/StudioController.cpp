@@ -1,0 +1,1018 @@
+#include "app/StudioController.h"
+
+#include "content/Bible.h"
+#include "content/SlideBuilder.h"
+#include "content/SongParser.h"
+#include "core/Journal.h"
+#include "data/Library.h"
+#include "presentation/LiveSession.h"
+#include "presentation/ServiceDocument.h"
+#include "presentation/SlideResolver.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QLocale>
+
+namespace lyne {
+
+namespace {
+
+const QString kCategory = QStringLiteral("régie");
+const QString kLastService = QStringLiteral("app.lastServiceId");
+
+QString formatDuration(qint64 milliseconds)
+{
+    const qint64 seconds = milliseconds / 1000;
+    return QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString mediaKindLabel(const QString &kind)
+{
+    if (kind == QLatin1String("video"))
+        return StudioController::tr("Vidéo");
+    if (kind == QLatin1String("audio"))
+        return StudioController::tr("Audio");
+    return StudioController::tr("Image");
+}
+
+// Écrit une valeur dans un objet JSON imbriqué : « text.body.size ».
+QJsonObject withValue(QJsonObject object, const QStringList &path, const QJsonValue &value)
+{
+    if (path.isEmpty())
+        return object;
+    const QString key = path.constFirst();
+    if (path.size() == 1)
+        object.insert(key, value);
+    else
+        object.insert(key, withValue(object.value(key).toObject(), path.mid(1), value));
+    return object;
+}
+
+} // namespace
+
+StudioController::StudioController(Library *library, ServiceDocument *document, LiveSession *live, QObject *parent)
+    : QObject(parent)
+    , m_library(library)
+    , m_document(document)
+    , m_live(live)
+    , m_services({ QStringLiteral("serviceId"), QStringLiteral("name"), QStringLiteral("date"), QStringLiteral("status"),
+                   QStringLiteral("statusLabel"), QStringLiteral("itemCount"), QStringLiteral("updated"),
+                   QStringLiteral("current") },
+                 QStringLiteral("serviceId"), this)
+    , m_songs({ QStringLiteral("songId"), QStringLiteral("title"), QStringLiteral("author"), QStringLiteral("sectionCount"),
+                QStringLiteral("rights"), QStringLiteral("rightsLabel") },
+              QStringLiteral("songId"), this)
+    , m_media({ QStringLiteral("mediaId"), QStringLiteral("name"), QStringLiteral("kind"), QStringLiteral("kindLabel"),
+                QStringLiteral("path"), QStringLiteral("source"), QStringLiteral("missing"), QStringLiteral("info"),
+                QStringLiteral("rightsLabel"), QStringLiteral("managed") },
+              QStringLiteral("mediaId"), this)
+    , m_themes({ QStringLiteral("themeId"), QStringLiteral("name"), QStringLiteral("builtin"), QStringLiteral("preview") },
+               QStringLiteral("themeId"), this)
+    , m_translations({ QStringLiteral("translationId"), QStringLiteral("name"), QStringLiteral("abbreviation"),
+                       QStringLiteral("language"), QStringLiteral("verseCount"), QStringLiteral("bookCount"),
+                       QStringLiteral("rights"), QStringLiteral("rightsLabel") },
+                     QStringLiteral("translationId"), this)
+    , m_importer(library, this)
+{
+    connect(m_library, &Library::servicesChanged, this, &StudioController::refreshServices);
+    connect(m_library, &Library::songsChanged, this, &StudioController::refreshSongs);
+    connect(m_library, &Library::mediaChanged, this, &StudioController::refreshMedia);
+    connect(m_library, &Library::themesChanged, this, &StudioController::refreshThemes);
+    connect(m_library, &Library::bibleChanged, this, &StudioController::refreshTranslations);
+
+    const auto onDocument = [this] {
+        refreshServices();
+        emit documentChanged();
+    };
+    connect(m_document, &ServiceDocument::changed, this, onDocument);
+    connect(m_document, &ServiceDocument::opened, this, onDocument);
+    connect(m_document, &ServiceDocument::closed, this, onDocument);
+    connect(m_document, &ServiceDocument::saveFailed, this, [this](const QString &message) {
+        emit notice(QStringLiteral("error"), tr("Enregistrement impossible : %1").arg(message));
+    });
+
+    connect(&m_importer, &MediaImporter::finished, this, [this](bool ok, const QString &message, const QString &) {
+        emit notice(ok ? QStringLiteral("info") : QStringLiteral("error"), message);
+    });
+
+    if (m_library->isOpen()) {
+        refreshServices();
+        refreshSongs();
+        refreshMedia();
+        refreshThemes();
+        refreshTranslations();
+    }
+}
+
+// --- Rapports à l'opérateur ---------------------------------------------------------
+
+bool StudioController::report(bool ok, const QString &failure)
+{
+    if (!ok) {
+        logError(kCategory, failure);
+        emit notice(QStringLiteral("error"), failure);
+    }
+    return ok;
+}
+
+void StudioController::warn(const QString &text)
+{
+    logWarning(kCategory, text);
+    emit notice(QStringLiteral("warning"), text);
+}
+
+// --- Listes ---------------------------------------------------------------------------
+
+void StudioController::refreshServices()
+{
+    QVariantList rows;
+    const QString current = currentServiceId();
+    const auto services = m_library->services();
+    for (const ServiceSummary &summary : services) {
+        QVariantMap row;
+        row.insert(QStringLiteral("serviceId"), summary.id);
+        row.insert(QStringLiteral("name"), summary.name);
+        row.insert(QStringLiteral("date"), summary.date.isValid() ? QLocale().toString(summary.date, QStringLiteral("d MMMM yyyy")) : QString());
+        row.insert(QStringLiteral("status"), summary.status);
+        row.insert(QStringLiteral("statusLabel"), serviceStatusLabel(summary.status));
+        row.insert(QStringLiteral("itemCount"), summary.itemCount);
+        row.insert(QStringLiteral("updated"), QLocale().toString(summary.updatedAt, QStringLiteral("d MMM, HH:mm")));
+        row.insert(QStringLiteral("current"), summary.id == current);
+        rows.append(row);
+    }
+    m_services.sync(rows);
+}
+
+void StudioController::refreshSongs()
+{
+    QVariantList rows;
+    const auto songs = m_library->songs(m_songSearch);
+    for (const Song &song : songs) {
+        QVariantMap row;
+        row.insert(QStringLiteral("songId"), song.id);
+        row.insert(QStringLiteral("title"), song.title);
+        row.insert(QStringLiteral("author"), song.author);
+        row.insert(QStringLiteral("sectionCount"), int(song.sections.size()));
+        row.insert(QStringLiteral("rights"), song.provenance.rightsStatus);
+        row.insert(QStringLiteral("rightsLabel"), rightsStatusLabel(song.provenance.rightsStatus));
+        rows.append(row);
+    }
+    m_songs.sync(rows);
+}
+
+void StudioController::refreshMedia()
+{
+    QVariantList rows;
+    const auto assets = m_library->media(m_mediaSearch);
+    for (const MediaAsset &asset : assets) {
+        QStringList info { mediaKindLabel(asset.kind) };
+        if (asset.width > 0 && asset.height > 0)
+            info << QStringLiteral("%1 × %2").arg(asset.width).arg(asset.height);
+        if (!asset.videoCodec.isEmpty())
+            info << asset.videoCodec;
+        else if (!asset.audioCodec.isEmpty())
+            info << asset.audioCodec;
+        if (asset.durationMs > 0)
+            info << formatDuration(asset.durationMs);
+
+        const bool present = asset.exists();
+        QVariantMap row;
+        row.insert(QStringLiteral("mediaId"), asset.id);
+        row.insert(QStringLiteral("name"), asset.name);
+        row.insert(QStringLiteral("kind"), asset.kind);
+        row.insert(QStringLiteral("kindLabel"), mediaKindLabel(asset.kind));
+        row.insert(QStringLiteral("path"), asset.path);
+        row.insert(QStringLiteral("source"), present ? QUrl::fromLocalFile(asset.path).toString() : QString());
+        row.insert(QStringLiteral("missing"), !present);
+        row.insert(QStringLiteral("info"), info.join(QStringLiteral(" · ")));
+        row.insert(QStringLiteral("rightsLabel"), rightsStatusLabel(asset.provenance.rightsStatus));
+        row.insert(QStringLiteral("managed"), asset.managed);
+        rows.append(row);
+    }
+    m_media.sync(rows);
+}
+
+void StudioController::refreshThemes()
+{
+    QVariantList rows;
+    const auto themes = m_library->themes();
+    for (const Theme &theme : themes) {
+        QVariantMap row;
+        row.insert(QStringLiteral("themeId"), theme.id);
+        row.insert(QStringLiteral("name"), theme.name);
+        row.insert(QStringLiteral("builtin"), theme.builtin);
+        row.insert(QStringLiteral("preview"), themePreview(theme.id));
+        rows.append(row);
+    }
+    m_themes.sync(rows);
+}
+
+void StudioController::refreshTranslations()
+{
+    QVariantList rows;
+    const auto translations = m_library->translations();
+    for (const BibleTranslation &translation : translations) {
+        QVariantMap row;
+        row.insert(QStringLiteral("translationId"), translation.id);
+        row.insert(QStringLiteral("name"), translation.name);
+        row.insert(QStringLiteral("abbreviation"), translation.abbreviation);
+        row.insert(QStringLiteral("language"), translation.language);
+        row.insert(QStringLiteral("verseCount"), translation.verseCount);
+        row.insert(QStringLiteral("bookCount"), int(translation.books.size()));
+        row.insert(QStringLiteral("rights"), translation.provenance.rightsStatus);
+        row.insert(QStringLiteral("rightsLabel"), rightsStatusLabel(translation.provenance.rightsStatus));
+        rows.append(row);
+    }
+    m_translations.sync(rows);
+}
+
+void StudioController::setSongSearch(const QString &text)
+{
+    if (m_songSearch == text)
+        return;
+    m_songSearch = text;
+    refreshSongs();
+    emit searchChanged();
+}
+
+void StudioController::setMediaSearch(const QString &text)
+{
+    if (m_mediaSearch == text)
+        return;
+    m_mediaSearch = text;
+    refreshMedia();
+    emit searchChanged();
+}
+
+// --- État du document ------------------------------------------------------------------
+
+QString StudioController::currentServiceId() const
+{
+    return m_document->service().id;
+}
+
+QString StudioController::serviceThemeId() const
+{
+    return m_document->service().themeId;
+}
+
+bool StudioController::canUndo() const
+{
+    return m_document->canUndo();
+}
+
+bool StudioController::canRedo() const
+{
+    return m_document->canRedo();
+}
+
+QString StudioController::undoText() const
+{
+    return m_document->undoText();
+}
+
+QString StudioController::redoText() const
+{
+    return m_document->redoText();
+}
+
+QString StudioController::libraryPath() const
+{
+    return m_library->directory();
+}
+
+bool StudioController::undo()
+{
+    return m_document->undo();
+}
+
+bool StudioController::redo()
+{
+    return m_document->redo();
+}
+
+// --- Services -----------------------------------------------------------------------------
+
+void StudioController::reopenLastService()
+{
+    const QString id = m_library->setting(kLastService);
+    if (!id.isEmpty() && m_library->hasService(id))
+        m_document->open(id);
+}
+
+bool StudioController::newService(const QString &name)
+{
+    if (!report(m_document->create(name), tr("Création du service impossible : %1").arg(m_document->lastError())))
+        return false;
+    m_library->setSetting(kLastService, m_document->service().id);
+    return true;
+}
+
+bool StudioController::openService(const QString &serviceId)
+{
+    if (serviceId == currentServiceId())
+        return true;
+    if (!report(m_document->open(serviceId), tr("Ouverture du service impossible : %1").arg(m_document->lastError())))
+        return false;
+    m_library->setSetting(kLastService, serviceId);
+    return true;
+}
+
+bool StudioController::saveServiceAs(const QString &name)
+{
+    if (!report(m_document->saveAs(name), tr("Enregistrement sous un autre nom impossible : %1").arg(m_document->lastError())))
+        return false;
+    m_library->setSetting(kLastService, m_document->service().id);
+    return true;
+}
+
+bool StudioController::renameService(const QString &name)
+{
+    return report(m_document->setName(name), tr("Renommage impossible : %1").arg(m_document->lastError()));
+}
+
+bool StudioController::deleteService(const QString &serviceId)
+{
+    if (serviceId == currentServiceId())
+        m_document->close();
+    const bool ok = m_library->deleteService(serviceId);
+    if (ok)
+        logWarning(kCategory, tr("Service supprimé de la bibliothèque."));
+    return report(ok, tr("Suppression du service impossible : %1").arg(m_library->lastError()));
+}
+
+bool StudioController::setServiceTheme(const QString &themeId)
+{
+    return report(m_document->setThemeId(themeId), m_document->lastError());
+}
+
+bool StudioController::setServiceStatus(const QString &status)
+{
+    return report(m_document->setStatus(status), m_document->lastError());
+}
+
+// --- Déroulé -------------------------------------------------------------------------------
+
+int StudioController::insertPosition() const
+{
+    const int selected = m_live->selectedItem();
+    return selected >= 0 ? selected + 1 : -1;
+}
+
+int StudioController::addItemAndSelect(const ServiceItem &item)
+{
+    if (!m_document->isOpen()) {
+        report(false, tr("Ouvrez ou créez d'abord un service."));
+        return -1;
+    }
+    const int index = m_document->addItem(item, insertPosition());
+    if (index < 0) {
+        report(false, tr("Ajout au déroulé impossible : %1").arg(m_document->lastError()));
+        return -1;
+    }
+    m_live->selectItem(index);
+    return index;
+}
+
+int StudioController::addSong(const QString &songId)
+{
+    const Song song = m_library->song(songId);
+    if (song.id.isEmpty()) {
+        report(false, tr("Chant introuvable dans la bibliothèque."));
+        return -1;
+    }
+    if (song.sections.isEmpty())
+        warn(tr("« %1 » n'a aucune parole : l'élément est ajouté sans diapositive.").arg(song.title));
+    return addItemAndSelect(SlideBuilder::songItem(song));
+}
+
+QVariantMap StudioController::lookupScripture(const QString &translationId, const QString &referenceText) const
+{
+    QVariantMap result;
+    result.insert(QStringLiteral("ok"), false);
+
+    const BibleTranslation translation = m_library->translation(translationId);
+    if (translation.id.isEmpty()) {
+        result.insert(QStringLiteral("error"), tr("Importez d'abord une traduction biblique que votre organisation a le droit d'utiliser."));
+        return result;
+    }
+    const BibleReferenceParse parsed = parseBibleReference(referenceText);
+    if (!parsed.error.isEmpty()) {
+        result.insert(QStringLiteral("error"), parsed.error);
+        return result;
+    }
+
+    const BibleReference &reference = parsed.reference;
+    const QList<BibleVerse> verses = reference.wholeChapter()
+        ? m_library->verses(translationId, reference.book, reference.chapter, 1, 9999)
+        : m_library->verses(translationId, reference.book, reference.chapter, reference.verseFrom, reference.verseTo);
+    if (verses.isEmpty()) {
+        result.insert(QStringLiteral("error"),
+                      tr("« %1 » ne figure pas dans la traduction %2.")
+                          .arg(formatBibleReference(reference, &translation), translation.abbreviation));
+        return result;
+    }
+
+    BibleReference shown = reference;
+    if (!reference.wholeChapter()) {
+        shown.verseFrom = verses.constFirst().verse;
+        shown.verseTo = verses.constLast().verse;
+    }
+    QVariantList verseList;
+    for (const BibleVerse &verse : verses)
+        verseList.append(QVariantMap { { QStringLiteral("verse"), verse.verse }, { QStringLiteral("text"), verse.text } });
+
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("title"), formatBibleReference(shown, &translation));
+    result.insert(QStringLiteral("abbreviation"), translation.abbreviation);
+    result.insert(QStringLiteral("verses"), verseList);
+    return result;
+}
+
+int StudioController::addScripture(const QString &translationId, const QString &referenceText)
+{
+    const BibleTranslation translation = m_library->translation(translationId);
+    const BibleReferenceParse parsed = parseBibleReference(referenceText);
+    if (translation.id.isEmpty() || !parsed.error.isEmpty()) {
+        report(false, translation.id.isEmpty() ? tr("Aucune traduction biblique sélectionnée.") : parsed.error);
+        return -1;
+    }
+    const BibleReference &reference = parsed.reference;
+    const QList<BibleVerse> verses = reference.wholeChapter()
+        ? m_library->verses(translationId, reference.book, reference.chapter, 1, 9999)
+        : m_library->verses(translationId, reference.book, reference.chapter, reference.verseFrom, reference.verseTo);
+    if (verses.isEmpty()) {
+        report(false, tr("« %1 » ne figure pas dans la traduction %2.")
+                          .arg(formatBibleReference(reference, &translation), translation.abbreviation));
+        return -1;
+    }
+    return addItemAndSelect(SlideBuilder::scriptureItem(translation, reference, verses));
+}
+
+int StudioController::addAnnouncement(const QString &title, const QString &body)
+{
+    if (title.trimmed().isEmpty() && body.trimmed().isEmpty()) {
+        report(false, tr("Une annonce a besoin d'un titre ou d'un texte."));
+        return -1;
+    }
+    return addItemAndSelect(SlideBuilder::announcementItem(title.trimmed(), body.trimmed()));
+}
+
+int StudioController::addMedia(const QString &mediaId)
+{
+    const MediaAsset asset = m_library->mediaAsset(mediaId);
+    if (asset.id.isEmpty()) {
+        report(false, tr("Média introuvable dans la bibliothèque."));
+        return -1;
+    }
+    if (!asset.exists())
+        warn(tr("Le fichier de « %1 » est introuvable : l'élément est ajouté, mais il faudra relier le média avant le direct.").arg(asset.name));
+    return addItemAndSelect(SlideBuilder::mediaItem(asset));
+}
+
+int StudioController::addCountdown(int seconds, const QString &caption)
+{
+    if (seconds <= 0) {
+        report(false, tr("La durée du compte à rebours doit être supérieure à zéro."));
+        return -1;
+    }
+    return addItemAndSelect(SlideBuilder::countdownItem(seconds, caption.trimmed()));
+}
+
+int StudioController::addSection(const QString &title)
+{
+    return addItemAndSelect(SlideBuilder::sectionItem(title.trimmed()));
+}
+
+int StudioController::addFreeItem(const QString &title)
+{
+    return addItemAndSelect(SlideBuilder::freeItem(title.trimmed()));
+}
+
+bool StudioController::removeItem(int index)
+{
+    return report(m_document->removeItem(index), m_document->lastError());
+}
+
+int StudioController::duplicateItem(int index)
+{
+    const int copy = m_document->duplicateItem(index);
+    if (copy >= 0)
+        m_live->selectItem(copy);
+    else
+        report(false, m_document->lastError());
+    return copy;
+}
+
+bool StudioController::moveItem(int from, int to)
+{
+    return report(m_document->moveItem(from, to), m_document->lastError());
+}
+
+bool StudioController::setItemHidden(int index, bool hidden)
+{
+    return report(m_document->setItemHidden(index, hidden), m_document->lastError());
+}
+
+bool StudioController::setItemField(int index, const QString &field, const QVariant &value)
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size())
+        return report(false, tr("Élément introuvable dans le déroulé."));
+
+    ServiceItem item = items.at(index);
+    if (field == QLatin1String("title")) {
+        if (value.toString().trimmed().isEmpty())
+            return report(false, tr("Le titre d'un élément ne peut pas être vide."));
+        item.title = value.toString().trimmed();
+    } else if (field == QLatin1String("notes")) {
+        item.notes = value.toString();
+    } else if (field == QLatin1String("themeId")) {
+        item.themeId = value.toString();
+    } else if (field == QLatin1String("durationSec")) {
+        item.durationSec = qMax(0, value.toInt());
+    } else if (field == QLatin1String("autoplay") || field == QLatin1String("loop")) {
+        item.payload.insert(field, value.toBool());
+    } else if (field == QLatin1String("seconds") && item.kind == QLatin1String("countdown")) {
+        // La durée d'un compte à rebours vit dans son objet d'horloge.
+        const int seconds = qMax(1, value.toInt());
+        item.payload.insert(QStringLiteral("seconds"), seconds);
+        item.durationSec = seconds;
+        for (Slide &slide : item.slides) {
+            QJsonArray objects = slide.content.value(QStringLiteral("objects")).toArray();
+            for (int i = 0; i < objects.size(); ++i) {
+                QJsonObject object = objects.at(i).toObject();
+                if (object.value(QStringLiteral("type")).toString() == QLatin1String("countdown")) {
+                    object.insert(QStringLiteral("seconds"), seconds);
+                    objects.replace(i, object);
+                }
+            }
+            slide.content.insert(QStringLiteral("objects"), objects);
+        }
+    } else {
+        return report(false, tr("Propriété inconnue : %1").arg(field));
+    }
+    return report(m_document->updateItem(index, item), m_document->lastError());
+}
+
+QVariantMap StudioController::itemInfo(int index) const
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size())
+        return {};
+    const ServiceItem &item = items.at(index);
+
+    QVariantMap info;
+    info.insert(QStringLiteral("itemId"), item.id);
+    info.insert(QStringLiteral("kind"), item.kind);
+    info.insert(QStringLiteral("kindLabel"), itemKindLabel(item.kind));
+    info.insert(QStringLiteral("title"), item.title);
+    info.insert(QStringLiteral("notes"), item.notes);
+    info.insert(QStringLiteral("themeId"), item.themeId);
+    info.insert(QStringLiteral("hidden"), item.hidden);
+    info.insert(QStringLiteral("durationSec"), item.durationSec);
+    info.insert(QStringLiteral("slideCount"), int(item.slides.size()));
+    info.insert(QStringLiteral("autoplay"), item.payload.value(QStringLiteral("autoplay")).toBool(true));
+    info.insert(QStringLiteral("loop"), item.payload.value(QStringLiteral("loop")).toBool(false));
+    info.insert(QStringLiteral("seconds"), item.payload.value(QStringLiteral("seconds")).toInt());
+    info.insert(QStringLiteral("mediaKind"), item.payload.value(QStringLiteral("mediaKind")).toString());
+    const QString rights = item.payload.value(QStringLiteral("rightsStatus")).toString();
+    info.insert(QStringLiteral("rightsLabel"), rights.isEmpty() ? QString() : rightsStatusLabel(rights));
+    return info;
+}
+
+// --- Diapositives ----------------------------------------------------------------------------
+
+bool StudioController::validSlide(int item, int slide) const
+{
+    const auto &items = m_document->service().items;
+    return item >= 0 && item < items.size() && slide >= 0 && slide < items.at(item).slides.size();
+}
+
+int StudioController::addSlide(int item)
+{
+    const int selected = m_live->selectedItem() == item ? m_live->selectedSlide() : -1;
+    const int index = m_document->addSlide(item, SlideBuilder::textSlide(tr("Nouveau texte")), selected < 0 ? -1 : selected + 1);
+    if (index < 0)
+        report(false, m_document->lastError());
+    else
+        m_live->selectSlide(item, index);
+    return index;
+}
+
+bool StudioController::removeSlide(int item, int slide)
+{
+    return report(m_document->removeSlide(item, slide), m_document->lastError());
+}
+
+int StudioController::duplicateSlide(int item, int slide)
+{
+    const int copy = m_document->duplicateSlide(item, slide);
+    if (copy < 0)
+        report(false, m_document->lastError());
+    else
+        m_live->selectSlide(item, copy);
+    return copy;
+}
+
+bool StudioController::moveSlide(int item, int from, int to)
+{
+    return report(m_document->moveSlide(item, from, to), m_document->lastError());
+}
+
+bool StudioController::setSlideField(int item, int slide, const QString &field, const QVariant &value)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    Slide updated = m_document->service().items.at(item).slides.at(slide);
+    if (field == QLatin1String("label"))
+        updated.label = value.toString().trimmed();
+    else if (field == QLatin1String("notes"))
+        updated.notes = value.toString();
+    else
+        return report(false, tr("Propriété inconnue : %1").arg(field));
+    return report(m_document->updateSlide(item, slide, updated), m_document->lastError());
+}
+
+QVariantMap StudioController::slideInfo(int item, int slide) const
+{
+    if (!validSlide(item, slide))
+        return {};
+    const Slide &stored = m_document->service().items.at(item).slides.at(slide);
+    const QVariantMap resolved = m_live->resolvedSlide(item, slide);
+    const QJsonArray rawObjects = stored.content.value(QStringLiteral("objects")).toArray();
+    const QVariantList resolvedObjects = resolved.value(QStringLiteral("objects")).toList();
+
+    // Chaque objet : ses valeurs effectives, plus la liste de ce qui a été
+    // réglé à la main (le reste vient du thème).
+    QVariantList objects;
+    for (int i = 0; i < resolvedObjects.size() && i < rawObjects.size(); ++i) {
+        QVariantMap object = resolvedObjects.at(i).toMap();
+        QStringList explicitKeys = rawObjects.at(i).toObject().keys();
+        object.insert(QStringLiteral("explicit"), explicitKeys);
+        objects.append(object);
+    }
+
+    QVariantMap info;
+    info.insert(QStringLiteral("slideId"), stored.id);
+    info.insert(QStringLiteral("label"), stored.label);
+    info.insert(QStringLiteral("notes"), stored.notes);
+    info.insert(QStringLiteral("layout"), resolved.value(QStringLiteral("layout")));
+    info.insert(QStringLiteral("objects"), objects);
+    info.insert(QStringLiteral("backgroundType"),
+                stored.content.value(QStringLiteral("background")).toObject().value(QStringLiteral("type")).toString(QStringLiteral("theme")));
+    info.insert(QStringLiteral("background"), resolved.value(QStringLiteral("background")));
+    info.insert(QStringLiteral("missingMedia"), resolved.value(QStringLiteral("missingMedia")));
+    return info;
+}
+
+QJsonArray StudioController::objectsOf(int item, int slide) const
+{
+    return m_document->service().items.at(item).slides.at(slide).content.value(QStringLiteral("objects")).toArray();
+}
+
+bool StudioController::storeObjects(int item, int slide, const QJsonArray &objects, const QString &description)
+{
+    Slide updated = m_document->service().items.at(item).slides.at(slide);
+    updated.content.insert(QStringLiteral("objects"), objects);
+    return report(m_document->updateSlide(item, slide, updated, description), m_document->lastError());
+}
+
+QString StudioController::addObject(int item, int slide, const QString &type, const QString &mediaId)
+{
+    if (!validSlide(item, slide)) {
+        report(false, tr("Diapositive introuvable."));
+        return {};
+    }
+
+    QJsonObject object;
+    if (type == QLatin1String("text")) {
+        object = SlideBuilder::textObject(QStringLiteral("body"), tr("Nouveau texte"));
+    } else if (type == QLatin1String("shape")) {
+        object = { { QStringLiteral("id"), newId() }, { QStringLiteral("type"), QStringLiteral("shape") },
+                   { QStringLiteral("color"), QStringLiteral("#000000") }, { QStringLiteral("opacity"), 0.6 } };
+    } else if (type == QLatin1String("image")) {
+        if (m_library->mediaAsset(mediaId).kind != QLatin1String("image")) {
+            report(false, tr("Choisissez une image de la bibliothèque."));
+            return {};
+        }
+        object = { { QStringLiteral("id"), newId() }, { QStringLiteral("type"), QStringLiteral("image") },
+                   { QStringLiteral("mediaId"), mediaId }, { QStringLiteral("fit"), QStringLiteral("contain") } };
+    } else {
+        report(false, tr("Type d'objet inconnu : %1").arg(type));
+        return {};
+    }
+    // Un objet ajouté à la main a sa propre géométrie, modifiable dans l'inspecteur.
+    object.insert(QStringLiteral("x"), 0.25);
+    object.insert(QStringLiteral("y"), 0.35);
+    object.insert(QStringLiteral("w"), 0.5);
+    object.insert(QStringLiteral("h"), 0.3);
+
+    QJsonArray objects = objectsOf(item, slide);
+    objects.append(object);
+    return storeObjects(item, slide, objects, tr("ajouter un objet")) ? object.value(QStringLiteral("id")).toString() : QString();
+}
+
+bool StudioController::removeObject(int item, int slide, const QString &objectId)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    QJsonArray objects = objectsOf(item, slide);
+    for (int i = 0; i < objects.size(); ++i) {
+        if (objects.at(i).toObject().value(QStringLiteral("id")).toString() == objectId) {
+            objects.removeAt(i);
+            return storeObjects(item, slide, objects, tr("supprimer un objet"));
+        }
+    }
+    return report(false, tr("Objet introuvable sur cette diapositive."));
+}
+
+bool StudioController::updateObject(int item, int slide, const QString &objectId, const QVariantMap &changes)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    QJsonArray objects = objectsOf(item, slide);
+    for (int i = 0; i < objects.size(); ++i) {
+        QJsonObject object = objects.at(i).toObject();
+        if (object.value(QStringLiteral("id")).toString() != objectId)
+            continue;
+        for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) {
+            if (it.key() == QLatin1String("id") || it.key() == QLatin1String("type"))
+                continue;  // l'identité et la nature d'un objet ne changent pas
+            if (!it.value().isValid() || it.value().isNull())
+                object.remove(it.key());  // retour au réglage du thème
+            else
+                object.insert(it.key(), QJsonValue::fromVariant(it.value()));
+        }
+        objects.replace(i, object);
+        return storeObjects(item, slide, objects, tr("modifier un objet"));
+    }
+    return report(false, tr("Objet introuvable sur cette diapositive."));
+}
+
+bool StudioController::reorderObject(int item, int slide, const QString &objectId, int delta)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    QJsonArray objects = objectsOf(item, slide);
+    for (int i = 0; i < objects.size(); ++i) {
+        if (objects.at(i).toObject().value(QStringLiteral("id")).toString() != objectId)
+            continue;
+        const int target = qBound(0, i + delta, int(objects.size()) - 1);
+        if (target == i)
+            return true;
+        const QJsonValue moved = objects.takeAt(i);
+        objects.insert(target, moved);
+        return storeObjects(item, slide, objects, tr("changer l'ordre des calques"));
+    }
+    return report(false, tr("Objet introuvable sur cette diapositive."));
+}
+
+bool StudioController::setSlideBackground(int item, int slide, const QVariantMap &background)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    const QString type = background.value(QStringLiteral("type")).toString();
+    QJsonObject stored { { QStringLiteral("type"), type } };
+    if (type == QLatin1String("color")) {
+        const QString color = background.value(QStringLiteral("color")).toString();
+        stored.insert(QStringLiteral("color"), color.isEmpty() ? QStringLiteral("#000000") : color);
+    } else if (type == QLatin1String("media")) {
+        const QString mediaId = background.value(QStringLiteral("mediaId")).toString();
+        if (m_library->mediaAsset(mediaId).id.isEmpty())
+            return report(false, tr("Média introuvable dans la bibliothèque."));
+        stored.insert(QStringLiteral("mediaId"), mediaId);
+    } else if (type != QLatin1String("theme")) {
+        return report(false, tr("Type de fond inconnu : %1").arg(type));
+    }
+    Slide updated = m_document->service().items.at(item).slides.at(slide);
+    updated.content.insert(QStringLiteral("background"), stored);
+    return report(m_document->updateSlide(item, slide, updated, tr("changer le fond")), m_document->lastError());
+}
+
+// --- Chants -----------------------------------------------------------------------------------
+
+QVariantMap StudioController::songDetails(const QString &songId) const
+{
+    const Song song = m_library->song(songId);
+    if (song.id.isEmpty())
+        return {};
+    return {
+        { QStringLiteral("songId"), song.id },
+        { QStringLiteral("title"), song.title },
+        { QStringLiteral("author"), song.author },
+        { QStringLiteral("text"), songToText(song) },
+        { QStringLiteral("rights"), song.provenance.rightsStatus },
+        { QStringLiteral("sectionCount"), int(song.sections.size()) },
+    };
+}
+
+QVariantMap StudioController::saveSong(const QString &songId, const QString &text, const QString &rightsStatus)
+{
+    QVariantMap result;
+    SongParseResult parsed = parseSongText(text);
+    Song &song = parsed.song;
+
+    result.insert(QStringLiteral("ok"), false);
+    result.insert(QStringLiteral("warnings"), parsed.warnings);
+    if (song.title.isEmpty()) {
+        result.insert(QStringLiteral("error"), tr("Indiquez le titre sur une première ligne « Titre: … »."));
+        return result;
+    }
+    if (song.sections.isEmpty()) {
+        result.insert(QStringLiteral("error"), tr("Aucune parole : séparez les couplets par une ligne vide."));
+        return result;
+    }
+
+    song.id = songId;
+    song.provenance.rightsStatus = Provenance::fromJson({ { QStringLiteral("rightsStatus"), rightsStatus } }).rightsStatus;
+    if (song.provenance.source.isEmpty())
+        song.provenance.source = tr("saisie dans Lyne Studio");
+    if (!m_library->saveSong(song)) {
+        result.insert(QStringLiteral("error"), m_library->lastError());
+        return result;
+    }
+
+    logInfo(kCategory, tr("Chant enregistré : %1 (%n section(s))", nullptr, int(song.sections.size())).arg(song.title));
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("songId"), song.id);
+    return result;
+}
+
+bool StudioController::deleteSong(const QString &songId)
+{
+    return report(m_library->deleteSong(songId), m_library->lastError());
+}
+
+// --- Bible ---------------------------------------------------------------------------------------
+
+QVariantMap StudioController::importBible(const QUrl &file)
+{
+    QVariantMap result;
+    BibleImportResult parsed = loadBibleFile(file.isLocalFile() ? file.toLocalFile() : file.toString());
+    result.insert(QStringLiteral("ok"), false);
+    result.insert(QStringLiteral("warnings"), parsed.warnings);
+
+    if (!parsed.ok) {
+        result.insert(QStringLiteral("error"), parsed.error);
+        logError(kCategory, tr("Import de traduction biblique refusé : %1").arg(parsed.error));
+        return result;
+    }
+    if (!m_library->importTranslation(parsed.translation, parsed.verses)) {
+        result.insert(QStringLiteral("error"), m_library->lastError());
+        logError(kCategory, m_library->lastError());
+        return result;
+    }
+
+    logInfo(kCategory, tr("Traduction importée : %1 (%2 versets, %3)")
+                           .arg(parsed.translation.name)
+                           .arg(parsed.translation.verseCount)
+                           .arg(rightsStatusLabel(parsed.translation.provenance.rightsStatus)));
+    for (const QString &warning : std::as_const(parsed.warnings))
+        logWarning(kCategory, warning);
+
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("translationId"), parsed.translation.id);
+    result.insert(QStringLiteral("name"), parsed.translation.name);
+    result.insert(QStringLiteral("verseCount"), parsed.translation.verseCount);
+    return result;
+}
+
+QVariantList StudioController::searchScripture(const QString &translationId, const QString &text) const
+{
+    QVariantList results;
+    const BibleTranslation translation = m_library->translation(translationId);
+    const QList<BibleVerse> verses = m_library->searchVerses(translationId, text, 40);
+    for (const BibleVerse &verse : verses) {
+        const QString reference = formatBibleReference({ verse.book, verse.chapter, verse.verse, verse.verse }, &translation);
+        results.append(QVariantMap { { QStringLiteral("reference"), reference }, { QStringLiteral("text"), verse.text } });
+    }
+    return results;
+}
+
+bool StudioController::deleteTranslation(const QString &translationId)
+{
+    return report(m_library->deleteTranslation(translationId), m_library->lastError());
+}
+
+// --- Médias ---------------------------------------------------------------------------------------
+
+QVariantMap StudioController::mediaDetails(const QString &mediaId) const
+{
+    const MediaAsset asset = m_library->mediaAsset(mediaId);
+    if (asset.id.isEmpty())
+        return {};
+    return {
+        { QStringLiteral("mediaId"), asset.id },
+        { QStringLiteral("name"), asset.name },
+        { QStringLiteral("kind"), asset.kind },
+        { QStringLiteral("path"), asset.path },
+        { QStringLiteral("missing"), !asset.exists() },
+        { QStringLiteral("managed"), asset.managed },
+        { QStringLiteral("videoCodec"), asset.videoCodec },
+        { QStringLiteral("audioCodec"), asset.audioCodec },
+        { QStringLiteral("rightsLabel"), rightsStatusLabel(asset.provenance.rightsStatus) },
+        { QStringLiteral("origin"), asset.provenance.source },
+    };
+}
+
+bool StudioController::deleteMedia(const QString &mediaId)
+{
+    return report(m_library->deleteMedia(mediaId), m_library->lastError());
+}
+
+// --- Thèmes -----------------------------------------------------------------------------------------
+
+QString StudioController::duplicateTheme(const QString &themeId, const QString &name)
+{
+    const Theme source = m_library->theme(themeId);
+    if (source.id.isEmpty()) {
+        report(false, tr("Thème introuvable."));
+        return {};
+    }
+    Theme copy;
+    copy.name = name.trimmed().isEmpty() ? tr("%1 (copie)").arg(source.name) : name.trimmed();
+    copy.style = source.style;
+    if (!report(m_library->saveTheme(copy), m_library->lastError()))
+        return {};
+    logInfo(kCategory, tr("Thème créé : %1").arg(copy.name));
+    return copy.id;
+}
+
+bool StudioController::deleteTheme(const QString &themeId)
+{
+    return report(m_library->deleteTheme(themeId), m_library->lastError());
+}
+
+bool StudioController::setThemeValue(const QString &themeId, const QString &path, const QVariant &value)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        return report(false, tr("Thème introuvable."));
+    if (path == QLatin1String("name")) {
+        theme.name = value.toString();
+    } else {
+        theme.style = withValue(theme.style, path.split(QLatin1Char('.'), Qt::SkipEmptyParts), QJsonValue::fromVariant(value));
+    }
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+QVariantMap StudioController::themeDetails(const QString &themeId) const
+{
+    const Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        return {};
+    return {
+        { QStringLiteral("themeId"), theme.id },
+        { QStringLiteral("name"), theme.name },
+        { QStringLiteral("builtin"), theme.builtin },
+        { QStringLiteral("style"), theme.style.toVariantMap() },
+    };
+}
+
+QVariantMap StudioController::themePreview(const QString &themeId) const
+{
+    const Theme theme = m_library->theme(themeId);
+    const Slide sample = SlideBuilder::announcementSlide(tr("Titre"), tr("Texte d'exemple\nsur deux lignes"));
+    return SlideResolver::resolve(sample, theme.style, [this](const QString &id) { return m_library->mediaAsset(id); });
+}
+
+// --- Divers -------------------------------------------------------------------------------------------
+
+QVariantList StudioController::rightsChoices()
+{
+    QVariantList choices;
+    for (const QString &status : { QStringLiteral("owned"), QStringLiteral("licensed"), QStringLiteral("public-domain"),
+                                   QStringLiteral("unknown") }) {
+        choices.append(QVariantMap { { QStringLiteral("key"), status }, { QStringLiteral("label"), rightsStatusLabel(status) } });
+    }
+    return choices;
+}
+
+QString StudioController::pathFromUrl(const QUrl &url)
+{
+    return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+
+QVariantMap StudioController::readTextFile(const QUrl &file) const
+{
+    QVariantMap result;
+    result.insert(QStringLiteral("ok"), false);
+
+    QFile source(pathFromUrl(file));
+    if (!source.open(QIODevice::ReadOnly)) {
+        result.insert(QStringLiteral("error"), tr("Impossible d'ouvrir %1 : %2").arg(source.fileName(), source.errorString()));
+        return result;
+    }
+    constexpr qint64 kMaxBytes = 1024 * 1024;
+    if (source.size() > kMaxBytes) {
+        result.insert(QStringLiteral("error"), tr("Fichier trop volumineux pour des paroles de chant (limite : 1 Mo)."));
+        return result;
+    }
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("text"), QString::fromUtf8(source.readAll()));
+    result.insert(QStringLiteral("name"), QFileInfo(source.fileName()).completeBaseName());
+    return result;
+}
+
+} // namespace lyne

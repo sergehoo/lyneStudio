@@ -32,10 +32,14 @@ constexpr int kBorderlessCheckMs = 400;
 constexpr int kNativeCheckMs = 2200;  // laisse finir l'animation du système
 } // namespace
 
-OutputController::OutputController(QQmlEngine *engine, ScreenManager *screens, QObject *parent)
+OutputController::OutputController(QQmlEngine *engine, ScreenManager *screens, const QString &role,
+                                   const QString &viewName, const QString &label, QObject *parent)
     : QObject(parent)
     , m_engine(engine)
     , m_screens(screens)
+    , m_role(role)
+    , m_viewName(viewName)
+    , m_label(label)
 {
     connect(m_screens, &ScreenManager::screenConnected, this, &OutputController::onScreenConnected);
     connect(m_screens, &ScreenManager::screenDisconnected, this, &OutputController::onScreenDisconnected);
@@ -102,11 +106,11 @@ QString OutputController::statusText() const
 {
     switch (m_routing.state()) {
     case OutputRouting::State::Idle:
-        return m_lastError.isEmpty() ? tr("Aucune sortie ouverte") : m_lastError;
+        return m_lastError.isEmpty() ? tr("%1 : fermée").arg(m_label) : m_lastError;
     case OutputRouting::State::Active:
-        return tr("Sortie active sur « %1 » (%2)").arg(m_targetName, modeLabel());
+        return tr("%1 sur « %2 » (%3)").arg(m_label, m_targetName, modeLabel());
     case OutputRouting::State::TargetLost:
-        return tr("Écran « %1 » déconnecté — sortie en attente de reconnexion").arg(m_targetName);
+        return tr("%1 : écran « %2 » déconnecté, en attente de reconnexion").arg(m_label, m_targetName);
     }
     return {};
 }
@@ -146,7 +150,7 @@ bool OutputController::open(const QString &screenId, const QString &modeKey)
         return false;
     }
 
-    logInfo(kCategory, tr("Sortie ouverte sur « %1 » (%2)").arg(m_targetName, modeLabel()));
+    logInfo(kCategory, tr("%1 ouverte sur « %2 » (%3)").arg(m_label, m_targetName, modeLabel()));
     emit stateChanged();
     return true;
 }
@@ -163,7 +167,7 @@ void OutputController::close()
     m_coversControl = false;
 
     if (wasRequested)
-        logInfo(kCategory, tr("Sortie fermée (« %1 »)").arg(name));
+        logInfo(kCategory, tr("%1 fermée (« %2 »)").arg(m_label, name));
     emit stateChanged();
 }
 
@@ -233,10 +237,11 @@ bool OutputController::showOnTarget()
     destroyView();
 
     auto *view = new QQuickView(m_engine, nullptr);
-    view->setObjectName(QStringLiteral("lyneOutputWindow"));
+    view->setObjectName(QStringLiteral("lyneOutput-") + m_role);
+    view->setInitialProperties({ { QStringLiteral("controller"), QVariant::fromValue<QObject *>(this) } });
     view->setColor(Qt::black);
     view->setResizeMode(QQuickView::SizeRootObjectToView);
-    view->loadFromModule(kQmlModule, QStringLiteral("OutputView"));
+    view->loadFromModule(kQmlModule, m_viewName);
 
     if (view->status() != QQuickView::Ready) {
         const auto errors = view->errors();
@@ -264,7 +269,7 @@ bool OutputController::showOnTarget()
         const QSize size(960, 540);
         const QRect available = screen->availableGeometry();
         view->setFlags(Qt::Window);
-        view->setTitle(tr("Sortie Assemblée — fenêtre de test"));
+        view->setTitle(tr("%1 — fenêtre de test").arg(m_label));
         view->setGeometry(QRect(available.center() - QPoint(size.width() / 2, size.height() / 2), size));
         view->show();
         break;
@@ -321,9 +326,9 @@ void OutputController::onScreenDisconnected(const ScreenInfo &info)
     m_coversControl = false;
 
     logWarning(kCategory,
-               tr("Écran de sortie « %1 » déconnecté. Le contenu en direct est conservé ; "
+               tr("%1 : écran « %2 » déconnecté. Le contenu en direct est conservé ; "
                   "la sortie sera rétablie dès que l'écran reviendra.")
-                   .arg(m_targetName));
+                   .arg(m_label, m_targetName));
     emit stateChanged();
     emit targetLostWarning(m_targetName);
 }
@@ -342,7 +347,7 @@ void OutputController::onScreenConnected(const ScreenInfo &info)
             return;
 
         if (showOnTarget()) {
-            logInfo(kCategory, tr("Écran « %1 » reconnecté : sortie rétablie (%2).").arg(m_targetName, modeLabel()));
+            logInfo(kCategory, tr("Écran « %1 » reconnecté : %2 rétablie (%3).").arg(m_targetName, m_label, modeLabel()));
             emit targetRestored(m_targetName);
         } else {
             m_routing.screenRemoved(targetId);

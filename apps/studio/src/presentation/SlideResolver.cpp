@@ -1,0 +1,287 @@
+#include "presentation/SlideResolver.h"
+
+#include "content/BuiltinThemes.h"
+
+#include <QRectF>
+#include <QUrl>
+
+namespace lyne::SlideResolver {
+
+namespace {
+
+struct Placement {
+    QRectF rect;
+    QString valign;
+};
+
+QJsonObject roleStyle(const QJsonObject &themeStyle, const QString &role)
+{
+    const QJsonObject fallback = fallbackThemeStyle().value(QStringLiteral("text")).toObject();
+    const QJsonObject themed = themeStyle.value(QStringLiteral("text")).toObject();
+    QJsonObject style = fallback.value(role).toObject();
+    if (style.isEmpty())
+        style = fallback.value(QStringLiteral("body")).toObject();
+    const QJsonObject override = themed.value(role).toObject();
+    for (auto it = override.constBegin(); it != override.constEnd(); ++it)
+        style.insert(it.key(), it.value());
+    return style;
+}
+
+// Emplacement d'un objet sans géométrie, selon la mise en page et le thème.
+Placement autoPlacement(const QString &layout, const QString &role, const QJsonObject &band, int roleCount)
+{
+    if (!band.isEmpty()) {
+        // Thème à bandeau : tout le texte loge dans le bandeau.
+        const double y = band.value(QStringLiteral("y")).toDouble(0.74);
+        const double h = band.value(QStringLiteral("height")).toDouble(0.2);
+        const double pad = 0.012;
+        if (role == QLatin1String("caption"))
+            return { QRectF(0.05, y + h - 0.055, 0.90, 0.045), QStringLiteral("bottom") };
+        if (role == QLatin1String("title"))
+            return { QRectF(0.05, y + pad, 0.90, roleCount > 1 ? h * 0.42 : h - 2 * pad), QStringLiteral("center") };
+        if (roleCount > 1)
+            return { QRectF(0.05, y + h * 0.42, 0.90, h * 0.36), QStringLiteral("center") };
+        return { QRectF(0.05, y + pad, 0.90, h - 0.07), QStringLiteral("center") };
+    }
+
+    if (layout == QLatin1String("announcement")) {
+        if (role == QLatin1String("title"))
+            return { QRectF(0.08, 0.12, 0.84, 0.32), QStringLiteral("bottom") };
+        if (role == QLatin1String("caption"))
+            return { QRectF(0.08, 0.88, 0.84, 0.07), QStringLiteral("center") };
+        return { QRectF(0.10, 0.49, 0.80, 0.38), QStringLiteral("top") };
+    }
+    if (layout == QLatin1String("countdown")) {
+        if (role == QLatin1String("title"))
+            return { QRectF(0.05, 0.20, 0.90, 0.46), QStringLiteral("center") };
+        return { QRectF(0.08, 0.70, 0.84, 0.16), QStringLiteral("top") };
+    }
+    if (layout == QLatin1String("scripture")) {
+        if (role == QLatin1String("caption"))
+            return { QRectF(0.08, 0.82, 0.84, 0.09), QStringLiteral("center") };
+        if (role == QLatin1String("title"))
+            return { QRectF(0.08, 0.07, 0.84, 0.14), QStringLiteral("center") };
+        return { QRectF(0.08, 0.10, 0.84, 0.70), QStringLiteral("center") };
+    }
+
+    // Paroles et cas général.
+    if (role == QLatin1String("caption"))
+        return { QRectF(0.08, 0.89, 0.84, 0.06), QStringLiteral("center") };
+    if (role == QLatin1String("title"))
+        return { QRectF(0.08, 0.08, 0.84, 0.20), QStringLiteral("center") };
+    return { QRectF(0.08, 0.10, 0.84, 0.77), QStringLiteral("center") };
+}
+
+QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObject &themeStyle,
+                              const MediaLookup &lookup, QStringList *missing)
+{
+    QJsonObject source = slideBackground;
+    const QString type = source.value(QStringLiteral("type")).toString(QStringLiteral("theme"));
+    if (type == QLatin1String("theme")) {
+        source = themeStyle.value(QStringLiteral("background")).toObject();
+        if (source.isEmpty())
+            source = fallbackThemeStyle().value(QStringLiteral("background")).toObject();
+    }
+
+    QVariantMap background;
+    const QString kind = source.value(QStringLiteral("type")).toString();
+    if (kind == QLatin1String("gradient")) {
+        background.insert(QStringLiteral("kind"), QStringLiteral("gradient"));
+        background.insert(QStringLiteral("from"), source.value(QStringLiteral("from")).toString(QStringLiteral("#000000")));
+        background.insert(QStringLiteral("to"), source.value(QStringLiteral("to")).toString(QStringLiteral("#000000")));
+    } else if (kind == QLatin1String("media")) {
+        const QString mediaId = source.value(QStringLiteral("mediaId")).toString();
+        const MediaAsset asset = lookup ? lookup(mediaId) : MediaAsset();
+        const bool found = !asset.id.isEmpty() && asset.exists();
+        // Un média introuvable laisse un fond noir : rien d'inattendu à l'écran.
+        background.insert(QStringLiteral("kind"), asset.kind.isEmpty() ? QStringLiteral("color") : asset.kind);
+        background.insert(QStringLiteral("color"), QStringLiteral("#000000"));
+        background.insert(QStringLiteral("mediaId"), mediaId);
+        background.insert(QStringLiteral("mediaName"), asset.name);
+        background.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
+        background.insert(QStringLiteral("missing"), !found);
+        if (!found)
+            missing->append(asset.name.isEmpty() ? mediaId : asset.name);
+    } else {
+        background.insert(QStringLiteral("kind"), QStringLiteral("color"));
+        background.insert(QStringLiteral("color"), source.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+    }
+    return background;
+}
+
+} // namespace
+
+QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const MediaLookup &lookup)
+{
+    QStringList missing;
+    QStringList plainText;
+
+    const QJsonObject content = slide.content;
+    const QString layout = content.value(QStringLiteral("layout")).toString(QStringLiteral("lyrics"));
+    const QJsonObject band = themeStyle.value(QStringLiteral("band")).toObject();
+    const bool themeShadow = themeStyle.value(QStringLiteral("shadow")).toBool(true);
+    const QJsonArray objects = content.value(QStringLiteral("objects")).toArray();
+
+    // Nombre d'objets texte « principaux », pour partager un bandeau.
+    int mainRoles = 0;
+    for (const QJsonValue &value : objects) {
+        const QString role = value.toObject().value(QStringLiteral("role")).toString();
+        if (role == QLatin1String("title") || role == QLatin1String("body"))
+            ++mainRoles;
+    }
+
+    QVariantList resolvedObjects;
+    for (const QJsonValue &value : objects) {
+        const QJsonObject object = value.toObject();
+        const QString type = object.value(QStringLiteral("type")).toString(QStringLiteral("text"));
+        const QString role = object.value(QStringLiteral("role")).toString(QStringLiteral("body"));
+
+        QVariantMap resolved;
+        resolved.insert(QStringLiteral("id"), object.value(QStringLiteral("id")).toString());
+        resolved.insert(QStringLiteral("type"), type);
+        resolved.insert(QStringLiteral("role"), role);
+        resolved.insert(QStringLiteral("opacity"), object.value(QStringLiteral("opacity")).toDouble(1.0));
+
+        // Géométrie : celle de l'objet si elle est complète, sinon celle du thème.
+        Placement placement = autoPlacement(layout, role, band, mainRoles);
+        const bool explicitGeometry = object.contains(QStringLiteral("x")) && object.contains(QStringLiteral("y"))
+            && object.contains(QStringLiteral("w")) && object.contains(QStringLiteral("h"));
+        if (explicitGeometry) {
+            placement.rect = QRectF(object.value(QStringLiteral("x")).toDouble(), object.value(QStringLiteral("y")).toDouble(),
+                                    object.value(QStringLiteral("w")).toDouble(), object.value(QStringLiteral("h")).toDouble());
+        } else if (type == QLatin1String("image") || type == QLatin1String("shape")) {
+            placement.rect = QRectF(0.25, 0.25, 0.5, 0.5);
+        }
+        resolved.insert(QStringLiteral("x"), placement.rect.x());
+        resolved.insert(QStringLiteral("y"), placement.rect.y());
+        resolved.insert(QStringLiteral("w"), placement.rect.width());
+        resolved.insert(QStringLiteral("h"), placement.rect.height());
+        resolved.insert(QStringLiteral("autoPlaced"), !explicitGeometry);
+
+        if (type == QLatin1String("text") || type == QLatin1String("countdown")) {
+            QJsonObject style = roleStyle(themeStyle, role);
+            // Réglages propres à l'objet : ils priment sur le thème.
+            for (const char *key : { "font", "size", "weight", "color", "align", "lineHeight" }) {
+                const QLatin1String name(key);
+                if (object.contains(name))
+                    style.insert(name, object.value(name));
+            }
+            resolved.insert(QStringLiteral("font"), style.value(QStringLiteral("font")).toString());
+            resolved.insert(QStringLiteral("size"), style.value(QStringLiteral("size")).toInt(72));
+            resolved.insert(QStringLiteral("weight"), style.value(QStringLiteral("weight")).toInt(600));
+            resolved.insert(QStringLiteral("color"), style.value(QStringLiteral("color")).toString(QStringLiteral("#ffffff")));
+            resolved.insert(QStringLiteral("align"), style.value(QStringLiteral("align")).toString(QStringLiteral("center")));
+            resolved.insert(QStringLiteral("lineHeight"), style.value(QStringLiteral("lineHeight")).toDouble(1.2));
+            resolved.insert(QStringLiteral("valign"), object.value(QStringLiteral("valign")).toString(placement.valign));
+            resolved.insert(QStringLiteral("shadow"), object.contains(QStringLiteral("shadow"))
+                                                         ? object.value(QStringLiteral("shadow")).toBool()
+                                                         : themeShadow);
+            if (type == QLatin1String("text")) {
+                const QString text = object.value(QStringLiteral("text")).toString();
+                resolved.insert(QStringLiteral("text"), text);
+                if (!text.isEmpty())
+                    plainText << text;
+            } else {
+                resolved.insert(QStringLiteral("seconds"), object.value(QStringLiteral("seconds")).toInt());
+            }
+        } else if (type == QLatin1String("image")) {
+            const QString mediaId = object.value(QStringLiteral("mediaId")).toString();
+            const MediaAsset asset = lookup ? lookup(mediaId) : MediaAsset();
+            const bool found = !asset.id.isEmpty() && asset.exists();
+            resolved.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
+            resolved.insert(QStringLiteral("missing"), !found);
+            resolved.insert(QStringLiteral("fit"), object.value(QStringLiteral("fit")).toString(QStringLiteral("contain")));
+            if (!found)
+                missing.append(asset.name.isEmpty() ? mediaId : asset.name);
+        } else if (type == QLatin1String("shape")) {
+            resolved.insert(QStringLiteral("color"), object.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+            resolved.insert(QStringLiteral("radius"), object.value(QStringLiteral("radius")).toDouble(0.0));
+        }
+
+        resolvedObjects.append(resolved);
+    }
+
+    QVariantMap bandMap;
+    bandMap.insert(QStringLiteral("present"), !band.isEmpty());
+    bandMap.insert(QStringLiteral("y"), band.value(QStringLiteral("y")).toDouble(0.74));
+    bandMap.insert(QStringLiteral("height"), band.value(QStringLiteral("height")).toDouble(0.2));
+    bandMap.insert(QStringLiteral("color"), band.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+    bandMap.insert(QStringLiteral("opacity"), band.value(QStringLiteral("opacity")).toDouble(0.8));
+
+    QVariantMap result;
+    result.insert(QStringLiteral("id"), slide.id);
+    result.insert(QStringLiteral("label"), slide.label);
+    result.insert(QStringLiteral("layout"), layout);
+    result.insert(QStringLiteral("background"),
+                  resolveBackground(content.value(QStringLiteral("background")).toObject(), themeStyle, lookup, &missing));
+    result.insert(QStringLiteral("band"), bandMap);
+    result.insert(QStringLiteral("objects"), resolvedObjects);
+    result.insert(QStringLiteral("plainText"), plainText.join(QLatin1Char('\n')));
+    result.insert(QStringLiteral("missingMedia"), missing);
+    result.insert(QStringLiteral("empty"), false);
+    return result;
+}
+
+QVariantMap empty()
+{
+    QVariantMap bandMap;
+    bandMap.insert(QStringLiteral("present"), false);
+
+    QVariantMap background;
+    background.insert(QStringLiteral("kind"), QStringLiteral("color"));
+    background.insert(QStringLiteral("color"), QStringLiteral("#000000"));
+
+    QVariantMap result;
+    result.insert(QStringLiteral("id"), QString());
+    result.insert(QStringLiteral("label"), QString());
+    result.insert(QStringLiteral("layout"), QStringLiteral("blank"));
+    result.insert(QStringLiteral("background"), background);
+    result.insert(QStringLiteral("band"), bandMap);
+    result.insert(QStringLiteral("objects"), QVariantList());
+    result.insert(QStringLiteral("plainText"), QString());
+    result.insert(QStringLiteral("missingMedia"), QStringList());
+    result.insert(QStringLiteral("empty"), true);
+    return result;
+}
+
+QVariantMap safety(const QString &title, const QString &body, const QJsonObject &themeStyle)
+{
+    Slide slide;
+    slide.id = QStringLiteral("safety");
+    slide.label = title;
+    QJsonArray objects;
+    if (!title.isEmpty())
+        objects.append(QJsonObject { { QStringLiteral("id"), QStringLiteral("safety-title") },
+                                     { QStringLiteral("type"), QStringLiteral("text") },
+                                     { QStringLiteral("role"), QStringLiteral("title") },
+                                     { QStringLiteral("text"), title } });
+    if (!body.isEmpty())
+        objects.append(QJsonObject { { QStringLiteral("id"), QStringLiteral("safety-body") },
+                                     { QStringLiteral("type"), QStringLiteral("text") },
+                                     { QStringLiteral("role"), QStringLiteral("body") },
+                                     { QStringLiteral("text"), body } });
+    slide.content = {
+        { QStringLiteral("layout"), QStringLiteral("announcement") },
+        { QStringLiteral("background"), QJsonObject { { QStringLiteral("type"), QStringLiteral("theme") } } },
+        { QStringLiteral("objects"), objects },
+    };
+
+    // La diapositive de sécurité n'utilise jamais de bandeau ni de média :
+    // elle doit pouvoir s'afficher même si tout le reste manque.
+    QJsonObject style = themeStyle;
+    style.remove(QStringLiteral("band"));
+    if (style.value(QStringLiteral("background")).toObject().value(QStringLiteral("type")).toString() == QLatin1String("media"))
+        style.insert(QStringLiteral("background"), fallbackThemeStyle().value(QStringLiteral("background")));
+    return resolve(slide, style);
+}
+
+QString playableMediaId(const QVariantMap &resolved)
+{
+    const QVariantMap background = resolved.value(QStringLiteral("background")).toMap();
+    const QString kind = background.value(QStringLiteral("kind")).toString();
+    if (kind == QLatin1String("video") || kind == QLatin1String("audio"))
+        return background.value(QStringLiteral("mediaId")).toString();
+    return {};
+}
+
+} // namespace lyne::SlideResolver

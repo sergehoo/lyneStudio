@@ -1,33 +1,36 @@
 import QtQuick
 import Lyne.Backend
 
-// Contenu de la fenêtre de sortie publique (écran Assemblée).
+// Contenu de la sortie Assemblée : le programme, et rien d'autre.
 Item {
     id: root
 
+    // Contrôleur de cette sortie, fourni à la création de la fenêtre.
+    property QtObject controller: null
+
     focus: true
 
-    // Si la sortie recouvre l'écran de la régie (poste à un seul écran), elle
-    // reçoit le clavier : Échap la ferme et les commandes de base restent
-    // disponibles.
+    // Si la sortie recouvre l'écran de la régie, elle reçoit le clavier :
+    // Échap la ferme et les commandes de base restent disponibles.
     Keys.onPressed: (event) => {
         switch (event.key) {
         case Qt.Key_Escape:
-            OutputController.close()
+            if (root.controller)
+                root.controller.close()
             break
         case Qt.Key_Right:
         case Qt.Key_PageDown:
-            LiveState.next()
+            Live.next()
             break
         case Qt.Key_Left:
         case Qt.Key_PageUp:
-            LiveState.previous()
+            Live.previous()
             break
         case Qt.Key_F12:
-            LiveState.toggleBlack()
+            Live.toggleBlack()
             break
         case Qt.Key_F9:
-            LiveState.toggleSafety()
+            Live.toggleSafety()
             break
         default:
             return
@@ -35,23 +38,20 @@ Item {
         event.accepted = true
     }
 
-    SlideSurface {
+    SlideView {
         anchors.fill: parent
-        title: LiveState.slideTitle
-        body: LiveState.slideBody
-        mode: LiveState.contentMode
-        black: LiveState.black
-        safety: LiveState.safety
-        textCleared: LiveState.textCleared
-        safetyTitle: LiveState.safetyTitle
-        safetyBody: LiveState.safetyBody
-        patternCaption: OutputController.targetScreenName
+        slide: Live.programSlide
+        black: Live.black
+        safety: Live.safety
+        safetySlide: Live.safetySlide
+        textCleared: Live.textCleared
+        mediaCleared: Live.mediaCleared
+        liveSince: Live.programSince
         showVideo: true
     }
 
     Rectangle {
-        id: hint
-        visible: OutputController.coversControlScreen && hintTimer.running
+        visible: root.controller !== null && root.controller.coversControlScreen && hintTimer.running
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: 24

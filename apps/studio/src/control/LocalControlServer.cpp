@@ -1,7 +1,7 @@
 #include "control/LocalControlServer.h"
 
 #include "core/Journal.h"
-#include "presentation/LiveState.h"
+#include "presentation/LiveSession.h"
 
 #include <QHostInfo>
 #include <QJsonDocument>
@@ -71,11 +71,11 @@ bool isAllowedOrigin(const QString &origin)
 }
 } // namespace
 
-LocalControlServer::LocalControlServer(LiveState *live, QObject *parent)
+LocalControlServer::LocalControlServer(LiveSession *live, QObject *parent)
     : QObject(parent)
     , m_live(live)
 {
-    connect(m_live, &LiveState::changed, this, &LocalControlServer::broadcastState);
+    connect(m_live, &LiveSession::changed, this, &LocalControlServer::broadcastState);
 
     m_pairingTimer.setInterval(1000);
     connect(&m_pairingTimer, &QTimer::timeout, this, [this] {
@@ -477,6 +477,12 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
     if (name == QLatin1String("state.get"))
         return true;
 
+    if (!m_live->isServiceOpen())
+        return fail("no_service", tr("aucun service ouvert sur le poste de régie"));
+
+    if (name == QLatin1String("service.start"))
+        return m_live->start() ? true : fail("empty_rundown", tr("le déroulé ne contient aucune diapositive"));
+
     if (name == QLatin1String("slide.next"))
         return m_live->next() ? true : fail("at_end", tr("dernière diapositive déjà affichée"));
 
@@ -484,10 +490,13 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
         return m_live->previous() ? true : fail("at_start", tr("première diapositive déjà affichée"));
 
     if (name == QLatin1String("slide.goto")) {
-        const QJsonValue index = args.value(QStringLiteral("index"));
-        if (!index.isDouble())
-            return fail("bad_arguments", tr("argument « index » manquant"));
-        return m_live->goTo(index.toInt(-1)) ? true : fail("out_of_range", tr("diapositive inexistante"));
+        const QJsonValue item = args.value(QStringLiteral("item"));
+        const QJsonValue slide = args.value(QStringLiteral("slide"));
+        if (!item.isDouble())
+            return fail("bad_arguments", tr("argument « item » manquant"));
+        return m_live->goTo(item.toInt(-1), slide.isDouble() ? slide.toInt(-1) : 0)
+            ? true
+            : fail("out_of_range", tr("élément ou diapositive inexistant"));
     }
 
     if (name == QLatin1String("output.black")) {
@@ -505,6 +514,11 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
         return true;
     }
 
+    if (name == QLatin1String("output.clearMedia")) {
+        m_live->setMediaCleared(wanted(m_live->isMediaCleared()));
+        return true;
+    }
+
     if (name == QLatin1String("output.clearAll")) {
         m_live->clearAll();
         return true;
@@ -518,9 +532,17 @@ void LocalControlServer::broadcastState()
     if (m_clients.isEmpty())
         return;
 
+    // La session signale aussi les changements de sélection de l'opérateur,
+    // qui ne concernent pas les télécommandes : on ne diffuse que si l'état
+    // publié a réellement changé.
+    const QJsonObject state = m_live->snapshot();
+    if (state == m_lastBroadcast)
+        return;
+    m_lastBroadcast = state;
+
     const QJsonObject message {
         { QStringLiteral("type"), QStringLiteral("state") },
-        { QStringLiteral("state"), m_live->snapshot() },
+        { QStringLiteral("state"), state },
     };
     for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
         if (it.value().authenticated)

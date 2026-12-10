@@ -1,0 +1,192 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import Lyne.Backend
+
+// Médias : import précédé d'un test de décodage, recherche, ajout au
+// déroulé, fichiers manquants à relier, conversion proposée quand un format
+// n'est pas lisible sur ce poste.
+Item {
+    id: root
+
+    property string selectedId: ""
+    property string report: ""
+    property bool reportIsError: false
+    readonly property var selected: (Studio.media.count, selectedId.length > 0 ? Studio.mediaDetails(selectedId) : ({}))
+
+    Connections {
+        target: Studio.importer
+        function onFinished(ok, message, mediaId) {
+            root.report = message
+            root.reportIsError = !ok
+            if (ok && mediaId.length > 0)
+                root.selectedId = mediaId
+        }
+    }
+
+    FileDialog {
+        id: importDialog
+        title: qsTr("Importer un média (vidéo, audio ou image)")
+        onAccepted: Studio.importer.importFile(selectedFile, rightsBox.currentValue, copyBox.checked)
+    }
+
+    FileDialog {
+        id: relinkDialog
+        title: qsTr("Indiquer le nouvel emplacement du fichier")
+        onAccepted: Studio.importer.relink(root.selectedId, selectedFile)
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 8
+
+        LField {
+            Layout.fillWidth: true
+            placeholderText: qsTr("Rechercher un média…")
+            onTextChanged: Studio.mediaSearch = text
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            LButton {
+                Layout.fillWidth: true
+                text: Studio.importer.busy ? qsTr("Import en cours…") : qsTr("Importer…")
+                primary: !Studio.importer.busy
+                enabled: !Studio.importer.busy
+                disabledReason: qsTr("Un import est déjà en cours")
+                onClicked: importDialog.open()
+            }
+
+            LComboBox {
+                id: rightsBox
+                Layout.preferredWidth: 150
+                textRole: "label"
+                valueRole: "key"
+                model: Studio.rightsChoices()
+                currentIndex: 3
+            }
+        }
+
+        LCheck {
+            id: copyBox
+            Layout.fillWidth: true
+            text: qsTr("Copier le fichier dans la bibliothèque de Lyne")
+        }
+
+        // État de l'import, résultat et proposition de conversion.
+        Rectangle {
+            Layout.fillWidth: true
+            visible: Studio.importer.busy || root.report.length > 0
+            implicitHeight: statusColumn.implicitHeight + 14
+            radius: Theme.radius
+            color: Theme.field
+            border.width: 1
+            border.color: Studio.importer.busy ? Theme.preview : (root.reportIsError ? Theme.error : Theme.ok)
+
+            ColumnLayout {
+                id: statusColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 8
+                spacing: 6
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Studio.importer.busy ? Studio.importer.stateText : root.report
+                    color: Studio.importer.busy ? Theme.text : (root.reportIsError ? Theme.error : Theme.text)
+                    font.pixelSize: Theme.fontSmall
+                    wrapMode: Text.WordWrap
+                }
+
+                LButton {
+                    Layout.fillWidth: true
+                    visible: !Studio.importer.busy && Studio.importer.convertibleSource.toString().length > 0
+                    text: qsTr("Convertir en MP4 et importer la copie")
+                    hint: qsTr("Conversion hors direct ; le fichier d'origine n'est pas modifié")
+                    enabled: Studio.importer.converterAvailable
+                    disabledReason: qsTr("L'outil ffmpeg n'est pas installé sur ce poste")
+                    onClicked: Studio.importer.convertAndImport(rightsBox.currentValue)
+                }
+
+                LButton {
+                    Layout.fillWidth: true
+                    visible: Studio.importer.busy && Studio.importer.stateText.indexOf("Conversion") === 0
+                    text: qsTr("Annuler la conversion")
+                    onClicked: Studio.importer.cancel()
+                }
+            }
+        }
+
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 5
+            model: Studio.media
+            ScrollBar.vertical: ScrollBar { }
+
+            delegate: LibraryRow {
+                required property string mediaId
+                required property string name
+                required property string info
+                required property bool missing
+                required property string path
+                required property string rightsLabel
+
+                width: list.width - 10
+                title: name
+                subtitle: missing ? qsTr("Fichier manquant : %1").arg(path) : info
+                badge: missing ? "" : rightsLabel
+                warning: missing
+                selected: root.selectedId === mediaId
+                payload: ({ kind: "media", id: mediaId })
+                onActivated: root.selectedId = mediaId
+                onAddRequested: Studio.addMedia(mediaId)
+            }
+
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 30
+                visible: list.count === 0
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: Theme.textDim
+                font.pixelSize: Theme.fontBase
+                text: Studio.mediaSearch.length > 0 ? qsTr("Aucun média ne correspond à cette recherche.")
+                                                    : qsTr("Aucun média. Un fichier n'est ajouté qu'après un test de décodage réussi sur ce poste.")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            LButton {
+                Layout.fillWidth: true
+                text: qsTr("Relier le fichier…")
+                hint: qsTr("Indiquer où se trouve maintenant le fichier de ce média")
+                enabled: root.selectedId.length > 0 && !Studio.importer.busy
+                disabledReason: qsTr("Sélectionnez un média")
+                primary: root.selected.missing === true
+                accent: Theme.warn
+                onClicked: relinkDialog.open()
+            }
+
+            LButton {
+                text: qsTr("Retirer")
+                hint: qsTr("Retire la fiche de la bibliothèque ; le fichier lui-même n'est jamais supprimé")
+                enabled: root.selectedId.length > 0
+                disabledReason: qsTr("Sélectionnez un média")
+                onClicked: {
+                    Studio.deleteMedia(root.selectedId)
+                    root.selectedId = ""
+                }
+            }
+        }
+    }
+}

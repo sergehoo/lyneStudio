@@ -1,0 +1,763 @@
+#include "presentation/LiveSession.h"
+
+#include "core/Journal.h"
+#include "data/Library.h"
+#include "media/MediaEngine.h"
+#include "presentation/ServiceDocument.h"
+#include "presentation/SlideResolver.h"
+
+#include <QDateTime>
+#include <QUrl>
+
+namespace lyne {
+
+namespace {
+const QString kCategory = QStringLiteral("direct");
+
+const QString kSessionService = QStringLiteral("session.serviceId");
+const QString kSessionItem = QStringLiteral("session.itemId");
+const QString kSessionSlide = QStringLiteral("session.slideId");
+} // namespace
+
+LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *parent)
+    : QObject(parent)
+    , m_document(document)
+    , m_library(library)
+    , m_rundownModel({ QStringLiteral("itemId"), QStringLiteral("index"), QStringLiteral("kind"), QStringLiteral("kindLabel"),
+                       QStringLiteral("title"), QStringLiteral("hidden"), QStringLiteral("slideCount"),
+                       QStringLiteral("duration"), QStringLiteral("notes"), QStringLiteral("live"), QStringLiteral("next"),
+                       QStringLiteral("selected"), QStringLiteral("warning") },
+                     QStringLiteral("itemId"), this)
+    , m_slidesModel({ QStringLiteral("slideId"), QStringLiteral("index"), QStringLiteral("label"), QStringLiteral("notes"),
+                      QStringLiteral("slide"), QStringLiteral("live"), QStringLiteral("next"), QStringLiteral("selected") },
+                    QStringLiteral("slideId"), this)
+    , m_programResolved(SlideResolver::empty())
+{
+    connect(m_document, &ServiceDocument::changed, this, &LiveSession::refreshAfterDocumentChange);
+    connect(m_library, &Library::themesChanged, this, &LiveSession::refreshAfterDocumentChange);
+    connect(m_library, &Library::mediaChanged, this, &LiveSession::refreshAfterDocumentChange);
+
+    connect(m_document, &ServiceDocument::opened, this, [this] {
+        m_pointerItemId.clear();
+        m_pointerSlideId.clear();
+        m_programItemId.clear();
+        m_programSlideId.clear();
+        m_selectedItemId.clear();
+        m_selectedSlideId.clear();
+        m_programResolved = SlideResolver::empty();
+        m_programSince = 0;
+        m_lastPointer = {};
+        m_rehearsal = m_black = m_safety = m_textCleared = m_mediaCleared = false;
+
+        // Reprise : si ce service était à l'antenne lors de la dernière
+        // fermeture, on retient la position pour la proposer à l'opérateur.
+        m_resumeItemId.clear();
+        m_resumeSlideId.clear();
+        if (m_library->setting(kSessionService) == service().id) {
+            const QString itemId = m_library->setting(kSessionItem);
+            const QString slideId = m_library->setting(kSessionSlide);
+            if (positionOf(itemId, slideId).isValid()) {
+                m_resumeItemId = itemId;
+                m_resumeSlideId = slideId;
+            }
+        }
+    });
+
+    connect(m_document, &ServiceDocument::closed, this, [this] {
+        m_pointerItemId.clear();
+        m_pointerSlideId.clear();
+        m_programItemId.clear();
+        m_programSlideId.clear();
+        m_selectedItemId.clear();
+        m_selectedSlideId.clear();
+        m_resumeItemId.clear();
+        m_resumeSlideId.clear();
+        m_programResolved = SlideResolver::empty();
+        m_lastPointer = {};
+        m_rehearsal = false;
+        updateMedia();
+        rebuildModels();
+        notify();
+    });
+}
+
+void LiveSession::setMediaEngine(MediaEngine *engine)
+{
+    m_media = engine;
+    if (!m_media)
+        return;
+    connect(m_media, &MediaEngine::loadedChanged, this, [this] {
+        if (m_autoplayPending && m_media->isLoaded()) {
+            m_autoplayPending = false;
+            m_media->play();
+        }
+    });
+}
+
+void LiveSession::notify()
+{
+    ++m_revision;
+    emit changed();
+}
+
+const Service &LiveSession::service() const
+{
+    return m_document->service();
+}
+
+// --- Service ----------------------------------------------------------------------
+
+bool LiveSession::isServiceOpen() const
+{
+    return m_document->isOpen();
+}
+
+QString LiveSession::serviceName() const
+{
+    return service().name;
+}
+
+QString LiveSession::serviceStatus() const
+{
+    return service().status;
+}
+
+QString LiveSession::serviceStatusText() const
+{
+    return isServiceOpen() ? serviceStatusLabel(service().status) : QString();
+}
+
+// --- Positions ----------------------------------------------------------------------
+
+QList<LiveSession::Position> LiveSession::sequence() const
+{
+    QList<Position> positions;
+    const auto &items = service().items;
+    for (int i = 0; i < items.size(); ++i) {
+        const ServiceItem &item = items.at(i);
+        if (item.hidden || item.kind == QLatin1String("section"))
+            continue;
+        for (int s = 0; s < item.slides.size(); ++s)
+            positions.append({ i, s });
+    }
+    return positions;
+}
+
+LiveSession::Position LiveSession::positionOf(const QString &itemId, const QString &slideId) const
+{
+    if (itemId.isEmpty() || slideId.isEmpty())
+        return {};
+    const int item = service().indexOfItem(itemId);
+    if (item < 0)
+        return {};
+    const auto &slides = service().items.at(item).slides;
+    for (int s = 0; s < slides.size(); ++s) {
+        if (slides.at(s).id == slideId)
+            return { item, s };
+    }
+    return {};
+}
+
+LiveSession::Position LiveSession::pointer() const
+{
+    return positionOf(m_pointerItemId, m_pointerSlideId);
+}
+
+LiveSession::Position LiveSession::nextPosition() const
+{
+    const QList<Position> positions = sequence();
+    if (positions.isEmpty())
+        return {};
+    const Position current = pointer();
+    if (!current.isValid()) {
+        if (!m_lastPointer.isValid())
+            return positions.constFirst();
+        // La diapositive pointée a été supprimée : l'élément qui la suivait
+        // occupe maintenant son index (ou le suivant si seul la diapositive a disparu).
+        for (const Position &candidate : positions) {
+            if (candidate.item > m_lastPointer.item
+                || (candidate.item == m_lastPointer.item && candidate.slide >= m_lastPointer.slide))
+                return candidate;
+        }
+        return {};
+    }
+
+    // Première diapositive visible située après le pointeur. Le pointeur peut
+    // se trouver sur un élément masqué envoyé exprès : on repart de là.
+    for (const Position &candidate : positions) {
+        if (candidate.item > current.item || (candidate.item == current.item && candidate.slide > current.slide))
+            return candidate;
+    }
+    return {};
+}
+
+LiveSession::Position LiveSession::previousPosition() const
+{
+    const QList<Position> positions = sequence();
+    Position current = pointer();
+    if (!current.isValid())
+        current = m_lastPointer;  // diapositive pointée supprimée : on repart de son ancien emplacement
+    if (!current.isValid())
+        return {};
+    for (auto it = positions.crbegin(); it != positions.crend(); ++it) {
+        if (it->item < current.item || (it->item == current.item && it->slide < current.slide))
+            return *it;
+    }
+    return {};
+}
+
+int LiveSession::liveItem() const
+{
+    return pointer().item;
+}
+
+int LiveSession::liveSlide() const
+{
+    return pointer().slide;
+}
+
+bool LiveSession::hasNext() const
+{
+    return nextPosition().isValid();
+}
+
+bool LiveSession::hasPrevious() const
+{
+    return previousPosition().isValid();
+}
+
+QString LiveSession::liveItemTitle() const
+{
+    const Position current = pointer();
+    return current.isValid() ? service().items.at(current.item).title : QString();
+}
+
+QString LiveSession::liveSlideLabel() const
+{
+    const Position current = pointer();
+    return current.isValid() ? service().items.at(current.item).slides.at(current.slide).label : QString();
+}
+
+QString LiveSession::nextLabel() const
+{
+    const Position upcoming = nextPosition();
+    if (!upcoming.isValid())
+        return {};
+    const ServiceItem &item = service().items.at(upcoming.item);
+    const QString label = item.slides.at(upcoming.slide).label;
+    return upcoming.item == pointer().item ? label : tr("%1 — %2").arg(item.title, label);
+}
+
+QString LiveSession::currentNotes() const
+{
+    const Position current = pointer();
+    if (!current.isValid())
+        return {};
+    const ServiceItem &item = service().items.at(current.item);
+    const QString slideNotes = item.slides.at(current.slide).notes;
+    return slideNotes.isEmpty() ? item.notes : slideNotes;
+}
+
+// --- Rendu ----------------------------------------------------------------------------
+
+MediaAsset LiveSession::lookupMedia(const QString &mediaId) const
+{
+    return m_library->mediaAsset(mediaId);
+}
+
+QJsonObject LiveSession::themeStyleFor(const ServiceItem &item) const
+{
+    QString themeId = item.themeId;
+    if (themeId.isEmpty())
+        themeId = service().themeId;
+    if (themeId.isEmpty())
+        themeId = m_library->defaultThemeId();
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        theme = m_library->theme(m_library->defaultThemeId());  // thème supprimé : repli lisible
+    return theme.style;
+}
+
+QVariantMap LiveSession::resolveAt(const Position &position) const
+{
+    if (!position.isValid() || position.item >= service().items.size())
+        return SlideResolver::empty();
+    const ServiceItem &item = service().items.at(position.item);
+    if (position.slide >= item.slides.size())
+        return SlideResolver::empty();
+    return SlideResolver::resolve(item.slides.at(position.slide), themeStyleFor(item),
+                                  [this](const QString &mediaId) { return lookupMedia(mediaId); });
+}
+
+QVariantMap LiveSession::resolvedSlide(int item, int slide) const
+{
+    return resolveAt({ item, slide });
+}
+
+QVariantMap LiveSession::currentSlide() const
+{
+    return m_rehearsal ? resolveAt(pointer()) : m_programResolved;
+}
+
+QVariantMap LiveSession::nextSlide() const
+{
+    return resolveAt(nextPosition());
+}
+
+QVariantMap LiveSession::safetySlide() const
+{
+    ServiceItem none;
+    return SlideResolver::safety(m_library->setting(QStringLiteral("safety.title"), tr("Un instant, s'il vous plaît")),
+                                 m_library->setting(QStringLiteral("safety.body"), tr("La présentation reprend dans un moment.")),
+                                 themeStyleFor(none));
+}
+
+QStringList LiveSession::programWarnings() const
+{
+    return m_programResolved.value(QStringLiteral("missingMedia")).toStringList();
+}
+
+// --- Navigation -------------------------------------------------------------------------
+
+bool LiveSession::movePointer(const Position &position)
+{
+    if (!position.isValid() || position.item >= service().items.size())
+        return false;
+    const ServiceItem &item = service().items.at(position.item);
+    if (item.kind == QLatin1String("section") || position.slide >= item.slides.size())
+        return false;
+
+    m_pointerItemId = item.id;
+    m_pointerSlideId = item.slides.at(position.slide).id;
+    m_lastPointer = position;
+    m_selectedItemId = m_pointerItemId;
+    m_selectedSlideId = m_pointerSlideId;
+    m_textCleared = false;  // changer de diapositive réaffiche le texte
+
+    if (m_rehearsal) {
+        logInfo(kCategory, tr("Répétition : %1 — %2 (rien n'est envoyé aux sorties publiques)")
+                               .arg(item.title, item.slides.at(position.slide).label));
+    } else {
+        applyProgram(position);
+    }
+
+    rebuildModels();
+    notify();
+    return true;
+}
+
+void LiveSession::applyProgram(const Position &position)
+{
+    const ServiceItem &item = service().items.at(position.item);
+    const Slide &slide = item.slides.at(position.slide);
+
+    m_programItemId = item.id;
+    m_programSlideId = slide.id;
+    m_programResolved = resolveAt(position);
+    m_programSince = QDateTime::currentMSecsSinceEpoch();
+    m_mediaCleared = false;
+    m_resumeItemId.clear();
+    m_resumeSlideId.clear();
+
+    logInfo(kCategory, tr("En direct : %1 — %2").arg(item.title, slide.label));
+    const QStringList missing = programWarnings();
+    for (const QString &name : missing)
+        logError(kCategory, tr("Média manquant : « %1 ». La diapositive est à l'antenne sans ce média.").arg(name));
+
+    updateMedia();
+    persistSession();
+
+    if (service().status == QLatin1String("preparation"))
+        m_document->setStatus(QStringLiteral("live"));
+}
+
+bool LiveSession::start()
+{
+    const QList<Position> positions = sequence();
+    return !positions.isEmpty() && movePointer(positions.constFirst());
+}
+
+bool LiveSession::next()
+{
+    return movePointer(nextPosition());
+}
+
+bool LiveSession::previous()
+{
+    return movePointer(previousPosition());
+}
+
+bool LiveSession::goTo(int item, int slide)
+{
+    return movePointer({ item, slide });
+}
+
+bool LiveSession::goToItem(int item)
+{
+    return movePointer({ item, 0 });
+}
+
+bool LiveSession::sendSelectionLive()
+{
+    const int item = selectedItem();
+    const int slide = selectedSlide();
+    return movePointer({ item, slide < 0 ? 0 : slide });
+}
+
+bool LiveSession::isResumeAvailable() const
+{
+    return !isOnAir() && positionOf(m_resumeItemId, m_resumeSlideId).isValid();
+}
+
+QString LiveSession::resumeLabel() const
+{
+    const Position position = positionOf(m_resumeItemId, m_resumeSlideId);
+    if (!position.isValid())
+        return {};
+    const ServiceItem &item = service().items.at(position.item);
+    return tr("%1 — %2").arg(item.title, item.slides.at(position.slide).label);
+}
+
+bool LiveSession::resume()
+{
+    const Position position = positionOf(m_resumeItemId, m_resumeSlideId);
+    if (!position.isValid())
+        return false;
+    logInfo(kCategory, tr("Reprise du direct à la position enregistrée."));
+    return movePointer(position);
+}
+
+void LiveSession::dismissResume()
+{
+    if (m_resumeSlideId.isEmpty())
+        return;
+    m_resumeItemId.clear();
+    m_resumeSlideId.clear();
+    notify();
+}
+
+void LiveSession::persistSession()
+{
+    // Écrit après le rendu : l'enregistrement ne retarde pas l'affichage.
+    const QString serviceId = service().id;
+    const QString itemId = m_programItemId;
+    const QString slideId = m_programSlideId;
+    QMetaObject::invokeMethod(this, [this, serviceId, itemId, slideId] {
+        if (!m_library->isOpen())
+            return;
+        m_library->setSetting(kSessionService, serviceId);
+        m_library->setSetting(kSessionItem, itemId);
+        m_library->setSetting(kSessionSlide, slideId);
+    }, Qt::QueuedConnection);
+}
+
+// --- Sécurités --------------------------------------------------------------------------
+
+void LiveSession::setBlack(bool on)
+{
+    if (m_black == on)
+        return;
+    m_black = on;
+    logInfo(kCategory, on ? tr("Écran noir activé — le contenu est conservé derrière le noir.")
+                          : tr("Écran noir retiré — contenu précédent restauré."));
+    notify();
+}
+
+void LiveSession::toggleBlack()
+{
+    setBlack(!m_black);
+}
+
+void LiveSession::setSafety(bool on)
+{
+    if (m_safety == on)
+        return;
+    m_safety = on;
+    logInfo(kCategory, on ? tr("Diapositive de sécurité affichée.") : tr("Diapositive de sécurité retirée."));
+    notify();
+}
+
+void LiveSession::toggleSafety()
+{
+    setSafety(!m_safety);
+}
+
+void LiveSession::setTextCleared(bool on)
+{
+    if (m_textCleared == on)
+        return;
+    m_textCleared = on;
+    logInfo(kCategory, on ? tr("Calque texte effacé.") : tr("Calque texte rétabli."));
+    notify();
+}
+
+void LiveSession::setMediaCleared(bool on)
+{
+    if (m_mediaCleared == on)
+        return;
+    m_mediaCleared = on;
+    logInfo(kCategory, on ? tr("Média retiré de l'antenne et arrêté.") : tr("Média rétabli."));
+    updateMedia();
+    notify();
+}
+
+void LiveSession::clearAll()
+{
+    // « Effacer tout » : plus de texte ni de média à l'antenne, sécurités
+    // levées. Le déroulé et la position ne changent pas.
+    m_textCleared = true;
+    m_mediaCleared = true;
+    m_black = false;
+    m_safety = false;
+    logInfo(kCategory, tr("Effacer tout : sortie vidée, déroulé et position conservés."));
+    updateMedia();
+    notify();
+}
+
+void LiveSession::setRehearsal(bool on)
+{
+    if (m_rehearsal == on)
+        return;
+    m_rehearsal = on;
+    if (on) {
+        logInfo(kCategory, tr("Mode répétition activé : les sorties publiques restent sur le programme en cours."));
+    } else {
+        // Fin de répétition : le pointeur revient sur ce qui est réellement à l'antenne.
+        m_pointerItemId = m_programItemId;
+        m_pointerSlideId = m_programSlideId;
+        m_lastPointer = pointer();
+        logInfo(kCategory, tr("Mode répétition terminé : retour à la position du direct."));
+    }
+    rebuildModels();
+    notify();
+}
+
+// --- Média ----------------------------------------------------------------------------------
+
+void LiveSession::updateMedia()
+{
+    if (!m_media)
+        return;
+
+    QString mediaId;
+    const QVariantMap background = m_programResolved.value(QStringLiteral("background")).toMap();
+    if (!m_mediaCleared && !background.value(QStringLiteral("missing")).toBool())
+        mediaId = SlideResolver::playableMediaId(m_programResolved);
+
+    if (mediaId == m_loadedMediaId)
+        return;
+    m_loadedMediaId = mediaId;
+    m_autoplayPending = false;
+
+    if (mediaId.isEmpty()) {
+        m_media->unload();
+        return;
+    }
+
+    const MediaAsset asset = lookupMedia(mediaId);
+    QJsonObject payload;
+    const int item = service().indexOfItem(m_programItemId);
+    if (item >= 0)
+        payload = service().items.at(item).payload;
+
+    m_media->setLooping(payload.value(QStringLiteral("loop")).toBool(false));
+    m_autoplayPending = payload.value(QStringLiteral("autoplay")).toBool(true);
+    m_media->load(QUrl::fromLocalFile(asset.path));
+}
+
+// --- Sélection -----------------------------------------------------------------------------
+
+int LiveSession::selectedItem() const
+{
+    return service().indexOfItem(m_selectedItemId);
+}
+
+int LiveSession::selectedSlide() const
+{
+    return positionOf(m_selectedItemId, m_selectedSlideId).slide;
+}
+
+QString LiveSession::selectedItemTitle() const
+{
+    const int item = selectedItem();
+    return item >= 0 ? service().items.at(item).title : QString();
+}
+
+QString LiveSession::selectedItemKind() const
+{
+    const int item = selectedItem();
+    return item >= 0 ? service().items.at(item).kind : QString();
+}
+
+void LiveSession::selectItem(int item)
+{
+    if (item < 0 || item >= service().items.size())
+        return;
+    const ServiceItem &selected = service().items.at(item);
+    if (m_selectedItemId == selected.id)
+        return;
+    m_selectedItemId = selected.id;
+    m_selectedSlideId = selected.slides.isEmpty() ? QString() : selected.slides.constFirst().id;
+    rebuildModels();
+    notify();
+}
+
+void LiveSession::selectSlide(int item, int slide)
+{
+    if (item < 0 || item >= service().items.size())
+        return;
+    const ServiceItem &selected = service().items.at(item);
+    if (slide < 0 || slide >= selected.slides.size())
+        return;
+    if (m_selectedItemId == selected.id && m_selectedSlideId == selected.slides.at(slide).id)
+        return;
+    m_selectedItemId = selected.id;
+    m_selectedSlideId = selected.slides.at(slide).id;
+    rebuildModels();
+    notify();
+}
+
+// --- Suivi des modifications du déroulé -----------------------------------------------------
+
+void LiveSession::refreshAfterDocumentChange()
+{
+    // La diapositive à l'antenne suit ses corrections ; si elle a été retirée
+    // du déroulé, ce qui est affiché reste affiché jusqu'au prochain envoi.
+    const Position program = positionOf(m_programItemId, m_programSlideId);
+    if (program.isValid())
+        m_programResolved = resolveAt(program);
+
+    // Le pointeur suit sa diapositive quand le déroulé est réorganisé.
+    const Position current = pointer();
+    if (current.isValid()) {
+        m_lastPointer = current;
+    } else if (m_lastPointer.isValid()) {
+        const int item = service().indexOfItem(m_pointerItemId);
+        if (item >= 0)
+            m_lastPointer.item = item;   // seule la diapositive a disparu : on reste dans l'élément
+        else
+            m_lastPointer.slide = 0;     // l'élément entier a disparu : le suivant a pris son index
+    }
+
+    // Sélection : si l'élément sélectionné a disparu, on prend le premier.
+    if (service().indexOfItem(m_selectedItemId) < 0) {
+        m_selectedItemId.clear();
+        m_selectedSlideId.clear();
+        if (!service().items.isEmpty()) {
+            const ServiceItem &first = service().items.constFirst();
+            m_selectedItemId = first.id;
+            m_selectedSlideId = first.slides.isEmpty() ? QString() : first.slides.constFirst().id;
+        }
+    } else if (!positionOf(m_selectedItemId, m_selectedSlideId).isValid()) {
+        const ServiceItem &item = service().items.at(service().indexOfItem(m_selectedItemId));
+        m_selectedSlideId = item.slides.isEmpty() ? QString() : item.slides.constFirst().id;
+    }
+
+    updateMedia();
+    rebuildModels();
+    notify();
+}
+
+void LiveSession::rebuildModels()
+{
+    const Position current = pointer();
+    const Position upcoming = nextPosition();
+    const int selected = selectedItem();
+    const auto &items = service().items;
+
+    QVariantList rundownRows;
+    for (int i = 0; i < items.size(); ++i) {
+        const ServiceItem &item = items.at(i);
+
+        QString warning;
+        const QString mediaId = item.payload.value(QStringLiteral("mediaId")).toString();
+        if (!mediaId.isEmpty()) {
+            const MediaAsset asset = lookupMedia(mediaId);
+            if (asset.id.isEmpty())
+                warning = tr("Média retiré de la bibliothèque");
+            else if (!asset.exists())
+                warning = tr("Fichier manquant : %1").arg(asset.path);
+        }
+
+        QVariantMap row;
+        row.insert(QStringLiteral("itemId"), item.id);
+        row.insert(QStringLiteral("index"), i);
+        row.insert(QStringLiteral("kind"), item.kind);
+        row.insert(QStringLiteral("kindLabel"), itemKindLabel(item.kind));
+        row.insert(QStringLiteral("title"), item.title);
+        row.insert(QStringLiteral("hidden"), item.hidden);
+        row.insert(QStringLiteral("slideCount"), int(item.slides.size()));
+        row.insert(QStringLiteral("duration"), item.durationSec);
+        row.insert(QStringLiteral("notes"), item.notes);
+        row.insert(QStringLiteral("live"), current.item == i);
+        row.insert(QStringLiteral("next"), upcoming.item == i && current.item != i);
+        row.insert(QStringLiteral("selected"), selected == i);
+        row.insert(QStringLiteral("warning"), warning);
+        rundownRows.append(row);
+    }
+    m_rundownModel.sync(rundownRows);
+
+    QVariantList slideRows;
+    if (selected >= 0) {
+        const ServiceItem &item = items.at(selected);
+        const QJsonObject style = themeStyleFor(item);
+        const int selectedSlideIndex = selectedSlide();
+        for (int s = 0; s < item.slides.size(); ++s) {
+            const Slide &slide = item.slides.at(s);
+            QVariantMap row;
+            row.insert(QStringLiteral("slideId"), slide.id);
+            row.insert(QStringLiteral("index"), s);
+            row.insert(QStringLiteral("label"), slide.label);
+            row.insert(QStringLiteral("notes"), slide.notes);
+            row.insert(QStringLiteral("slide"),
+                       SlideResolver::resolve(slide, style, [this](const QString &id) { return lookupMedia(id); }));
+            row.insert(QStringLiteral("live"), current.item == selected && current.slide == s);
+            row.insert(QStringLiteral("next"), upcoming.item == selected && upcoming.slide == s);
+            row.insert(QStringLiteral("selected"), selectedSlideIndex == s);
+            slideRows.append(row);
+        }
+    }
+    m_slidesModel.sync(slideRows);
+}
+
+// --- Télécommandes ----------------------------------------------------------------------------
+
+QJsonObject LiveSession::snapshot() const
+{
+    const Position current = pointer();
+    const QVariantMap shown = currentSlide();
+
+    QJsonArray rundownArray;
+    const auto &items = service().items;
+    for (const ServiceItem &item : items) {
+        rundownArray.append(QJsonObject {
+            { QStringLiteral("title"), item.title },
+            { QStringLiteral("kind"), item.kind },
+            { QStringLiteral("slideCount"), int(item.slides.size()) },
+            { QStringLiteral("hidden"), item.hidden },
+        });
+    }
+
+    return {
+        { QStringLiteral("serviceOpen"), isServiceOpen() },
+        { QStringLiteral("serviceName"), serviceName() },
+        { QStringLiteral("serviceStatus"), serviceStatus() },
+        { QStringLiteral("onAir"), isOnAir() },
+        { QStringLiteral("rehearsal"), m_rehearsal },
+        { QStringLiteral("itemIndex"), current.item },
+        { QStringLiteral("slideIndex"), current.slide },
+        { QStringLiteral("itemTitle"), liveItemTitle() },
+        { QStringLiteral("slideLabel"), liveSlideLabel() },
+        { QStringLiteral("slideText"), shown.value(QStringLiteral("plainText")).toString() },
+        { QStringLiteral("nextLabel"), nextLabel() },
+        { QStringLiteral("hasNext"), hasNext() },
+        { QStringLiteral("hasPrevious"), hasPrevious() },
+        { QStringLiteral("black"), m_black },
+        { QStringLiteral("safety"), m_safety },
+        { QStringLiteral("textCleared"), m_textCleared },
+        { QStringLiteral("mediaCleared"), m_mediaCleared },
+        { QStringLiteral("rundown"), rundownArray },
+    };
+}
+
+} // namespace lyne

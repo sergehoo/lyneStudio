@@ -1,0 +1,408 @@
+{
+ "format": "lyne-bible",
+ "version": 1,
+ "translation": {
+  "id": "exemple-lyne",
+  "name": "Traduction d'exemple (texte fictif)",
+  "abbreviation": "EXEMPLE",
+  "language": "fr",
+  "source": "tools/make-bible-sample.py",
+  "license": "Texte fictif créé pour les essais de Lyne Presenter, librement réutilisable.",
+  "rightsStatus": "owned"
+ },
+ "books": [
+  {
+   "osis": "Gen",
+   "name": "Genèse",
+   "chapters": [
+    [
+     "Texte fictif pour Genèse 1:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 1:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Genèse 2:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Genèse 2:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ]
+   ]
+  },
+  {
+   "osis": "Ps",
+   "name": "Psaumes",
+   "chapters": [
+    [
+     "Texte fictif pour Psaumes 1:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 1:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 1:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 1:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 1:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 1:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 2:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 2:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 2:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 2:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 2:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 2:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 3:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 3:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 3:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 3:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 3:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 3:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 4:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 4:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 4:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 4:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 4:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 4:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 5:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 5:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 5:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 5:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 5:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 5:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 6:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 6:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 6:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 6:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 6:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 6:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 7:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 7:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 7:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 7:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 7:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 7:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 8:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 8:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 8:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 8:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 8:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 8:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 9:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 9:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 9:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 9:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 9:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 9:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 10:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 10:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 10:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 10:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 10:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 10:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 11:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 11:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 11:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 11:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 11:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 11:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 12:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 12:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 12:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 12:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 12:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 12:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 13:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 13:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 13:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 13:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 13:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 13:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 14:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 14:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 14:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 14:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 14:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 14:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 15:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 15:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 15:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 15:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 15:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 15:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 16:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 16:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 16:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 16:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 16:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 16:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 17:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 17:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 17:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 17:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 17:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 17:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 18:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 18:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 18:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 18:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 18:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 18:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 19:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 19:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 19:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 19:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 19:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 19:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 20:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 20:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 20:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 20:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 20:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 20:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 21:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 21:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 21:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 21:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 21:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 21:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 22:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 22:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 22:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 22:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 22:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 22:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Psaumes 23:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 23:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 23:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 23:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 23:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Psaumes 23:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ]
+   ]
+  },
+  {
+   "osis": "John",
+   "name": "Jean",
+   "chapters": [
+    [
+     "Texte fictif pour Jean 1:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:11 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:12 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:13 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:14 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:15 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:16 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:17 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:18 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:19 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:20 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 1:21 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Jean 2:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:11 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:12 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:13 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:14 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:15 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:16 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:17 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:18 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:19 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:20 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 2:21 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Jean 3:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:11 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:12 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:13 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:14 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:15 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:16 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:17 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:18 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:19 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:20 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Jean 3:21 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ]
+   ]
+  },
+  {
+   "osis": "Rom",
+   "name": "Romains",
+   "chapters": [
+    [
+     "Texte fictif pour Romains 1:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 1:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 2:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 2:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 3:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 3:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 4:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 4:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 5:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 5:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 6:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 6:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 7:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 7:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ],
+    [
+     "Texte fictif pour Romains 8:1 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:2 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:3 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:4 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:5 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:6 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:7 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:8 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:9 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais.",
+     "Texte fictif pour Romains 8:10 — phrase d'exemple sans rapport avec un texte biblique, réservée aux essais."
+    ]
+   ]
+  }
+ ]
+}

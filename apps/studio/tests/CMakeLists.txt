@@ -14,7 +14,7 @@ function(lyne_add_test name)
 endfunction()
 
 lyne_add_test(tst_output_routing)
-lyne_add_test(tst_live_state)
+lyne_add_test(tst_session)
 lyne_add_test(tst_control_server)
 lyne_add_test(tst_library)
 lyne_add_test(tst_content)

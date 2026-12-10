@@ -1,0 +1,172 @@
+#pragma once
+
+#include "core/VariantListModel.h"
+#include "media/MediaImporter.h"
+
+#include <QObject>
+#include <QUrl>
+#include <QVariantMap>
+
+namespace lyne {
+
+class Library;
+class LiveSession;
+class ServiceDocument;
+
+// Façade entre l'interface QML et le moteur : listes de la bibliothèque,
+// opérations sur le service ouvert, le déroulé, les diapositives, les
+// chants, la Bible, les médias et les thèmes. Elle ne contient pas de règle
+// métier : elle appelle Library, ServiceDocument et LiveSession, et rapporte
+// à l'opérateur ce qui a réussi ou échoué.
+class StudioController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(lyne::VariantListModel *services READ services CONSTANT)
+    Q_PROPERTY(lyne::VariantListModel *songs READ songs CONSTANT)
+    Q_PROPERTY(lyne::VariantListModel *media READ media CONSTANT)
+    Q_PROPERTY(lyne::VariantListModel *themes READ themes CONSTANT)
+    Q_PROPERTY(lyne::VariantListModel *translations READ translations CONSTANT)
+    Q_PROPERTY(lyne::MediaImporter *importer READ importer CONSTANT)
+
+    Q_PROPERTY(QString songSearch READ songSearch WRITE setSongSearch NOTIFY searchChanged)
+    Q_PROPERTY(QString mediaSearch READ mediaSearch WRITE setMediaSearch NOTIFY searchChanged)
+
+    Q_PROPERTY(QString currentServiceId READ currentServiceId NOTIFY documentChanged)
+    Q_PROPERTY(QString serviceThemeId READ serviceThemeId NOTIFY documentChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY documentChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY documentChanged)
+    Q_PROPERTY(QString undoText READ undoText NOTIFY documentChanged)
+    Q_PROPERTY(QString redoText READ redoText NOTIFY documentChanged)
+    Q_PROPERTY(QString libraryPath READ libraryPath CONSTANT)
+
+public:
+    StudioController(Library *library, ServiceDocument *document, LiveSession *live, QObject *parent = nullptr);
+
+    VariantListModel *services() { return &m_services; }
+    VariantListModel *songs() { return &m_songs; }
+    VariantListModel *media() { return &m_media; }
+    VariantListModel *themes() { return &m_themes; }
+    VariantListModel *translations() { return &m_translations; }
+    MediaImporter *importer() { return &m_importer; }
+
+    QString songSearch() const { return m_songSearch; }
+    QString mediaSearch() const { return m_mediaSearch; }
+    void setSongSearch(const QString &text);
+    void setMediaSearch(const QString &text);
+
+    QString currentServiceId() const;
+    QString serviceThemeId() const;
+    bool canUndo() const;
+    bool canRedo() const;
+    QString undoText() const;
+    QString redoText() const;
+    QString libraryPath() const;
+
+    // Rouvre le dernier service utilisé (reprise après fermeture, voulue ou non).
+    void reopenLastService();
+
+    // --- Services -------------------------------------------------------------
+    Q_INVOKABLE bool newService(const QString &name);
+    Q_INVOKABLE bool openService(const QString &serviceId);
+    Q_INVOKABLE bool saveServiceAs(const QString &name);
+    Q_INVOKABLE bool renameService(const QString &name);
+    Q_INVOKABLE bool deleteService(const QString &serviceId);
+    Q_INVOKABLE bool setServiceTheme(const QString &themeId);
+    Q_INVOKABLE bool setServiceStatus(const QString &status);
+
+    // --- Déroulé : les ajouts se placent après l'élément sélectionné ---------------
+    Q_INVOKABLE int addSong(const QString &songId);
+    Q_INVOKABLE int addScripture(const QString &translationId, const QString &referenceText);
+    Q_INVOKABLE int addAnnouncement(const QString &title, const QString &body);
+    Q_INVOKABLE int addMedia(const QString &mediaId);
+    Q_INVOKABLE int addCountdown(int seconds, const QString &caption);
+    Q_INVOKABLE int addSection(const QString &title);
+    Q_INVOKABLE int addFreeItem(const QString &title);
+    Q_INVOKABLE bool removeItem(int index);
+    Q_INVOKABLE int duplicateItem(int index);
+    Q_INVOKABLE bool moveItem(int from, int to);
+    Q_INVOKABLE bool setItemHidden(int index, bool hidden);
+    Q_INVOKABLE bool setItemField(int index, const QString &field, const QVariant &value);
+    Q_INVOKABLE QVariantMap itemInfo(int index) const;
+
+    // --- Diapositives ---------------------------------------------------------------
+    Q_INVOKABLE int addSlide(int item);
+    Q_INVOKABLE bool removeSlide(int item, int slide);
+    Q_INVOKABLE int duplicateSlide(int item, int slide);
+    Q_INVOKABLE bool moveSlide(int item, int from, int to);
+    Q_INVOKABLE bool setSlideField(int item, int slide, const QString &field, const QVariant &value);
+    Q_INVOKABLE QVariantMap slideInfo(int item, int slide) const;
+
+    // Objets d'une diapositive. Une valeur absente (undefined) rend le réglage au thème.
+    Q_INVOKABLE QString addObject(int item, int slide, const QString &type, const QString &mediaId = {});
+    Q_INVOKABLE bool removeObject(int item, int slide, const QString &objectId);
+    Q_INVOKABLE bool updateObject(int item, int slide, const QString &objectId, const QVariantMap &changes);
+    Q_INVOKABLE bool reorderObject(int item, int slide, const QString &objectId, int delta);
+    Q_INVOKABLE bool setSlideBackground(int item, int slide, const QVariantMap &background);
+
+    // --- Chants ------------------------------------------------------------------------
+    Q_INVOKABLE QVariantMap songDetails(const QString &songId) const;
+    Q_INVOKABLE QVariantMap saveSong(const QString &songId, const QString &text, const QString &rightsStatus);
+    Q_INVOKABLE bool deleteSong(const QString &songId);
+
+    // --- Bible ---------------------------------------------------------------------------
+    Q_INVOKABLE QVariantMap importBible(const QUrl &file);
+    Q_INVOKABLE QVariantMap lookupScripture(const QString &translationId, const QString &referenceText) const;
+    Q_INVOKABLE QVariantList searchScripture(const QString &translationId, const QString &text) const;
+    Q_INVOKABLE bool deleteTranslation(const QString &translationId);
+
+    // --- Médias -----------------------------------------------------------------------------
+    Q_INVOKABLE QVariantMap mediaDetails(const QString &mediaId) const;
+    Q_INVOKABLE bool deleteMedia(const QString &mediaId);
+
+    // --- Thèmes ------------------------------------------------------------------------------
+    Q_INVOKABLE QString duplicateTheme(const QString &themeId, const QString &name);
+    Q_INVOKABLE bool deleteTheme(const QString &themeId);
+    Q_INVOKABLE bool setThemeValue(const QString &themeId, const QString &path, const QVariant &value);
+    Q_INVOKABLE QVariantMap themeDetails(const QString &themeId) const;
+    Q_INVOKABLE QVariantMap themePreview(const QString &themeId) const;
+
+    // --- Annulation ----------------------------------------------------------------------------
+    Q_INVOKABLE bool undo();
+    Q_INVOKABLE bool redo();
+
+    Q_INVOKABLE static QVariantList rightsChoices();
+    Q_INVOKABLE static QString pathFromUrl(const QUrl &url);
+    // Lit un fichier texte (UTF-8, 1 Mo au plus) pour l'import de paroles.
+    // Renvoie { ok, text, error }.
+    Q_INVOKABLE QVariantMap readTextFile(const QUrl &file) const;
+
+signals:
+    // level : "info", "warning" ou "error". Affiché à l'opérateur et journalisé.
+    void notice(const QString &level, const QString &text);
+    void documentChanged();
+    void searchChanged();
+
+private:
+    void refreshServices();
+    void refreshSongs();
+    void refreshMedia();
+    void refreshThemes();
+    void refreshTranslations();
+    int insertPosition() const;
+    int addItemAndSelect(const ServiceItem &item);
+    bool report(bool ok, const QString &failure);
+    void warn(const QString &text);
+    bool validSlide(int item, int slide) const;
+    QJsonArray objectsOf(int item, int slide) const;
+    bool storeObjects(int item, int slide, const QJsonArray &objects, const QString &description);
+
+    Library *m_library = nullptr;
+    ServiceDocument *m_document = nullptr;
+    LiveSession *m_live = nullptr;
+    VariantListModel m_services;
+    VariantListModel m_songs;
+    VariantListModel m_media;
+    VariantListModel m_themes;
+    VariantListModel m_translations;
+    MediaImporter m_importer;
+    QString m_songSearch;
+    QString m_mediaSearch;
+};
+
+} // namespace lyne

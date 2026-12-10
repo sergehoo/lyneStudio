@@ -1,0 +1,206 @@
+#pragma once
+
+#include "core/VariantListModel.h"
+#include "data/Model.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QVariantMap>
+
+namespace lyne {
+
+class Library;
+class MediaEngine;
+class ServiceDocument;
+
+// Session live : ce qui est à l'antenne, ce qui vient ensuite, ce que
+// l'opérateur a sélectionné, et les sécurités d'affichage. Elle vit
+// entièrement sur le poste ; ni le réseau ni le cloud n'interviennent.
+//
+// Trois repères distincts, jamais confondus :
+//   - le PROGRAMME : ce que montrent les sorties publiques ;
+//   - le POINTEUR  : la position de l'opérateur dans le déroulé. Hors
+//     répétition, il est égal au programme ; en répétition, il se déplace
+//     seul et les sorties publiques ne bougent pas ;
+//   - la SÉLECTION : l'élément regardé ou édité, sans effet à l'antenne.
+class LiveSession : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+
+    Q_PROPERTY(bool serviceOpen READ isServiceOpen NOTIFY changed)
+    Q_PROPERTY(QString serviceName READ serviceName NOTIFY changed)
+    Q_PROPERTY(QString serviceStatus READ serviceStatus NOTIFY changed)
+    Q_PROPERTY(QString serviceStatusLabel READ serviceStatusText NOTIFY changed)
+
+    Q_PROPERTY(int liveItem READ liveItem NOTIFY changed)
+    Q_PROPERTY(int liveSlide READ liveSlide NOTIFY changed)
+    Q_PROPERTY(bool onAir READ isOnAir NOTIFY changed)
+    Q_PROPERTY(bool hasNext READ hasNext NOTIFY changed)
+    Q_PROPERTY(bool hasPrevious READ hasPrevious NOTIFY changed)
+    Q_PROPERTY(QString liveItemTitle READ liveItemTitle NOTIFY changed)
+    Q_PROPERTY(QString liveSlideLabel READ liveSlideLabel NOTIFY changed)
+    Q_PROPERTY(QString nextLabel READ nextLabel NOTIFY changed)
+    Q_PROPERTY(QString currentNotes READ currentNotes NOTIFY changed)
+
+    Q_PROPERTY(QVariantMap programSlide READ programSlide NOTIFY changed)
+    Q_PROPERTY(QVariantMap currentSlide READ currentSlide NOTIFY changed)
+    Q_PROPERTY(QVariantMap nextSlide READ nextSlide NOTIFY changed)
+    Q_PROPERTY(QVariantMap safetySlide READ safetySlide NOTIFY changed)
+    Q_PROPERTY(qint64 programSince READ programSince NOTIFY changed)
+    Q_PROPERTY(QStringList programWarnings READ programWarnings NOTIFY changed)
+
+    Q_PROPERTY(bool rehearsal READ isRehearsal WRITE setRehearsal NOTIFY changed)
+    Q_PROPERTY(bool black READ isBlack NOTIFY changed)
+    Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
+    Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
+    Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
+
+    Q_PROPERTY(int selectedItem READ selectedItem NOTIFY changed)
+    Q_PROPERTY(int selectedSlide READ selectedSlide NOTIFY changed)
+    Q_PROPERTY(QString selectedItemTitle READ selectedItemTitle NOTIFY changed)
+    Q_PROPERTY(QString selectedItemKind READ selectedItemKind NOTIFY changed)
+    Q_PROPERTY(bool resumeAvailable READ isResumeAvailable NOTIFY changed)
+    Q_PROPERTY(QString resumeLabel READ resumeLabel NOTIFY changed)
+
+    Q_PROPERTY(lyne::VariantListModel *rundown READ rundown CONSTANT)
+    Q_PROPERTY(lyne::VariantListModel *slides READ slides CONSTANT)
+
+public:
+    LiveSession(ServiceDocument *document, Library *library, QObject *parent = nullptr);
+
+    // Lecteur du direct, facultatif (absent dans les tests sans multimédia).
+    void setMediaEngine(MediaEngine *engine);
+
+    int revision() const { return m_revision; }
+    bool isServiceOpen() const;
+    QString serviceName() const;
+    QString serviceStatus() const;
+    QString serviceStatusText() const;
+
+    int liveItem() const;
+    int liveSlide() const;
+    bool isOnAir() const { return !m_programSlideId.isEmpty(); }
+    bool hasNext() const;
+    bool hasPrevious() const;
+    QString liveItemTitle() const;
+    QString liveSlideLabel() const;
+    QString nextLabel() const;
+    QString currentNotes() const;
+
+    QVariantMap programSlide() const { return m_programResolved; }
+    QVariantMap currentSlide() const;
+    QVariantMap nextSlide() const;
+    QVariantMap safetySlide() const;
+    qint64 programSince() const { return m_programSince; }
+    QStringList programWarnings() const;
+
+    bool isRehearsal() const { return m_rehearsal; }
+    bool isBlack() const { return m_black; }
+    bool isSafety() const { return m_safety; }
+    bool isTextCleared() const { return m_textCleared; }
+    bool isMediaCleared() const { return m_mediaCleared; }
+
+    int selectedItem() const;
+    int selectedSlide() const;
+    QString selectedItemTitle() const;
+    QString selectedItemKind() const;
+    bool isResumeAvailable() const;
+    QString resumeLabel() const;
+
+    VariantListModel *rundown() { return &m_rundownModel; }
+    VariantListModel *slides() { return &m_slidesModel; }
+
+    // --- Navigation : chaque commande renvoie false si elle n'a rien pu faire ---
+    Q_INVOKABLE bool start();                       // première diapositive du déroulé
+    Q_INVOKABLE bool next();
+    Q_INVOKABLE bool previous();
+    Q_INVOKABLE bool goTo(int item, int slide);
+    Q_INVOKABLE bool goToItem(int item);            // première diapositive de l'élément
+    Q_INVOKABLE bool sendSelectionLive();           // « Envoyer en direct »
+    Q_INVOKABLE bool resume();                      // reprendre là où le direct s'est arrêté
+    Q_INVOKABLE void dismissResume();
+
+    // --- Sécurités d'affichage -------------------------------------------------------
+    Q_INVOKABLE void setBlack(bool on);
+    Q_INVOKABLE void toggleBlack();
+    Q_INVOKABLE void setSafety(bool on);
+    Q_INVOKABLE void toggleSafety();
+    Q_INVOKABLE void setTextCleared(bool on);
+    Q_INVOKABLE void setMediaCleared(bool on);
+    Q_INVOKABLE void clearAll();
+    void setRehearsal(bool on);
+
+    // --- Sélection ----------------------------------------------------------------------
+    Q_INVOKABLE void selectItem(int item);
+    Q_INVOKABLE void selectSlide(int item, int slide);
+
+    // Diapositive prête à dessiner (vignettes, inspecteur).
+    Q_INVOKABLE QVariantMap resolvedSlide(int item, int slide) const;
+
+    // Photographie de l'état, diffusée aux télécommandes jumelées.
+    QJsonObject snapshot() const;
+
+signals:
+    void changed();
+
+private:
+    struct Position {
+        int item = -1;
+        int slide = -1;
+        bool isValid() const { return item >= 0 && slide >= 0; }
+        bool operator==(const Position &) const = default;
+    };
+
+    const Service &service() const;
+    QList<Position> sequence() const;   // diapositives des éléments visibles, dans l'ordre
+    Position pointer() const;           // position du pointeur dans le déroulé courant
+    Position positionOf(const QString &itemId, const QString &slideId) const;
+    Position nextPosition() const;
+    Position previousPosition() const;
+    bool movePointer(const Position &position);
+    void applyProgram(const Position &position);
+    void refreshAfterDocumentChange();
+    void rebuildModels();
+    void updateMedia();
+    void persistSession();
+    QJsonObject themeStyleFor(const ServiceItem &item) const;
+    QVariantMap resolveAt(const Position &position) const;
+    MediaAsset lookupMedia(const QString &mediaId) const;
+    void notify();
+
+    ServiceDocument *m_document = nullptr;
+    Library *m_library = nullptr;
+    MediaEngine *m_media = nullptr;
+    VariantListModel m_rundownModel;
+    VariantListModel m_slidesModel;
+
+    // Repères mémorisés par identifiants : ils survivent aux réorganisations du déroulé.
+    QString m_pointerItemId;
+    QString m_pointerSlideId;
+    QString m_programItemId;
+    QString m_programSlideId;
+    QString m_selectedItemId;
+    QString m_selectedSlideId;
+    QString m_resumeItemId;
+    QString m_resumeSlideId;
+
+    // Dernière position connue du pointeur, en index. Si la diapositive à
+    // l'antenne est supprimée du déroulé, « Suivant » repart de cet endroit
+    // au lieu de revenir au début.
+    Position m_lastPointer;
+
+    QVariantMap m_programResolved;   // conservé même si la diapositive est supprimée du déroulé
+    QString m_loadedMediaId;
+    qint64 m_programSince = 0;
+    int m_revision = 0;
+    bool m_rehearsal = false;
+    bool m_black = false;
+    bool m_safety = false;
+    bool m_textCleared = false;
+    bool m_mediaCleared = false;
+    bool m_autoplayPending = false;
+};
+
+} // namespace lyne

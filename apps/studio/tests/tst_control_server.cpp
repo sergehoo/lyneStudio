@@ -1,15 +1,18 @@
 // Serveur de contrôle local : jumelage, refus, commandes, révocation.
 
+#include "content/SlideBuilder.h"
 #include "control/LocalControlServer.h"
-#include "presentation/LiveState.h"
+#include "data/Library.h"
+#include "presentation/LiveSession.h"
+#include "presentation/ServiceDocument.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QWebSocket>
 #include <QtTest>
 
-using lyne::LiveState;
-using lyne::LocalControlServer;
+using namespace lyne;
 
 namespace {
 
@@ -99,7 +102,19 @@ class ControlServerTest : public QObject
 private slots:
     void init()
     {
-        m_live = new LiveState(this);
+        // Un vrai service de trois diapositives dans une bibliothèque temporaire.
+        m_dir = new QTemporaryDir;
+        m_library = new Library(this);
+        QVERIFY(m_library->open(m_dir->path()));
+        m_document = new ServiceDocument(m_library, this);
+        m_live = new LiveSession(m_document, m_library, this);
+        QVERIFY(m_document->create("Service de test"));
+        ServiceItem item = SlideBuilder::freeItem("Annonces");
+        item.slides = { SlideBuilder::textSlide("Un", "Un"), SlideBuilder::textSlide("Deux", "Deux"),
+                        SlideBuilder::textSlide("Trois", "Trois") };
+        QVERIFY(m_document->addItem(item) == 0);
+        QVERIFY(m_live->start());
+
         m_server = new LocalControlServer(m_live, this);
         QVERIFY(m_server->start(0, false));
         QVERIFY(m_server->port() > 0);
@@ -107,8 +122,12 @@ private slots:
 
     void cleanup()
     {
+        QCoreApplication::processEvents();
         delete m_server;
         delete m_live;
+        delete m_document;
+        delete m_library;
+        delete m_dir;
     }
 
     void listensOnLoopbackByDefault()
@@ -133,7 +152,7 @@ private slots:
         const QJsonObject reply = client.command("slide.next");
         QCOMPARE(reply.value("ok").toBool(true), false);
         QCOMPARE(errorCode(reply), QString("not_paired"));
-        QCOMPARE(m_live->slideIndex(), 0);  // rien n'a bougé
+        QCOMPARE(m_live->liveSlide(), 0);  // rien n'a bougé
     }
 
     void refusesWrongCodeThenClosesAfterRepeatedFailures()
@@ -178,7 +197,8 @@ private slots:
         const QJsonObject next = remote.command("slide.next");
         QVERIFY(next.value("ok").toBool());
         QCOMPARE(next.value("state").toObject().value("slideIndex").toInt(), 1);
-        QCOMPARE(m_live->slideIndex(), 1);
+        QCOMPARE(next.value("state").toObject().value("slideLabel").toString(), QString("Deux"));
+        QCOMPARE(m_live->liveSlide(), 1);
         QTRY_VERIFY(observer.stateBroadcasts() >= 1);  // l'autre télécommande est resynchronisée
 
         QVERIFY(remote.command("output.black", { { "on", true } }).value("ok").toBool());
@@ -189,8 +209,12 @@ private slots:
         QVERIFY(remote.command("output.safety", { { "on", true } }).value("ok").toBool());
         QVERIFY(m_live->isSafety());
 
-        QVERIFY(remote.command("slide.goto", { { "index", 2 } }).value("ok").toBool());
-        QCOMPARE(m_live->slideIndex(), 2);
+        QVERIFY(remote.command("output.clearText", { { "on", true } }).value("ok").toBool());
+        QVERIFY(m_live->isTextCleared());
+        QVERIFY(remote.command("slide.goto", { { "item", 0 }, { "slide", 2 } }).value("ok").toBool());
+        QCOMPARE(m_live->liveSlide(), 2);
+        QVERIFY(remote.command("service.start").value("ok").toBool());
+        QCOMPARE(m_live->liveSlide(), 0);
         QVERIFY(!m_server->lastCommand().isEmpty());
     }
 
@@ -204,15 +228,21 @@ private slots:
         QCOMPARE(reply.value("ok").toBool(true), false);
         QCOMPARE(errorCode(reply), QString("at_start"));
 
-        m_live->goTo(m_live->slideCount() - 1);
+        QVERIFY(m_live->goTo(0, 2));
         reply = remote.command("slide.next");
         QCOMPARE(reply.value("ok").toBool(true), false);
         QCOMPARE(errorCode(reply), QString("at_end"));
 
-        QCOMPARE(errorCode(remote.command("slide.goto", { { "index", 99 } })), QString("out_of_range"));
+        QCOMPARE(errorCode(remote.command("slide.goto", { { "item", 0 }, { "slide", 99 } })), QString("out_of_range"));
+        QCOMPARE(errorCode(remote.command("slide.goto", { { "item", 7 } })), QString("out_of_range"));
         QCOMPARE(errorCode(remote.command("slide.goto")), QString("bad_arguments"));
         QCOMPARE(errorCode(remote.command("stream.start")), QString("unknown_command"));
-        QCOMPARE(m_live->slideIndex(), m_live->slideCount() - 1);
+        QCOMPARE(m_live->liveSlide(), 2);
+
+        // Sans service ouvert, les commandes sont refusées, pas simulées.
+        m_document->close();
+        QCOMPARE(errorCode(remote.command("slide.next")), QString("no_service"));
+        QVERIFY(remote.command("state.get").value("ok").toBool());
     }
 
     void reconnectsWithTokenUntilRevoked()
@@ -294,7 +324,10 @@ private slots:
     }
 
 private:
-    LiveState *m_live = nullptr;
+    QTemporaryDir *m_dir = nullptr;
+    Library *m_library = nullptr;
+    ServiceDocument *m_document = nullptr;
+    LiveSession *m_live = nullptr;
     LocalControlServer *m_server = nullptr;
 };
 

@@ -17,13 +17,15 @@ namespace lyne {
 class ScreenManager;
 struct ScreenInfo;
 
-// Pilote la fenêtre de sortie publique : ouverture sur l'écran choisi,
-// fermeture, retrait quand l'écran disparaît et rétablissement à son retour.
-// Le contenu affiché vient de LiveState et MediaEngine ; il n'est jamais
-// modifié par la perte d'un écran.
+// Pilote une fenêtre de sortie (Assemblée, Retour scène ou écran de test) :
+// ouverture sur l'écran choisi, fermeture, retrait quand l'écran disparaît
+// et rétablissement à son retour. Le contenu affiché vient de LiveSession et
+// MediaEngine ; il n'est jamais modifié par la perte d'un écran.
 class OutputController : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QString role READ role CONSTANT)
+    Q_PROPERTY(QString label READ label CONSTANT)
     Q_PROPERTY(bool active READ isActive NOTIFY stateChanged)
     Q_PROPERTY(bool targetLost READ isTargetLost NOTIFY stateChanged)
     Q_PROPERTY(QString targetScreenId READ targetScreenId NOTIFY stateChanged)
@@ -40,7 +42,10 @@ public:
         NativeFullscreen,  // plein écran géré par le système (QWindow::showFullScreen)
     };
 
-    OutputController(QQmlEngine *engine, ScreenManager *screens, QObject *parent = nullptr);
+    // `role` : clé du rôle (« audience », « stage », « test ») ; `viewName` :
+    // composant QML affiché dans la fenêtre ; `label` : nom lisible de la sortie.
+    OutputController(QQmlEngine *engine, ScreenManager *screens, const QString &role, const QString &viewName,
+                     const QString &label, QObject *parent = nullptr);
     ~OutputController() override;
 
     // Fenêtre de régie : sert à savoir si la sortie va recouvrir l'écran de
@@ -52,6 +57,8 @@ public:
     Q_INVOKABLE void identifyScreens();
     Q_INVOKABLE bool wouldCoverControlScreen(const QString &screenId, const QString &modeKey) const;
 
+    QString role() const { return m_role; }
+    QString label() const { return m_label; }
     bool isActive() const { return m_routing.state() == OutputRouting::State::Active; }
     bool isTargetLost() const { return m_routing.state() == OutputRouting::State::TargetLost; }
     QString targetScreenId() const { return m_routing.targetId(); }
@@ -90,6 +97,9 @@ private:
     QPointer<QQuickView> m_view;
     QList<QPointer<QQuickView>> m_identifyOverlays;
     OutputRouting m_routing;
+    QString m_role;
+    QString m_viewName;
+    QString m_label;
     Mode m_mode = Mode::Windowed;
     QString m_targetName;
     QString m_lastError;

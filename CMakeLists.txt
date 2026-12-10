@@ -16,7 +16,7 @@ if(APPLE)
 endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS
-    Core Gui Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Test)
+    Core Gui Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Concurrent Test)
 
 qt_standard_project_setup(REQUIRES 6.8)
 

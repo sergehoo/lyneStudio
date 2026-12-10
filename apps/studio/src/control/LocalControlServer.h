@@ -13,20 +13,20 @@ class QWebSocketServer;
 
 namespace lyne {
 
-class LiveState;
+class LiveSession;
 
 // Serveur de contrôle local (WebSocket, JSON) : c'est par lui que passeront
 // les télécommandes Lyne Remote. Il ne dépend d'aucun service cloud.
 //
-// Sécurité Phase 0 :
+// Sécurité (inchangée depuis la Phase 0) :
 //  - écoute sur la boucle locale par défaut ; le réseau local est un choix
 //    explicite de l'opérateur ;
 //  - jumelage par code court à durée limitée, puis jeton de session
 //    révocable gardé en mémoire ;
 //  - aucune commande n'est acceptée avant jumelage ; les échecs répétés
 //    ferment la connexion et renouvellent le code.
-// Restent à faire en Phase 1 : QR code, confirmation sur le poste, rôles,
-// persistance et révocation fine des jetons.
+// Restent à faire : confirmation sur le poste, rôles, persistance des jetons
+// et chiffrement sur le réseau local.
 class LocalControlServer : public QObject
 {
     Q_OBJECT
@@ -42,13 +42,13 @@ class LocalControlServer : public QObject
     Q_PROPERTY(QString lastCommand READ lastCommand NOTIFY lastCommandChanged)
 
 public:
-    static constexpr int kProtocolVersion = 0;
+    static constexpr int kProtocolVersion = 1;
     static constexpr quint16 kDefaultPort = 48620;
     static constexpr int kPairingValiditySeconds = 120;
     static constexpr int kMaxPairingFailuresPerSocket = 5;
     static constexpr int kMaxMessageBytes = 16 * 1024;
 
-    explicit LocalControlServer(LiveState *live, QObject *parent = nullptr);
+    explicit LocalControlServer(LiveSession *live, QObject *parent = nullptr);
     ~LocalControlServer() override;
 
     // port == 0 : port libre choisi par le système (utile aux tests).
@@ -98,7 +98,8 @@ private:
     void sendError(QWebSocket *socket, const QString &code, const QString &message, const QString &id = {});
     void registerPairingFailure(QWebSocket *socket, const QString &reason);
 
-    LiveState *m_live = nullptr;
+    LiveSession *m_live = nullptr;
+    QJsonObject m_lastBroadcast;
     QWebSocketServer *m_server = nullptr;
     QHash<QWebSocket *, Client> m_clients;
     QHash<QString, QString> m_tokens;  // jeton → nom d'appareil (sessions autorisées)

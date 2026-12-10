@@ -1,0 +1,28 @@
+Titre: Chant d'exemple — Lumière du matin
+Auteur: Équipe Lyne Presenter
+Copyright: Texte original créé pour les essais, librement réutilisable
+Source: samples/chants/chant-exemple.txt
+
+Couplet 1
+Le jour se lève sur la ville
+Les rues s'éveillent doucement
+Un chant s'élève, simple et tranquille
+Porté par le vent
+
+Refrain
+Lumière du matin
+Éclaire nos chemins
+Lumière du matin
+Reste avec nous demain
+
+Couplet 2
+Les voix se mêlent, graves et claires
+Chacun retrouve son voisin
+La salle entière devient légère
+Au son du refrain
+
+Refrain
+
+Pont
+Encore une fois, tous ensemble
+Encore une fois, plus fort
