@@ -15,6 +15,9 @@ function(lyne_add_test name)
     endif()
 endfunction()
 
+# Garde-fous sur le code source (littéraux Latin-1 accentués).
+add_test(NAME check_source COMMAND ${CMAKE_SOURCE_DIR}/tools/check-source.sh)
+
 lyne_add_test(tst_output_routing)
 lyne_add_test(tst_session)
 lyne_add_test(tst_control_server)
@@ -50,6 +53,13 @@ endif()
 # de la télécommande (apps/remote/e2e). Outil de développement, non livré.
 qt_add_executable(lyne-control-testhost support/control_testhost.cpp)
 target_link_libraries(lyne-control-testhost PRIVATE lyne_studio_core)
+
+# Bout en bout de la synchronisation contre la vraie API Lyne Admin : lancé par
+# tools/sync-e2e.sh, qui prépare la base, le compte d'essai et le serveur. Il
+# n'est pas inscrit dans ctest, qui doit rester autonome.
+qt_add_executable(tst_cloud_e2e tst_cloud_e2e.cpp)
+target_link_libraries(tst_cloud_e2e PRIVATE lyne_studio_core Qt6::Test)
+target_include_directories(tst_cloud_e2e PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 if(TARGET lyne_sim_obs)
     lyne_add_test(tst_obs_adapter LIBS lyne_sim_obs)
