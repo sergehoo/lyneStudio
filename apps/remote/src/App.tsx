@@ -3,30 +3,31 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RemoteConnection } from './connection.ts';
 import { ControlScreen } from './components/ControlScreen.tsx';
 import { PairingScreen } from './components/PairingScreen.tsx';
-import { loadDeviceName, saveDeviceName } from './device.ts';
+import { guessPlatform, loadDeviceName, saveDeviceName, type ScannedPairing } from './device.ts';
 import { t, type MessageKey } from './i18n.ts';
 
 interface AppProps {
   connection: RemoteConnection;
-  // Code lu dans l'adresse quand la page a été ouverte par le QR code du poste.
-  scannedCode: string | null;
+  // Jumelage lu dans l'adresse quand la page a été ouverte par le QR code du poste.
+  scanned: ScannedPairing | null;
 }
 
-export function App({ connection, scannedCode }: AppProps) {
+export function App({ connection, scanned }: AppProps) {
   const snapshot = useSyncExternalStore(connection.subscribe, connection.getSnapshot);
   const [deviceName, setDeviceName] = useState(loadDeviceName);
-  const codeToSend = useRef(scannedCode);
+  const toSend = useRef(scanned);
+  const platform = guessPlatform(window.navigator.userAgent);
 
-  // QR code scanné : le code part dès que le poste est joint, sans ressaisie.
-  // La confirmation sur le poste reste nécessaire.
+  // QR code scanné : la demande part dès que le poste est joint, sans ressaisie.
+  // L'approbation sur le poste reste nécessaire.
   useEffect(() => {
-    if (snapshot.phase === 'unpaired' && codeToSend.current !== null) {
-      const code = codeToSend.current;
-      codeToSend.current = null;
-      connection.pair(code, deviceName);
+    if (snapshot.phase === 'unpaired' && toSend.current !== null) {
+      const pairing = toSend.current;
+      toSend.current = null;
+      void connection.pairWithSecret(pairing.pairingId, pairing.secret, { name: deviceName, platform });
     }
-    if (snapshot.phase === 'ready') codeToSend.current = null;
-  }, [snapshot.phase, connection, deviceName]);
+    if (snapshot.phase === 'ready') toSend.current = null;
+  }, [snapshot.phase, connection, deviceName, platform]);
 
   // Écran maintenu allumé pendant le pilotage, là où le navigateur le permet.
   useEffect(() => {
@@ -40,7 +41,7 @@ export function App({ connection, scannedCode }: AppProps) {
         else lock = sentinel;
       })
       .catch(() => {
-        // refusé ou indisponible (page non sécurisée) : sans conséquence
+        // refusé ou indisponible : sans conséquence
       });
     return () => {
       released = true;
@@ -51,7 +52,7 @@ export function App({ connection, scannedCode }: AppProps) {
   const pair = (code: string, name: string) => {
     saveDeviceName(name);
     setDeviceName(name);
-    connection.pair(code, name);
+    void connection.pairWithCode(code, { name, platform });
   };
 
   let statusKey: MessageKey;
@@ -69,6 +70,10 @@ export function App({ connection, scannedCode }: AppProps) {
       statusKey = 'status.incompatible';
       statusTone = 'error';
       break;
+    case 'unsupported':
+      statusKey = 'status.unsupported';
+      statusTone = 'error';
+      break;
     case 'unpaired':
     case 'pairing':
     case 'awaiting-approval':
@@ -80,6 +85,7 @@ export function App({ connection, scannedCode }: AppProps) {
       statusTone = 'dim';
   }
 
+  const blocked = snapshot.phase === 'incompatible' || snapshot.phase === 'unsupported';
   const showControls = snapshot.state !== null && (snapshot.phase === 'ready' || snapshot.phase === 'offline');
   const showPairing = snapshot.phase === 'unpaired' || snapshot.phase === 'pairing' || snapshot.phase === 'awaiting-approval';
 
@@ -97,9 +103,9 @@ export function App({ connection, scannedCode }: AppProps) {
       </header>
 
       {snapshot.notice !== null && (
-        <div className="banner banner-warn" role="alert">
+        <div className={`banner ${blocked ? 'banner-error' : 'banner-warn'}`} role="alert" data-testid="notice">
           <span>{t(`notice.${snapshot.notice.code}`, { detail: snapshot.notice.detail })}</span>
-          {snapshot.phase !== 'incompatible' && (
+          {!blocked && (
             <button type="button" className="link" onClick={() => connection.dismissNotice()}>
               {t('notice.dismiss')}
             </button>
@@ -119,14 +125,14 @@ export function App({ connection, scannedCode }: AppProps) {
 
         {showControls && <ControlScreen snapshot={snapshot} connection={connection} />}
 
-        {!showPairing && !showControls && snapshot.phase !== 'incompatible' && (
+        {!showPairing && !showControls && !blocked && (
           <p className="waiting" role="status">
             {t(snapshot.phase === 'offline' ? 'status.offline' : 'status.connecting')}
           </p>
         )}
       </main>
 
-      <footer className="footnote">{t('footer.lan')}</footer>
+      {!blocked && <footer className="footnote">{t(snapshot.secure ? 'footer.secure' : 'footer.local')}</footer>}
     </div>
   );
 }

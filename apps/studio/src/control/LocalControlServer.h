@@ -227,6 +227,7 @@ private:
     void handleAuth(QWebSocket *socket, const QJsonObject &message);
     void handleCommand(QWebSocket *socket, const QJsonObject &message);
     void processQueue();
+    void auditDropped(const QueuedCommand &queued, const QString &reason);
     QJsonObject applyCommand(const QueuedCommand &queued);
     bool executeCommand(const QString &name, const QJsonObject &arguments, QString *errorCode, QString *errorMessage);
     void rememberResult(const QString &deviceId, const QString &idempotencyKey, const QJsonObject &result);

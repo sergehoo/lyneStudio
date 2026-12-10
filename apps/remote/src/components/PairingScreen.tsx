@@ -70,6 +70,7 @@ export function PairingScreen({ phase, deviceName, onPair, onCancel }: PairingSc
       <p id="pair-problem" className="hint">
         {problem}
       </p>
+      <p className="hint">{t('pair.key')}</p>
     </form>
   );
 }

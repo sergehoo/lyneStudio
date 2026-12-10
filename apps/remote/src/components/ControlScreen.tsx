@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { CommandOutcome, ConnectionSnapshot, RemoteConnection } from '../connection.ts';
 import { hasMessage, t, type MessageKey } from '../i18n.ts';
-import { roleAllows, type CommandArgs, type CommandName, type LiveState } from '../protocol.ts';
+import { allows, type CommandArgs, type CommandName, type LiveState } from '../protocol.ts';
 
 interface ControlScreenProps {
   snapshot: ConnectionSnapshot;
@@ -31,8 +31,10 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
   if (state === null) return null;
 
   const online = snapshot.phase === 'ready';
-  const role = snapshot.role;
-  const can = (command: CommandName) => roleAllows(role, command);
+  const can = (command: CommandName) => allows(snapshot.scopes, command);
+  // Ce que cet appareil peut commander, d'après les capacités accordées par le poste.
+  const controls: CommandName[] = ['show.next', 'show.goto', 'output.black', 'output.safety', 'output.clear_text', 'media.play'];
+  const granted = controls.filter(can).length;
   const send = (command: CommandName, args?: CommandArgs) => void connection.send(command, args);
 
   // Raison pour laquelle une commande est indisponible, ou chaîne vide.
@@ -133,35 +135,35 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
         )}
       </section>
 
-      {role === 'viewer' && <p className="hint role-note">{t('why.role.viewer')}</p>}
+      {granted === 0 && <p className="hint role-note">{t('why.viewer')}</p>}
 
       {/* --- Avancer et reculer ---------------------------------------------------------- */}
-      {state.serviceOpen && can('slide.next') && (
+      {state.serviceOpen && can('show.next') && (
         <section className="move-row">
-          {button('slide.previous', { className: 'button-large', reason: previousReason })}
-          {button('slide.next', { className: 'button-large button-primary', reason: nextReason })}
+          {button('show.previous', { className: 'button-large', reason: previousReason })}
+          {button('show.next', { className: 'button-large button-primary', reason: nextReason })}
         </section>
       )}
-      {state.serviceOpen && can('slide.next') && (nextReason !== '' || previousReason !== '') && online && (
+      {state.serviceOpen && can('show.next') && (nextReason !== '' || previousReason !== '') && online && (
         <p className="hint">{[previousReason, nextReason].filter((reason) => reason !== '').join(' ')}</p>
       )}
 
-      {role === 'assistant' && <p className="hint role-note">{t('why.role.assistant')}</p>}
+      {granted > 0 && granted < controls.length && <p className="hint role-note">{t('why.limited')}</p>}
 
-      {state.serviceOpen && !state.onAir && !state.rehearsal && can('service.start') && (
-        <section className="single-row">{button('service.start', { className: 'button-wide' })}</section>
+      {state.serviceOpen && !state.onAir && !state.rehearsal && can('show.start') && (
+        <section className="single-row">{button('show.start', { className: 'button-wide' })}</section>
       )}
 
       {/* --- Sorties : les boutons reflètent l'état confirmé par le poste -------------------- */}
-      {can('output.black') && (
+      {(can('output.black') || can('output.safety') || can('output.clear_text')) && (
         <section className="card">
           <h2>{t('outputs.title')}</h2>
           <div className="grid">
-            {button('output.black', { active: state.black, args: { on: !state.black } })}
-            {button('output.safety', { active: state.safety, args: { on: !state.safety } })}
-            {button('output.clearText', { active: state.textCleared, args: { on: !state.textCleared } })}
-            {button('output.clearMedia', { active: state.mediaCleared, args: { on: !state.mediaCleared } })}
-            {button('output.clearAll', { className: 'button-danger' })}
+            {can('output.black') && button('output.black', { active: state.black, args: { on: !state.black } })}
+            {can('output.safety') && button('output.safety', { active: state.safety, args: { on: !state.safety } })}
+            {can('output.clear_text') && button('output.clear_text', { active: state.textCleared, args: { on: !state.textCleared } })}
+            {can('output.clear_media') && button('output.clear_media', { active: state.mediaCleared, args: { on: !state.mediaCleared } })}
+            {can('output.clear_all') && button('output.clear_all', { className: 'button-danger' })}
           </div>
         </section>
       )}
@@ -188,7 +190,7 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
           <ol className="rundown">
             {state.rundown.map((entry, index) => {
               const live = index === state.itemIndex;
-              const selectable = can('slide.goto') && online && !entry.hidden && entry.slideCount > 0 && !live;
+              const selectable = can('show.goto') && online && !entry.hidden && entry.slideCount > 0 && !live;
               const kindKey = `kind.${entry.kind}`;
               return (
                 <li key={index} className={`${entry.kind === 'section' ? 'rundown-section' : ''} ${live ? 'rundown-live' : ''}`}>
@@ -222,10 +224,10 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
                 <button
                   type="button"
                   className="button button-primary"
-                  disabled={blocked('slide.goto') !== ''}
-                  title={blocked('slide.goto')}
+                  disabled={blocked('show.goto') !== ''}
+                  title={blocked('show.goto')}
                   onClick={() => {
-                    send('slide.goto', { item: chosenItem, slide: 0 });
+                    send('show.goto', { item: chosenItem, slide: 0 });
                     setChosenItem(null);
                   }}
                 >
@@ -265,10 +267,13 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
 }
 
 function failureText(outcome: CommandOutcome): string {
-  const key = `fail.${outcome.code}`;
-  if (hasMessage(key)) return t(key);
-  // Refus du poste : son propre motif, sinon le code brut.
-  return `${t('fail.refused')} : ${outcome.message !== '' ? outcome.message : outcome.code}.`;
+  // Motifs propres à la liaison : non envoyée, sans réponse, accès retiré.
+  const byCode = `fail.${outcome.code}`;
+  if (hasMessage(byCode)) return t(byCode);
+  // Sinon, l'issue annoncée par le poste, avec son propre motif.
+  const byStatus = `fail.${outcome.status}`;
+  const label = hasMessage(byStatus) ? t(byStatus) : outcome.status;
+  return `${label} : ${outcome.message !== '' ? outcome.message : outcome.code}`;
 }
 
 function mediaStateText(state: LiveState): string {

@@ -1,11 +1,20 @@
-// Essais du client de protocole, sans navigateur : socket et horloge factices.
+// Essais du client du protocole 2, sans navigateur : transport et horloge
+// factices, vraies clés WebCrypto. Les signatures envoyées sont vérifiées
+// contre les messages décrits dans la documentation du protocole.
 // Lancement : pnpm test (Node ≥ 23.6, qui exécute le TypeScript directement).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { RemoteConnection, type Clock, type TokenStore, type Transport, type TransportHandlers } from './connection.ts';
-import { parseServerMessage, roleAllows, type LiveState } from './protocol.ts';
+import { RemoteConnection, type Clock, type Transport, type TransportHandlers } from './connection.ts';
+import { MemoryIdentityStore, fromBase64Url, toBase64Url, verifySignature, type StoredIdentity } from './identity.ts';
+import { allows, authProofMessage, pairProofMessage, parseServerMessage, requiredScope } from './protocol.ts';
+
+// Ce que le stockage garde pour l'appareil (lu par une fonction, pour que le
+// compilateur ne fige pas le type après une assertion).
+function kept(store: MemoryIdentityStore): StoredIdentity | null {
+  return store.stored;
+}
 
 // --- Doublures ----------------------------------------------------------------------
 
@@ -50,7 +59,7 @@ class FakeSocket implements Transport {
 }
 
 class FakeClock implements Clock {
-  private time = 0;
+  private time = Date.UTC(2026, 11, 10, 10, 0, 0);
   private nextHandle = 1;
   private timers = new Map<number, { at: number; callback: () => void }>();
 
@@ -84,401 +93,624 @@ class FakeClock implements Clock {
   }
 }
 
-class MemoryTokens implements TokenStore {
-  value: string | null;
-  constructor(initial: string | null = null) {
-    this.value = initial;
-  }
-  load(): string | null {
-    return this.value;
-  }
-  save(token: string): void {
-    this.value = token;
-  }
-  clear(): void {
-    this.value = null;
-  }
+// Laisse aboutir les opérations asynchrones en cours (signatures, stockage).
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
-const HELLO = { type: 'hello', protocol: 'lyne-control', version: 1, station: 'Régie', pairingRequired: true, approvalRequired: true };
-
-function liveState(changes: Partial<LiveState> = {}): LiveState {
+function hello(n = 1) {
   return {
-    serviceOpen: true,
-    serviceName: 'Culte',
-    serviceStatus: 'live',
-    onAir: true,
-    rehearsal: false,
-    itemIndex: 0,
-    slideIndex: 0,
-    itemTitle: 'Chant',
-    slideLabel: 'Couplet 1',
-    slideText: 'Texte',
-    nextLabel: 'Refrain',
-    hasNext: true,
-    hasPrevious: false,
-    black: false,
-    safety: false,
-    textCleared: false,
-    mediaCleared: false,
-    rundown: [{ title: 'Chant', kind: 'song', slideCount: 3, hidden: false }],
-    media: { loaded: false, state: 'stopped', name: '' },
-    ...changes,
+    type: 'hello',
+    protocol: 'lyne-control',
+    protocol_version: 2,
+    installation_id: 'installation-A',
+    station: 'Régie',
+    connection_id: `connexion-${n}`,
+    nonce: toBase64Url(new Uint8Array(32).fill(n)),
+    secure: false,
   };
 }
 
-function setup(initialToken: string | null = null) {
+function stateMessage(type: 'state.snapshot' | 'state.changed', revision: number, changes: Record<string, unknown> = {}) {
+  return {
+    type,
+    state_revision: revision,
+    state: {
+      service_open: true,
+      service_name: 'Culte',
+      service_status: 'live',
+      on_air: true,
+      rehearsal: false,
+      item_index: 0,
+      slide_index: 0,
+      item_title: 'Chant',
+      slide_label: 'Couplet 1',
+      slide_text: 'Texte',
+      next_label: 'Refrain',
+      has_next: true,
+      has_previous: false,
+      black: false,
+      safety: false,
+      text_cleared: false,
+      media_cleared: false,
+      rundown: [{ title: 'Chant', kind: 'song', slide_count: 3, hidden: false }],
+      media: { loaded: false, state: 'stopped', name: '' },
+      ...changes,
+    },
+  };
+}
+
+const OPERATOR_SCOPES = [
+  'state.read', 'show.read', 'outputs.read', 'show.navigate', 'show.jump', 'output.black', 'output.safety', 'output.clear', 'media.control',
+];
+const DETAILS = { name: 'Téléphone de Marc', platform: 'iPhone' };
+
+function setup(identity = new MemoryIdentityStore()) {
   const clock = new FakeClock();
-  const tokens = new MemoryTokens(initialToken);
   const sockets: FakeSocket[] = [];
+  let nextId = 1;
   const connection = new RemoteConnection({
-    url: 'ws://poste:48620',
+    url: 'wss://regie.exemple.test:48620',
     createTransport: (_url, handlers) => {
       const socket = new FakeSocket(handlers);
       sockets.push(socket);
       return socket;
     },
-    tokens,
+    identity,
     clock,
+    newId: () => `commande-${nextId++}`,
   });
   const current = (): FakeSocket => {
     const socket = sockets.at(-1);
     assert.ok(socket, 'aucune socket ouverte');
     return socket;
   };
-  return { clock, tokens, sockets, connection, current };
+  return { clock, identity, sockets, connection, current };
 }
 
-// Amène la liaison jusqu'à l'état « jumelé » avec le rôle voulu.
-function ready(role: 'operator' | 'assistant' | 'viewer' = 'operator') {
+// Amène la liaison jusqu'à l'état « autorisé » par un jumelage complet.
+async function ready(scopes: string[] = OPERATOR_SCOPES, role = 'operator') {
   const context = setup();
   context.connection.start();
-  context.current().receive(HELLO);
-  context.connection.pair('123456', 'Téléphone');
-  context.current().receive({ type: 'pairing_pending' });
-  context.current().receive({ type: 'paired', sessionId: 's1', token: 'jeton-1', role, state: liveState() });
+  context.current().receive(hello());
+  await settle();
+  await context.connection.pairWithSecret('jumelage-1', 'secret-1', DETAILS);
+  context.current().receive({ type: 'pair.pending', pairing_id: 'jumelage-1' });
+  context.current().receive({ type: 'pair.approved', device_id: 'appareil-1', session_id: 's1', role, scopes });
+  context.current().receive(stateMessage('state.snapshot', 7));
+  await settle();
   assert.equal(context.connection.getSnapshot().phase, 'ready');
   return context;
 }
 
 // --- Jumelage -------------------------------------------------------------------------
 
-test('jumelage : code, attente de la confirmation du poste, puis session', () => {
-  const { connection, current, tokens } = setup();
-  assert.equal(connection.getSnapshot().phase, 'stopped');
+test('jumelage par QR code : clé créée sur l’appareil, preuve de possession, attente de l’approbation', async () => {
+  const { connection, current, identity } = setup();
   connection.start();
   assert.equal(connection.getSnapshot().phase, 'connecting');
 
-  current().receive(HELLO);
+  current().receive(hello());
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'unpaired');
   assert.equal(connection.getSnapshot().station, 'Régie');
-  assert.equal(current().sent.length, 0, 'rien n’est envoyé avant la saisie du code');
+  assert.equal(current().sent.length, 0, 'rien n’est envoyé avant le jumelage');
+  assert.equal(kept(identity), null, 'pas de clé tant qu’on ne jumelle pas');
 
-  assert.equal(connection.pair('123456', 'Téléphone de Marc'), true);
-  assert.deepEqual(current().lastSent(), { type: 'pair', code: '123456', name: 'Téléphone de Marc' });
+  assert.equal(await connection.pairWithSecret('jumelage-1', 'secret-1', DETAILS), true);
+  const request = current().lastSent();
+  assert.equal(request.type, 'pair.request');
+  assert.equal(request.pairing_id, 'jumelage-1');
+  assert.equal(request.secret, 'secret-1');
+  assert.equal(request.name, 'Téléphone de Marc');
+  assert.equal(request.platform, 'iPhone');
   assert.equal(connection.getSnapshot().phase, 'pairing');
 
-  current().receive({ type: 'pairing_pending' });
-  assert.equal(connection.getSnapshot().phase, 'awaiting-approval');
-  assert.equal(tokens.value, null, 'pas de jeton avant la confirmation');
+  // La clé publique est un point P-256 non compressé, et la signature prouve la possession de la clé privée.
+  const publicKey = request.public_key as string;
+  assert.equal(fromBase64Url(publicKey).length, 65);
+  assert.equal(fromBase64Url(publicKey)[0], 0x04);
+  assert.equal(fromBase64Url(request.signature as string).length, 64);
+  const proof = pairProofMessage('installation-A', 'connexion-1', hello().nonce, publicKey);
+  assert.equal(await verifySignature(publicKey, proof, request.signature as string), true);
+  assert.equal(await verifySignature(publicKey, proof + 'x', request.signature as string), false);
 
-  current().receive({ type: 'paired', sessionId: 's1', token: 'jeton-1', role: 'assistant', state: liveState() });
+  // La clé privée n'est pas exportable : la page elle-même ne peut pas la lire.
+  const created = kept(identity);
+  assert.ok(created);
+  assert.equal(created.keyPair.privateKey.extractable, false);
+  await assert.rejects(crypto.subtle.exportKey('pkcs8', created.keyPair.privateKey));
+  assert.equal(JSON.stringify(current().sent).includes('"d"'), false);
+
+  current().receive({ type: 'pair.pending', pairing_id: 'jumelage-1' });
+  assert.equal(connection.getSnapshot().phase, 'awaiting-approval');
+  assert.equal(kept(identity)?.deviceId, null, 'pas d’identifiant avant l’approbation');
+
+  current().receive({ type: 'pair.approved', device_id: 'appareil-1', session_id: 's1', role: 'assistant', scopes: ['state.read', 'show.navigate'] });
+  current().receive(stateMessage('state.snapshot', 3));
+  await settle();
   const snapshot = connection.getSnapshot();
   assert.equal(snapshot.phase, 'ready');
   assert.equal(snapshot.role, 'assistant');
+  assert.deepEqual(snapshot.scopes, ['state.read', 'show.navigate']);
   assert.equal(snapshot.state?.slideLabel, 'Couplet 1');
-  assert.equal(tokens.value, 'jeton-1');
+  assert.equal(snapshot.revision, 3);
+  assert.equal(kept(identity)?.deviceId, 'appareil-1');
+  assert.equal(kept(identity)?.installationId, 'installation-A');
 });
 
-test('code refusé : retour à la saisie avec l’explication du poste', () => {
+test('jumelage par code de secours', async () => {
   const { connection, current } = setup();
   connection.start();
-  current().receive(HELLO);
-  connection.pair('000000', 'Téléphone');
-  current().receive({ type: 'error', error: { code: 'pairing_failed', message: 'Code de jumelage incorrect ou expiré.' } });
-  assert.equal(connection.getSnapshot().phase, 'unpaired');
-  assert.deepEqual(connection.getSnapshot().notice, { code: 'pairing_failed', detail: 'Code de jumelage incorrect ou expiré.' });
+  current().receive(hello());
+  await settle();
+  assert.equal(await connection.pairWithCode('123456', DETAILS), true);
+  const request = current().lastSent();
+  assert.equal(request.code, '123456');
+  assert.equal('secret' in request, false);
+  assert.equal('pairing_id' in request, false);
+  assert.equal(typeof request.signature, 'string');
+});
 
+test('secret ou code refusé : retour à l’écran de jumelage avec le motif du poste', async () => {
+  const { connection, current } = setup();
+  connection.start();
+  current().receive(hello());
+  await settle();
+  await connection.pairWithCode('000000', DETAILS);
+  current().receive({ type: 'error', error: { code: 'pairing_failed', message: 'Code ou QR code incorrect ou expiré.' } });
+  assert.equal(connection.getSnapshot().phase, 'unpaired');
+  assert.deepEqual(connection.getSnapshot().notice, { code: 'pairing_failed', detail: 'Code ou QR code incorrect ou expiré.' });
   connection.dismissNotice();
   assert.equal(connection.getSnapshot().notice, null);
 });
 
-test('refus de l’opérateur : la liaison est coupée puis rouverte sur la saisie du code', () => {
-  const { connection, current, clock, sockets, tokens } = setup();
+test('refus de l’opérateur : liaison coupée puis rouverte sur l’écran de jumelage', async () => {
+  const { connection, current, clock, sockets, identity } = setup();
   connection.start();
-  current().receive(HELLO);
-  connection.pair('123456', 'Inconnu');
-  current().receive({ type: 'pairing_pending' });
+  current().receive(hello());
+  await settle();
+  await connection.pairWithSecret('j', 's', DETAILS);
+  current().receive({ type: 'pair.pending', pairing_id: 'j' });
   current().receive({ type: 'error', error: { code: 'pairing_refused', message: 'Refusé.' } });
   current().drop();
 
   assert.equal(connection.getSnapshot().phase, 'offline');
   clock.advance(500);
   assert.equal(sockets.length, 2);
-  current().receive(HELLO);
+  current().receive(hello(2));
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'unpaired');
   assert.equal(connection.getSnapshot().notice?.code, 'pairing_refused', 'le motif reste affiché');
-  assert.equal(tokens.value, null);
+  assert.equal(kept(identity)?.deviceId ?? null, null);
 });
 
-test('on ne peut jumeler que depuis l’écran de saisie', () => {
+test('on ne peut jumeler que depuis l’écran de jumelage', async () => {
   const { connection, current } = setup();
-  assert.equal(connection.pair('123456', 'x'), false, 'liaison arrêtée');
+  assert.equal(await connection.pairWithCode('123456', DETAILS), false, 'liaison arrêtée');
   connection.start();
-  assert.equal(connection.pair('123456', 'x'), false, 'poste pas encore annoncé');
-  current().receive(HELLO);
-  assert.equal(connection.pair('123456', 'x'), true);
-  assert.equal(connection.pair('123456', 'x'), false, 'demande déjà en cours');
-  assert.equal(current().sentOfType('pair').length, 1);
+  assert.equal(await connection.pairWithCode('123456', DETAILS), false, 'poste pas encore annoncé');
+  current().receive(hello());
+  await settle();
+  const first = connection.pairWithCode('123456', DETAILS);
+  assert.equal(await connection.pairWithCode('123456', DETAILS), false, 'demande déjà en cours');
+  assert.equal(await first, true);
+  assert.equal(current().sentOfType('pair.request').length, 1);
 });
 
-test('abandon d’une demande en attente : nouvelle liaison, nouvelle saisie', () => {
+test('abandon d’une demande en attente : nouvelle liaison, et une réponse tardive est ignorée', async () => {
   const { connection, current, sockets } = setup();
   connection.start();
-  current().receive(HELLO);
-  connection.pair('123456', 'x');
-  current().receive({ type: 'pairing_pending' });
+  current().receive(hello());
+  await settle();
+  await connection.pairWithSecret('j', 's', DETAILS);
+  current().receive({ type: 'pair.pending', pairing_id: 'j' });
   const first = current();
 
   connection.cancelPairing();
   assert.equal(first.closed, true);
   assert.equal(sockets.length, 2);
-  current().receive(HELLO);
+  current().receive(hello(2));
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'unpaired');
 
-  // Une réponse tardive de l'ancienne liaison est ignorée.
-  first.receive({ type: 'paired', sessionId: 's', token: 'vieux', role: 'operator', state: liveState() });
+  first.receive({ type: 'pair.approved', device_id: 'vieux', session_id: 's', role: 'operator', scopes: OPERATOR_SCOPES });
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'unpaired');
 });
 
-// --- Reprise par jeton ------------------------------------------------------------------
-
-test('reprise : le jeton enregistré évite un nouveau jumelage', () => {
-  const { connection, current } = setup('jeton-connu');
+test('appareil déjà connu du poste : il retient son identifiant et se présente', async () => {
+  const { connection, current, identity, sockets } = setup();
   connection.start();
-  current().receive(HELLO);
-  assert.deepEqual(current().lastSent(), { type: 'auth', token: 'jeton-connu' });
-  assert.equal(connection.getSnapshot().phase, 'connecting');
-
-  current().receive({ type: 'authenticated', sessionId: 's2', role: 'operator', state: liveState({ slideIndex: 2 }) });
-  assert.equal(connection.getSnapshot().phase, 'ready');
-  assert.equal(connection.getSnapshot().role, 'operator');
-  assert.equal(connection.getSnapshot().state?.slideIndex, 2);
+  current().receive(hello());
+  await settle();
+  await connection.pairWithSecret('j', 's', DETAILS);
+  current().receive({ type: 'error', error: { code: 'already_registered', message: 'Déjà jumelé.', device_id: 'appareil-9' } });
+  await settle();
+  assert.equal(kept(identity)?.deviceId, 'appareil-9');
+  assert.equal(sockets.length, 2);
+  current().receive(hello(2));
+  await settle();
+  assert.equal(current().lastSent().type, 'auth');
+  assert.equal(current().lastSent().device_id, 'appareil-9');
 });
 
-test('jeton refusé (régie redémarrée) : il est oublié et le code est redemandé', () => {
-  const { connection, current, tokens } = setup('jeton-perime');
-  connection.start();
-  current().receive(HELLO);
-  current().receive({ type: 'error', error: { code: 'auth_failed', message: 'Jeton inconnu.' } });
-  assert.equal(tokens.value, null);
-  assert.equal(connection.getSnapshot().phase, 'unpaired');
-  assert.equal(connection.getSnapshot().notice?.code, 'session_ended');
-});
+// --- Authentification par signature -------------------------------------------------------
 
-test('régie redémarrée pendant une coupure : rôle et état périmés retirés', () => {
-  const { connection, current, clock, tokens } = ready();
+test('reconnexion : défi signé, aucun jeton ni nouveau jumelage', async () => {
+  const { connection, current, clock, identity } = await ready();
   current().drop();
   clock.advance(500);
-  current().receive(HELLO);
-  assert.deepEqual(current().lastSent(), { type: 'auth', token: 'jeton-1' });
-  current().receive({ type: 'error', error: { code: 'auth_failed', message: 'Jeton inconnu.' } });
-  const snapshot = connection.getSnapshot();
-  assert.equal(snapshot.phase, 'unpaired');
-  assert.equal(snapshot.role, null);
-  assert.equal(snapshot.state, null);
-  assert.equal(tokens.value, null);
+  current().receive(hello(2));
+  await settle();
+
+  const auth = current().lastSent();
+  assert.deepEqual(Object.keys(auth).sort(), ['device_id', 'signature', 'timestamp', 'type']);
+  assert.equal(auth.type, 'auth');
+  assert.equal(auth.device_id, 'appareil-1');
+  assert.equal(connection.getSnapshot().phase, 'connecting', 'pas autorisé tant que le poste n’a pas vérifié');
+
+  // La signature porte sur ce poste, cet appareil, CETTE connexion et CE défi.
+  const paired = kept(identity);
+  assert.ok(paired);
+  const proof = authProofMessage('installation-A', 'appareil-1', 'connexion-2', hello(2).nonce, auth.timestamp as string);
+  assert.equal(await verifySignature(paired.publicKey, proof, auth.signature as string), true);
+  const replayed = authProofMessage('installation-A', 'appareil-1', 'connexion-1', hello(1).nonce, auth.timestamp as string);
+  assert.equal(await verifySignature(paired.publicKey, replayed, auth.signature as string), false);
+  assert.match(auth.timestamp as string, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
+  current().receive({ type: 'auth.ok', device_id: 'appareil-1', session_id: 's2', role: 'operator', scopes: OPERATOR_SCOPES });
+  current().receive(stateMessage('state.snapshot', 9, { slide_index: 2 }));
+  assert.equal(connection.getSnapshot().phase, 'ready');
+  assert.equal(connection.getSnapshot().state?.slideIndex, 2);
+  assert.equal(connection.getSnapshot().revision, 9);
 });
 
-test('révocation par l’opérateur : jeton oublié, retour à la saisie', () => {
-  const { connection, current, tokens, sockets } = ready();
-  const first = current();
-  first.receive({ type: 'revoked' });
-  assert.equal(tokens.value, null);
-  assert.equal(first.closed, true);
+test('appareil inconnu du poste : jumelage et clé oubliés, écran de jumelage', async () => {
+  const { connection, current, clock, identity, sockets } = await ready();
+  current().drop();
+  clock.advance(500);
+  current().receive(hello(2));
+  await settle();
+  current().receive({ type: 'error', error: { code: 'auth_failed', message: 'Appareil inconnu.' } });
+  await settle();
+  assert.equal(kept(identity), null);
   assert.equal(connection.getSnapshot().role, null);
   assert.equal(connection.getSnapshot().state, null);
-  assert.equal(sockets.length, 2);
-  current().receive(HELLO);
+  assert.equal(connection.getSnapshot().notice?.code, 'session_ended');
+  current().receive(hello(sockets.length));
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'unpaired');
-  assert.equal(connection.getSnapshot().notice?.code, 'revoked');
+  assert.equal(current().sentOfType('auth').length, 0);
 });
 
-test('« oublier cet appareil » : jeton effacé, nouvelle liaison sans authentification', () => {
-  const { connection, current, tokens } = ready();
+test('accès retiré par l’opérateur : clé détruite, commandes en cours déclarées échouées', async () => {
+  const { connection, current, identity, sockets } = await ready();
+  const first = current();
+  const pending = connection.send('show.next');
+  first.receive({ type: 'revoked' });
+  const outcome = await pending;
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.code, 'revoked');
+  await settle();
+
+  assert.equal(kept(identity), null);
+  assert.equal(first.closed, true);
+  assert.equal(connection.getSnapshot().role, null);
+  assert.deepEqual(connection.getSnapshot().scopes, []);
+  assert.equal(connection.getSnapshot().state, null);
+  assert.equal(connection.getSnapshot().notice?.code, 'revoked');
+  assert.equal(sockets.length, 2);
+  current().receive(hello(2));
+  await settle();
+  assert.equal(connection.getSnapshot().phase, 'unpaired');
+});
+
+test('clé révoquée au jumelage : une clé neuve sera créée au prochain essai', async () => {
+  const identity = new MemoryIdentityStore();
+  const { connection, current } = setup(identity);
+  connection.start();
+  current().receive(hello());
+  await settle();
+  await connection.pairWithSecret('j', 's', DETAILS);
+  const firstKey = kept(identity)?.publicKey;
+  current().receive({ type: 'error', error: { code: 'key_revoked', message: 'Accès retiré.' } });
+  await settle();
+  assert.equal(kept(identity), null);
+  assert.equal(connection.getSnapshot().notice?.code, 'key_revoked');
+
+  current().receive(hello(2));
+  await settle();
+  await connection.pairWithSecret('j2', 's2', DETAILS);
+  assert.notEqual(kept(identity)?.publicKey, firstKey);
+});
+
+test('autre poste à la même adresse : l’ancien jumelage n’est pas présenté', async () => {
+  const { connection, current, clock, identity } = await ready();
+  current().drop();
+  clock.advance(500);
+  current().receive({ ...hello(2), installation_id: 'installation-B' });
+  await settle();
+  assert.equal(current().sentOfType('auth').length, 0, 'aucune signature pour un poste inconnu');
+  assert.equal(connection.getSnapshot().phase, 'unpaired');
+  assert.equal(connection.getSnapshot().notice?.code, 'other_station');
+  assert.equal(kept(identity)?.deviceId, 'appareil-1', 'le jumelage du premier poste reste intact');
+
+  // Jumeler ce second poste crée une clé neuve : jamais la même clé pour deux postes.
+  const oldKey = kept(identity)?.publicKey;
+  await connection.pairWithCode('123456', DETAILS);
+  assert.notEqual(kept(identity)?.publicKey, oldKey);
+});
+
+test('trop d’essais ou horloge décalée : on n’insiste pas, et on l’explique', async () => {
+  const { connection, current, clock, sockets } = await ready();
+  current().drop();
+  clock.advance(500);
+  current().receive(hello(2));
+  await settle();
+  current().receive({ type: 'error', error: { code: 'rate_limited', message: 'Trop d’essais.' } });
+  current().drop();
+  assert.equal(connection.getSnapshot().notice?.code, 'rate_limited');
+  clock.advance(30_000);
+  assert.equal(sockets.length, 2, 'pas de nouvel essai avant une minute');
+  clock.advance(30_000);
+  assert.equal(sockets.length, 3);
+
+  current().receive(hello(3));
+  await settle();
+  current().receive({ type: 'error', error: { code: 'clock_skew', message: 'Horloge décalée.' } });
+  assert.equal(connection.getSnapshot().notice?.code, 'clock_skew');
+});
+
+test('défi expiré : une liaison neuve suffit', async () => {
+  const { connection, current, clock, sockets } = await ready();
+  current().drop();
+  clock.advance(500);
+  current().receive(hello(2));
+  await settle();
+  current().receive({ type: 'error', error: { code: 'nonce_expired', message: 'Défi expiré.' } });
+  assert.equal(sockets.length, 3);
+  assert.equal(connection.getSnapshot().notice, null);
+});
+
+test('« oublier cet appareil » : clé détruite, liaison neuve sans signature', async () => {
+  const { connection, current, identity } = await ready();
   connection.forget();
-  assert.equal(tokens.value, null);
-  current().receive(HELLO);
+  await settle();
+  assert.equal(kept(identity), null);
+  current().receive(hello(2));
+  await settle();
   assert.equal(current().sentOfType('auth').length, 0);
   assert.equal(connection.getSnapshot().phase, 'unpaired');
 });
 
-// --- Commandes : jamais de faux succès ---------------------------------------------------------
+test('navigateur sans clé d’appareil possible : pas de liaison, jamais de mode dégradé', () => {
+  const identity = new MemoryIdentityStore();
+  identity.isAvailable = () => false;
+  const { connection, sockets } = setup(identity);
+  connection.start();
+  assert.equal(connection.getSnapshot().phase, 'unsupported');
+  assert.equal(connection.getSnapshot().notice?.code, 'unsupported');
+  assert.equal(sockets.length, 0);
+});
 
-test('commande confirmée par le poste : succès et état mis à jour', async () => {
-  const { connection, current } = ready();
-  const promise = connection.send('slide.next');
+// --- Commandes : identifiées, ordonnées, jamais de faux succès ---------------------------------
+
+test('commande : « accepted » n’est pas un succès, « applied » l’est', async () => {
+  const { connection, current } = await ready();
+  const promise = connection.send('show.next');
   const sent = current().lastSent();
   assert.equal(sent.type, 'command');
-  assert.equal(sent.name, 'slide.next');
-  assert.deepEqual(connection.getSnapshot().pending, ['slide.next']);
+  assert.equal(sent.protocol_version, 2);
+  assert.equal(sent.command, 'show.next');
+  assert.equal(sent.command_id, 'commande-1');
+  assert.equal(sent.idempotency_key, 'commande-1');
+  assert.equal(sent.sequence, 1);
+  assert.equal(sent.expected_state_revision, 7, 'la commande vaut pour l’état affiché');
+  assert.equal(sent.age_ms, 0);
+  assert.deepEqual(connection.getSnapshot().pending, ['show.next']);
 
-  current().receive({ type: 'result', id: sent.id, ok: true, state: liveState({ slideIndex: 1, slideLabel: 'Refrain' }) });
+  let settled = false;
+  void promise.then(() => {
+    settled = true;
+  });
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'accepted' });
+  await settle();
+  assert.equal(settled, false, 'mise en file : toujours en attente');
+  assert.deepEqual(connection.getSnapshot().pending, ['show.next']);
+  assert.equal(connection.getSnapshot().lastOutcome, null);
+
+  current().receive(stateMessage('state.changed', 8, { slide_index: 1, slide_label: 'Refrain' }));
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'applied', applied_state_revision: 8 });
   const outcome = await promise;
   assert.equal(outcome.ok, true);
-  assert.equal(outcome.code, '');
+  assert.equal(outcome.status, 'applied');
   assert.equal(connection.getSnapshot().state?.slideLabel, 'Refrain');
+  assert.equal(connection.getSnapshot().revision, 8);
   assert.deepEqual(connection.getSnapshot().pending, []);
-  assert.equal(connection.getSnapshot().lastOutcome?.ok, true);
 });
 
-test('commande avec arguments', () => {
-  const { connection, current } = ready();
-  void connection.send('slide.goto', { item: 2, slide: 0 });
-  assert.deepEqual(current().lastSent().args, { item: 2, slide: 0 });
+test('séquence croissante et arguments transmis', async () => {
+  const { connection, current } = await ready();
+  void connection.send('show.goto', { item: 2, slide: 0 });
+  assert.deepEqual(current().lastSent().arguments, { item: 2, slide: 0 });
+  assert.equal(current().lastSent().sequence, 1);
   void connection.send('output.black', { on: true });
-  assert.deepEqual(current().lastSent().args, { on: true });
+  assert.deepEqual(current().lastSent().arguments, { on: true });
+  assert.equal(current().lastSent().sequence, 2);
+  void connection.send('state.get');
+  assert.equal('expected_state_revision' in current().lastSent(), false, 'lire l’état ne dépend d’aucune révision');
 });
 
-test('commande refusée par le poste : échec avec son motif', async () => {
-  const { connection, current } = ready('assistant');
-  const promise = connection.send('output.black');
+test('refus, échec et expiration : chacun est rapporté tel quel', async () => {
+  const { connection, current } = await ready(['state.read', 'show.navigate'], 'assistant');
+
+  const refused = connection.send('output.black');
   current().receive({
-    type: 'result',
-    id: current().lastSent().id,
-    ok: false,
-    error: { code: 'forbidden', message: 'Cette commande n’est pas permise au rôle de cet appareil.' },
+    type: 'command.result', command_id: 'commande-1', status: 'rejected', current_state_revision: 7,
+    error: { code: 'forbidden', message: 'Cette commande n’est pas permise à cet appareil.' },
   });
-  const outcome = await promise;
+  let outcome = await refused;
   assert.equal(outcome.ok, false);
+  assert.equal(outcome.status, 'rejected');
   assert.equal(outcome.code, 'forbidden');
   assert.match(outcome.message, /pas permise/);
   assert.equal(connection.getSnapshot().state?.black, false, 'l’état affiché ne change pas');
+
+  const conflict = connection.send('show.next');
+  current().receive({
+    type: 'command.result', command_id: 'commande-2', status: 'rejected', current_state_revision: 9,
+    error: { code: 'state_conflict', message: 'L’état du direct a changé sur le poste.' },
+  });
+  outcome = await conflict;
+  assert.equal(outcome.code, 'state_conflict');
+
+  const failed = connection.send('show.next');
+  current().receive({ type: 'command.result', command_id: 'commande-3', status: 'failed', error: { code: 'internal_error', message: 'Erreur.' } });
+  assert.equal((await failed).status, 'failed');
+
+  const expired = connection.send('show.next');
+  current().receive({ type: 'command.result', command_id: 'commande-4', status: 'expired', error: { code: 'expired', message: 'Trop ancienne.' } });
+  outcome = await expired;
+  assert.equal(outcome.status, 'expired');
+  assert.equal(outcome.ok, false);
 });
 
-test('sans réponse du poste : échec par dépassement de délai, et une réponse tardive ne change rien', async () => {
-  const { connection, current, clock } = ready();
-  const promise = connection.send('slide.next');
-  const id = current().lastSent().id;
-  clock.advance(3999);
-  assert.deepEqual(connection.getSnapshot().pending, ['slide.next']);
+test('sans réponse du poste : sort inconnu annoncé comme tel, et une réponse tardive ne change rien', async () => {
+  const { connection, current, clock } = await ready();
+  const promise = connection.send('show.next');
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'accepted' });
+  clock.advance(5999);
+  assert.deepEqual(connection.getSnapshot().pending, ['show.next']);
   clock.advance(1);
   const outcome = await promise;
   assert.equal(outcome.ok, false);
+  assert.equal(outcome.status, 'unconfirmed');
   assert.equal(outcome.code, 'timeout');
   assert.deepEqual(connection.getSnapshot().pending, []);
 
-  current().receive({ type: 'result', id, ok: true, state: liveState({ slideIndex: 1 }) });
-  assert.equal(connection.getSnapshot().lastOutcome?.ok, false, 'le résultat annoncé reste un échec');
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'applied', applied_state_revision: 8 });
+  assert.equal(connection.getSnapshot().lastOutcome?.ok, false, 'le résultat annoncé reste « non confirmé »');
 });
 
-test('réponse sans « ok » vrai : traitée comme un échec', async () => {
-  const { connection, current } = ready();
-  const promise = connection.send('slide.next');
-  current().receive({ type: 'result', id: current().lastSent().id, ok: 'oui' });
-  assert.equal((await promise).ok, false);
+test('résultat perdu dans une coupure : même commande renvoyée, même clé, le poste dit ce qu’il en a fait', async () => {
+  const { connection, current, clock } = await ready();
+  const promise = connection.send('show.next');
+  const original = current().lastSent();
+  current().drop(); // le résultat n'arrivera jamais par cette liaison
+  assert.equal(connection.getSnapshot().phase, 'offline');
+  assert.deepEqual(connection.getSnapshot().pending, ['show.next'], 'ni réussie ni échouée : en attente');
+
+  clock.advance(500);
+  current().receive(hello(2));
+  await settle();
+  current().receive({ type: 'auth.ok', device_id: 'appareil-1', session_id: 's2', role: 'operator', scopes: OPERATOR_SCOPES });
+
+  const resent = current().lastSent();
+  assert.equal(resent.type, 'command');
+  assert.equal(resent.command_id, original.command_id);
+  assert.equal(resent.idempotency_key, original.idempotency_key, 'même clé : le poste ne rejouera rien');
+  assert.equal(resent.expected_state_revision, original.expected_state_revision);
+  assert.equal(resent.sequence, 1, 'nouvelle session, nouvelle séquence');
+  assert.equal(resent.age_ms, 500, 'âge mesuré sur l’horloge de l’appareil');
+
+  // Le poste l'avait bien appliquée la première fois : il renvoie le résultat d'origine.
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'applied', applied_state_revision: 8, duplicate: true });
+  const outcome = await promise;
+  assert.equal(outcome.ok, true);
 });
 
-test('liaison perdue pendant une commande : échec immédiat, pas d’attente muette', async () => {
-  const { connection, current } = ready();
+test('coupure trop longue : la commande en attente finit « non confirmée », jamais réussie', async () => {
+  const { connection, current, clock } = await ready();
   const promise = connection.send('output.safety', { on: true });
   current().drop();
+  clock.advance(6000);
   const outcome = await promise;
+  assert.equal(outcome.status, 'unconfirmed');
   assert.equal(outcome.ok, false);
-  assert.equal(outcome.code, 'connection_lost');
-  assert.equal(connection.getSnapshot().phase, 'offline');
 });
 
 test('hors ligne ou non jumelé : la commande n’est pas envoyée', async () => {
   const { connection, current } = setup();
   connection.start();
-  current().receive(HELLO);
-  const outcome = await connection.send('slide.next');
+  current().receive(hello());
+  await settle();
+  const outcome = await connection.send('show.next');
   assert.equal(outcome.ok, false);
-  assert.equal(outcome.code, 'offline');
+  assert.equal(outcome.status, 'offline');
   assert.equal(current().sentOfType('command').length, 0);
 });
 
-test('les réponses sont rattachées à la bonne commande', async () => {
-  const { connection, current } = ready();
-  const first = connection.send('slide.next');
-  const firstId = current().lastSent().id;
+test('les résultats sont rattachés à la bonne commande', async () => {
+  const { connection, current } = await ready();
+  const first = connection.send('show.next');
   const second = connection.send('output.black');
-  const secondId = current().lastSent().id;
-  assert.notEqual(firstId, secondId);
-  assert.deepEqual(connection.getSnapshot().pending, ['slide.next', 'output.black']);
-
-  current().receive({ type: 'result', id: secondId, ok: false, error: { code: 'forbidden', message: 'non' } });
-  current().receive({ type: 'result', id: firstId, ok: true, state: liveState({ slideIndex: 1 }) });
+  assert.deepEqual(connection.getSnapshot().pending, ['show.next', 'output.black']);
+  current().receive({ type: 'command.result', command_id: 'commande-2', status: 'rejected', error: { code: 'forbidden', message: 'non' } });
+  current().receive({ type: 'command.result', command_id: 'commande-1', status: 'applied', applied_state_revision: 8 });
   assert.equal((await second).ok, false);
   assert.equal((await first).ok, true);
 });
 
-// --- État diffusé et reconnexion -------------------------------------------------------------------
+// --- État, capacités et reconnexion ------------------------------------------------------------------
 
-test('un changement fait sur le poste met à jour la télécommande', () => {
-  const { connection, current } = ready();
+test('l’état suit les révisions : un état plus ancien n’écrase jamais un plus récent', async () => {
+  const { connection, current } = await ready();
   let notified = 0;
   const unsubscribe = connection.subscribe(() => {
     notified += 1;
   });
-  current().receive({ type: 'state', state: liveState({ black: true }) });
+  current().receive(stateMessage('state.changed', 9, { black: true }));
   assert.equal(connection.getSnapshot().state?.black, true);
+  assert.equal(connection.getSnapshot().revision, 9);
+  assert.equal(notified, 1);
+
+  current().receive(stateMessage('state.changed', 8, { black: false }));
+  assert.equal(connection.getSnapshot().state?.black, true, 'révision 8 arrivée après la 9 : ignorée');
   assert.equal(notified, 1);
   unsubscribe();
-  current().receive({ type: 'state', state: liveState({ black: false }) });
-  assert.equal(notified, 1);
 });
 
-test('coupure : nouveaux essais espacés, puis reprise avec le jeton', async () => {
-  const { connection, current, clock, sockets } = ready();
+test('capacités modifiées sur le poste : la télécommande suit aussitôt', async () => {
+  const { connection, current } = await ready(['state.read', 'show.read', 'outputs.read'], 'viewer');
+  assert.equal(allows(connection.getSnapshot().scopes, 'show.next'), false);
+  current().receive({ type: 'session.updated', role: 'assistant', scopes: ['state.read', 'show.navigate'] });
+  assert.equal(connection.getSnapshot().role, 'assistant');
+  assert.equal(allows(connection.getSnapshot().scopes, 'show.next'), true);
+  assert.equal(allows(connection.getSnapshot().scopes, 'output.black'), false);
+});
+
+test('coupure : nouveaux essais espacés ; rôle et dernier état restent lisibles', async () => {
+  const { connection, current, clock, sockets } = await ready();
   current().drop();
   assert.equal(connection.getSnapshot().phase, 'offline');
-  assert.equal(connection.getSnapshot().role, 'operator', 'le rôle connu reste affiché pendant la coupure');
-  assert.equal(connection.getSnapshot().state?.slideLabel, 'Couplet 1', 'le dernier état connu reste lisible');
-  assert.equal((await connection.send('slide.next')).code, 'offline', 'mais aucune commande ne part');
+  assert.equal(connection.getSnapshot().role, 'operator');
+  assert.equal(connection.getSnapshot().state?.slideLabel, 'Couplet 1');
+  assert.equal((await connection.send('show.next')).status, 'offline', 'mais aucune commande ne part');
 
   clock.advance(499);
   assert.equal(sockets.length, 1);
   clock.advance(1);
   assert.equal(sockets.length, 2);
-  assert.equal(connection.getSnapshot().phase, 'connecting');
-
-  // Le poste ne répond toujours pas : l'attente s'allonge, sans dépasser 5 s.
   current().drop();
-  clock.advance(999);
-  assert.equal(sockets.length, 2);
-  clock.advance(1);
+  clock.advance(1000);
   assert.equal(sockets.length, 3);
   for (let i = 0; i < 6; i += 1) {
     current().drop();
     clock.advance(5000);
   }
-  assert.equal(sockets.length, 9);
-
-  current().receive(HELLO);
-  assert.deepEqual(current().lastSent(), { type: 'auth', token: 'jeton-1' });
-  current().receive({ type: 'authenticated', sessionId: 's9', role: 'operator', state: liveState({ slideIndex: 2 }) });
-  assert.equal(connection.getSnapshot().phase, 'ready');
-
-  // Après une reprise réussie, la prochaine coupure repart du délai court.
-  current().drop();
-  clock.advance(500);
-  assert.equal(sockets.length, 10);
+  assert.equal(sockets.length, 9, 'l’attente ne dépasse pas 5 s');
 });
 
-test('silence prolongé du poste : la liaison est considérée perdue', () => {
-  const { connection, current, clock, sockets } = ready();
+test('silence prolongé du poste : la liaison est considérée perdue', async () => {
+  const { connection, current, clock, sockets } = await ready();
   const first = current();
   clock.advance(10000);
   assert.equal(first.sentOfType('ping').length, 1);
   first.receive({ type: 'pong' });
-  clock.advance(10000);
-  clock.advance(10000);
+  clock.advance(20000);
   assert.equal(connection.getSnapshot().phase, 'ready', 'un poste qui répond n’est pas coupé');
-  assert.equal(first.closed, false);
-
-  // Plus aucune réponse : coupure constatée au plus tard après 25 s de silence.
   clock.advance(10000);
   assert.equal(first.closed, true);
   assert.notEqual(connection.getSnapshot().phase, 'ready');
@@ -486,31 +718,34 @@ test('silence prolongé du poste : la liaison est considérée perdue', () => {
   assert.equal(sockets.length, 2);
 });
 
-test('autre version du protocole : arrêt net, sans nouvel essai', () => {
-  const { connection, current, clock, sockets } = setup('jeton');
-  connection.start();
-  current().receive({ ...HELLO, version: 2 });
+test('autre version du protocole : arrêt net, aucune signature envoyée', async () => {
+  const { connection, current, clock, sockets } = await ready();
+  current().drop();
+  clock.advance(500);
+  current().receive({ ...hello(2), protocol_version: 3 });
+  await settle();
   assert.equal(connection.getSnapshot().phase, 'incompatible');
   assert.equal(current().closed, true);
-  assert.equal(current().sent.length, 0, 'aucun jeton envoyé à un poste incompatible');
-  clock.advance(60000);
-  assert.equal(sockets.length, 1);
+  assert.equal(current().sent.length, 0);
+  clock.advance(120_000);
+  assert.equal(sockets.length, 2, 'pas de nouvel essai');
 });
 
-test('arrêt : plus de liaison ni d’essai programmé', () => {
-  const { connection, current, clock, sockets } = ready();
+test('arrêt : plus de liaison ni d’essai programmé', async () => {
+  const { connection, current, clock, sockets } = await ready();
   connection.stop();
   assert.equal(connection.getSnapshot().phase, 'stopped');
   assert.equal(current().closed, true);
-  clock.advance(60000);
+  clock.advance(120_000);
   assert.equal(sockets.length, 1);
 });
 
-// --- Messages du réseau -------------------------------------------------------------------------------
+// --- Messages du réseau et capacités -----------------------------------------------------------------
 
-test('messages illisibles ou inconnus : ignorés sans casser la liaison', () => {
-  const { connection, current } = ready();
-  for (const raw of ['pas du json', '[]', '42', '{"type":"danse"}', '{"type":"state"}', '{"type":"paired","role":"roi"}']) {
+test('messages illisibles ou inconnus : ignorés sans casser la liaison', async () => {
+  const { connection, current } = await ready();
+  for (const raw of ['pas du json', '[]', '42', '{"type":"danse"}', '{"type":"state.changed"}', '{"type":"auth.ok","role":"roi"}',
+                     '{"type":"command.result","command_id":"x","status":"peut-être"}']) {
     current().receive(raw);
   }
   current().receive(new Uint8Array([1, 2, 3]));
@@ -518,24 +753,29 @@ test('messages illisibles ou inconnus : ignorés sans casser la liaison', () => 
   assert.equal(connection.getSnapshot().state?.slideLabel, 'Couplet 1');
 });
 
-test('lecture d’un état incomplet : valeurs sûres par défaut', () => {
-  const message = parseServerMessage('{"type":"state","state":{"serviceOpen":true,"slideIndex":"3","rundown":[{"title":"A"},7]}}');
-  assert.ok(message !== null && message.type === 'state');
+test('état filtré par les capacités : valeurs neutres pour ce qui n’est pas transmis', () => {
+  const message = parseServerMessage('{"type":"state.snapshot","state_revision":4,"state":{"service_open":true,"slide_index":2,"item_index":"x"}}');
+  assert.ok(message !== null && message.type === 'state.snapshot');
+  assert.equal(message.revision, 4);
   assert.equal(message.state.serviceOpen, true);
-  assert.equal(message.state.slideIndex, -1);
-  assert.equal(message.state.black, false);
-  assert.deepEqual(message.state.rundown, [{ title: 'A', kind: '', slideCount: 0, hidden: false }]);
+  assert.equal(message.state.slideIndex, 2);
+  assert.equal(message.state.itemIndex, -1);
+  assert.deepEqual(message.state.rundown, []);
+  assert.equal(message.state.slideText, '');
   assert.deepEqual(message.state.media, { loaded: false, state: 'stopped', name: '' });
+  assert.equal(parseServerMessage('{"type":"state.snapshot","state":{}}'), null, 'sans révision, pas d’état');
 });
 
-test('rôles : mêmes limites que le poste de régie', () => {
-  assert.equal(roleAllows('operator', 'output.black'), true);
-  assert.equal(roleAllows('operator', 'media.play'), true);
-  assert.equal(roleAllows('assistant', 'slide.next'), true);
-  assert.equal(roleAllows('assistant', 'slide.previous'), true);
-  assert.equal(roleAllows('assistant', 'slide.goto'), false);
-  assert.equal(roleAllows('assistant', 'output.black'), false);
-  assert.equal(roleAllows('viewer', 'slide.next'), false);
-  assert.equal(roleAllows('viewer', 'state.get'), true);
-  assert.equal(roleAllows(null, 'state.get'), false);
+test('capacités : même tableau que le poste de régie', () => {
+  const assistant = ['state.read', 'show.read', 'outputs.read', 'show.navigate', 'output.black', 'output.safety'];
+  assert.equal(allows(assistant, 'show.next'), true);
+  assert.equal(allows(assistant, 'show.previous'), true);
+  assert.equal(allows(assistant, 'output.black'), true);
+  assert.equal(allows(assistant, 'show.goto'), false);
+  assert.equal(allows(assistant, 'output.clear_text'), false);
+  assert.equal(allows(assistant, 'media.play'), false);
+  assert.equal(allows(['state.read'], 'show.next'), false);
+  assert.equal(allows([], 'state.get'), false);
+  assert.equal(requiredScope('output.clear_all'), 'output.clear');
+  assert.equal(requiredScope('show.start'), 'show.jump');
 });

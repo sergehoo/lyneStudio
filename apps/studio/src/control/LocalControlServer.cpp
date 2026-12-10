@@ -837,7 +837,9 @@ void LocalControlServer::handleAuth(QWebSocket *socket, const QJsonObject &messa
     }
 
     const auto reject = [&](const QString &code, const QString &text, const QString &deviceId, const QString &reason) {
-        m_authLimiter.allow(client.address);
+        // Un refus pour excès d'essais n'allonge pas lui-même l'attente.
+        if (code != QLatin1String("rate_limited"))
+            m_authLimiter.allow(client.address);
         logWarning(kCategory, tr("Authentification refusée depuis %1 (%2).").arg(client.address, reason));
         audit(deviceId, QStringLiteral("auth.failed"), code, { { QStringLiteral("address"), client.address } });
         closeClient(socket, QStringLiteral("auth"),
@@ -940,8 +942,7 @@ void LocalControlServer::closeDeviceSessions(const QString &deviceId, const QStr
     // Les commandes de cet appareil encore en file ne seront pas appliquées.
     for (qsizetype i = m_queue.size() - 1; i >= 0; --i) {
         if (m_queue.at(i).deviceId == deviceId) {
-            audit(deviceId, QStringLiteral("command"), QStringLiteral("dropped"),
-                  { { QStringLiteral("command"), m_queue.at(i).command }, { QStringLiteral("reason"), reason } }, m_queue.at(i).commandId);
+            auditDropped(m_queue.at(i), reason);
             m_queue.removeAt(i);
         }
     }
@@ -1361,6 +1362,16 @@ void LocalControlServer::handleCommand(QWebSocket *socket, const QJsonObject &me
     }
 }
 
+// Une commande retirée de la file n'a PAS d'issue : elle n'a jamais été
+// appliquée. Elle est consignée sans occuper son identifiant, pour que
+// l'appareil puisse la représenter (même clé) si sa liaison revient à temps.
+void LocalControlServer::auditDropped(const QueuedCommand &queued, const QString &reason)
+{
+    audit(queued.deviceId, QStringLiteral("command.dropped"), QStringLiteral("not_applied"),
+          { { QStringLiteral("command"), queued.command }, { QStringLiteral("command_id"), queued.commandId },
+            { QStringLiteral("reason"), reason } });
+}
+
 void LocalControlServer::processQueue()
 {
     while (!m_queue.isEmpty() && !m_queuePaused) {
@@ -1368,8 +1379,7 @@ void LocalControlServer::processQueue()
         const auto it = m_clients.constFind(queued.socket);
         if (it == m_clients.constEnd() || !it.value().authenticated || it.value().deviceId != queued.deviceId) {
             // Liaison fermée ou accès retiré entre-temps : la commande n'est pas appliquée.
-            audit(queued.deviceId, QStringLiteral("command"), QStringLiteral("dropped"), { { QStringLiteral("command"), queued.command } },
-                  queued.commandId);
+            auditDropped(queued, QStringLiteral("liaison fermée"));
             continue;
         }
         const QJsonObject result = applyCommand(queued);

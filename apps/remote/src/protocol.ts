@@ -1,28 +1,84 @@
-// Protocole de contrôle local de Lyne Studio (WebSocket, JSON), côté télécommande.
+// Protocole de contrôle local de Lyne Studio, version 2, côté télécommande.
 // Référence : docs/protocole-controle-local.md.
 
 export const PROTOCOL_NAME = 'lyne-control';
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const DEFAULT_CONTROL_PORT = 48620;
 
 export type Role = 'operator' | 'assistant' | 'viewer';
 
-export type CommandName =
-  | 'state.get'
-  | 'service.start'
-  | 'slide.next'
-  | 'slide.previous'
-  | 'slide.goto'
+export type Scope =
+  | 'state.read'
+  | 'show.read'
+  | 'outputs.read'
+  | 'show.navigate'
+  | 'show.jump'
   | 'output.black'
   | 'output.safety'
-  | 'output.clearText'
-  | 'output.clearMedia'
-  | 'output.clearAll'
+  | 'output.clear'
+  | 'media.control';
+
+export type CommandName =
+  | 'state.get'
+  | 'show.start'
+  | 'show.next'
+  | 'show.previous'
+  | 'show.goto'
+  | 'output.black'
+  | 'output.safety'
+  | 'output.clear_text'
+  | 'output.clear_media'
+  | 'output.clear_all'
   | 'media.play'
   | 'media.pause'
   | 'media.stop';
 
 export type CommandArgs = Record<string, string | number | boolean>;
+
+// Capacité exigée par chaque commande. Le poste de régie reste seul juge : ce
+// tableau ne sert qu'à ne pas proposer ce qu'il refuserait.
+const REQUIRED_SCOPE: Record<CommandName, Scope> = {
+  'state.get': 'state.read',
+  'show.next': 'show.navigate',
+  'show.previous': 'show.navigate',
+  'show.goto': 'show.jump',
+  'show.start': 'show.jump',
+  'output.black': 'output.black',
+  'output.safety': 'output.safety',
+  'output.clear_text': 'output.clear',
+  'output.clear_media': 'output.clear',
+  'output.clear_all': 'output.clear',
+  'media.play': 'media.control',
+  'media.pause': 'media.control',
+  'media.stop': 'media.control',
+};
+
+export function requiredScope(command: CommandName): Scope {
+  return REQUIRED_SCOPE[command];
+}
+
+export function allows(scopes: readonly string[], command: CommandName): boolean {
+  return scopes.includes(REQUIRED_SCOPE[command]);
+}
+
+// --- Messages à signer -----------------------------------------------------------
+// Ils lient la signature à ce poste, à cette connexion et à ce défi.
+
+export function pairProofMessage(installationId: string, connectionId: string, nonce: string, publicKey: string): string {
+  return `lyne-pair-v2\n${installationId}\n${connectionId}\n${nonce}\n${publicKey}`;
+}
+
+export function authProofMessage(
+  installationId: string,
+  deviceId: string,
+  connectionId: string,
+  nonce: string,
+  timestamp: string,
+): string {
+  return `lyne-auth-v2\n${installationId}\n${deviceId}\n${connectionId}\n${nonce}\n${timestamp}`;
+}
+
+// --- État du direct ---------------------------------------------------------------
 
 export interface RundownEntry {
   title: string;
@@ -37,7 +93,9 @@ export interface MediaState {
   name: string;
 }
 
-// État du direct publié par le poste de régie.
+// État publié par le poste. Selon les capacités de lecture de l'appareil, le
+// déroulé, le texte et l'état des sorties peuvent être absents : ils prennent
+// alors leur valeur neutre.
 export interface LiveState {
   serviceOpen: boolean;
   serviceName: string;
@@ -63,27 +121,38 @@ export interface LiveState {
 export interface ServerError {
   code: string;
   message: string;
+  deviceId: string;
 }
 
+export type CommandStatus = 'accepted' | 'applied' | 'rejected' | 'failed' | 'expired';
+
 export type ServerMessage =
-  | { type: 'hello'; protocol: string; version: number; station: string; approvalRequired: boolean }
-  | { type: 'pairing_pending' }
-  | { type: 'paired'; sessionId: string; token: string; role: Role; state: LiveState }
-  | { type: 'authenticated'; sessionId: string; role: Role; state: LiveState }
-  | { type: 'state'; state: LiveState }
-  | { type: 'result'; id: string; ok: boolean; state: LiveState | null; error: ServerError | null }
+  | {
+      type: 'hello';
+      protocol: string;
+      protocolVersion: number;
+      installationId: string;
+      station: string;
+      connectionId: string;
+      nonce: string;
+      secure: boolean;
+    }
+  | { type: 'pair.pending'; pairingId: string }
+  | { type: 'pair.approved' | 'auth.ok'; deviceId: string; sessionId: string; role: Role; scopes: string[] }
+  | { type: 'session.updated'; role: Role; scopes: string[] }
+  | { type: 'state.snapshot' | 'state.changed'; revision: number; state: LiveState }
+  | {
+      type: 'command.result';
+      commandId: string;
+      status: CommandStatus;
+      appliedRevision: number | null;
+      currentRevision: number | null;
+      duplicate: boolean;
+      error: ServerError | null;
+    }
   | { type: 'error'; error: ServerError }
   | { type: 'revoked' }
   | { type: 'pong' };
-
-// Ce que chaque rôle peut commander. Le poste de régie reste seul juge : ce
-// tableau ne sert qu'à griser d'avance les commandes qu'il refuserait.
-export function roleAllows(role: Role | null, command: CommandName): boolean {
-  if (role === null) return false;
-  if (command === 'state.get') return true;
-  if (command === 'slide.next' || command === 'slide.previous') return role === 'operator' || role === 'assistant';
-  return role === 'operator';
-}
 
 // --- Lecture prudente des messages : tout ce qui vient du réseau est vérifié ---
 
@@ -109,6 +178,16 @@ function parseRole(value: unknown): Role | null {
   return value === 'operator' || value === 'assistant' || value === 'viewer' ? value : null;
 }
 
+function parseScopes(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((scope): scope is string => typeof scope === 'string') : [];
+}
+
+function parseStatus(value: unknown): CommandStatus | null {
+  return value === 'accepted' || value === 'applied' || value === 'rejected' || value === 'failed' || value === 'expired'
+    ? value
+    : null;
+}
+
 export function parseLiveState(value: unknown): LiveState | null {
   if (!isObject(value)) return null;
   const rundown: RundownEntry[] = [];
@@ -118,30 +197,30 @@ export function parseLiveState(value: unknown): LiveState | null {
       rundown.push({
         title: text(entry.title),
         kind: text(entry.kind),
-        slideCount: Math.max(0, integer(entry.slideCount, 0)),
+        slideCount: Math.max(0, integer(entry.slide_count, 0)),
         hidden: flag(entry.hidden),
       });
     }
   }
   const media = isObject(value.media) ? value.media : {};
   return {
-    serviceOpen: flag(value.serviceOpen),
-    serviceName: text(value.serviceName),
-    serviceStatus: text(value.serviceStatus),
-    onAir: flag(value.onAir),
+    serviceOpen: flag(value.service_open),
+    serviceName: text(value.service_name),
+    serviceStatus: text(value.service_status),
+    onAir: flag(value.on_air),
     rehearsal: flag(value.rehearsal),
-    itemIndex: integer(value.itemIndex, -1),
-    slideIndex: integer(value.slideIndex, -1),
-    itemTitle: text(value.itemTitle),
-    slideLabel: text(value.slideLabel),
-    slideText: text(value.slideText),
-    nextLabel: text(value.nextLabel),
-    hasNext: flag(value.hasNext),
-    hasPrevious: flag(value.hasPrevious),
+    itemIndex: integer(value.item_index, -1),
+    slideIndex: integer(value.slide_index, -1),
+    itemTitle: text(value.item_title),
+    slideLabel: text(value.slide_label),
+    slideText: text(value.slide_text),
+    nextLabel: text(value.next_label),
+    hasNext: flag(value.has_next),
+    hasPrevious: flag(value.has_previous),
     black: flag(value.black),
     safety: flag(value.safety),
-    textCleared: flag(value.textCleared),
-    mediaCleared: flag(value.mediaCleared),
+    textCleared: flag(value.text_cleared),
+    mediaCleared: flag(value.media_cleared),
     rundown,
     media: { loaded: flag(media.loaded), state: text(media.state, 'stopped'), name: text(media.name) },
   };
@@ -149,7 +228,11 @@ export function parseLiveState(value: unknown): LiveState | null {
 
 function parseError(value: unknown): ServerError | null {
   if (!isObject(value)) return null;
-  return { code: text(value.code, 'unknown'), message: text(value.message) };
+  return { code: text(value.code, 'unknown'), message: text(value.message), deviceId: text(value.device_id) };
+}
+
+function revisionOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
 // Renvoie null pour tout message illisible ou inconnu : il est alors ignoré.
@@ -167,34 +250,45 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       return {
         type: 'hello',
         protocol: text(value.protocol),
-        version: integer(value.version, -1),
+        protocolVersion: integer(value.protocol_version, -1),
+        installationId: text(value.installation_id),
         station: text(value.station),
-        approvalRequired: flag(value.approvalRequired),
+        connectionId: text(value.connection_id),
+        nonce: text(value.nonce),
+        secure: flag(value.secure),
       };
-    case 'pairing_pending':
-      return { type: 'pairing_pending' };
-    case 'paired': {
+    case 'pair.pending':
+      return { type: 'pair.pending', pairingId: text(value.pairing_id) };
+    case 'pair.approved':
+    case 'auth.ok': {
       const role = parseRole(value.role);
-      const state = parseLiveState(value.state);
-      const token = text(value.token);
-      if (role === null || state === null || token === '') return null;
-      return { type: 'paired', sessionId: text(value.sessionId), token, role, state };
+      const deviceId = text(value.device_id);
+      if (role === null || deviceId === '') return null;
+      return { type: value.type, deviceId, sessionId: text(value.session_id), role, scopes: parseScopes(value.scopes) };
     }
-    case 'authenticated': {
+    case 'session.updated': {
       const role = parseRole(value.role);
-      const state = parseLiveState(value.state);
-      if (role === null || state === null) return null;
-      return { type: 'authenticated', sessionId: text(value.sessionId), role, state };
+      return role === null ? null : { type: 'session.updated', role, scopes: parseScopes(value.scopes) };
     }
-    case 'state': {
+    case 'state.snapshot':
+    case 'state.changed': {
       const state = parseLiveState(value.state);
-      return state === null ? null : { type: 'state', state };
+      const revision = revisionOrNull(value.state_revision);
+      return state === null || revision === null ? null : { type: value.type, revision, state };
     }
-    case 'result': {
-      const id = typeof value.id === 'string' || typeof value.id === 'number' ? String(value.id) : '';
-      if (id === '') return null;
-      // Seul un « ok » explicitement vrai vaut succès.
-      return { type: 'result', id, ok: value.ok === true, state: parseLiveState(value.state), error: parseError(value.error) };
+    case 'command.result': {
+      const commandId = text(value.command_id);
+      const status = parseStatus(value.status);
+      if (commandId === '' || status === null) return null;
+      return {
+        type: 'command.result',
+        commandId,
+        status,
+        appliedRevision: revisionOrNull(value.applied_state_revision),
+        currentRevision: revisionOrNull(value.current_state_revision),
+        duplicate: flag(value.duplicate),
+        error: parseError(value.error),
+      };
     }
     case 'error': {
       const error = parseError(value.error);

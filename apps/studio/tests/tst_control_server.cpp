@@ -419,7 +419,12 @@ private slots:
         QVERIFY(!phone.waitFor("revoked", from).isEmpty());
         QVERIFY(phone.waitClosed());
         QCOMPARE(m_live->liveSlide(), 0);  // la commande en file n'a pas été appliquée
-        QCOMPARE(m_server->store().commandOutcome("cmd-en-file"), QString("dropped"));
+        // Elle est consignée comme retirée de la file, sans issue : elle n'a jamais été appliquée.
+        QCOMPARE(m_server->store().commandOutcome("cmd-en-file"), QString());
+        bool dropped = false;
+        for (const ControlAuditEvent &event : m_server->store().auditEvents(50, deviceId))
+            dropped = dropped || (event.eventType == "command.dropped" && event.metadata.value("command_id").toString() == "cmd-en-file");
+        QVERIFY(dropped);
         QCOMPARE(m_server->sessionCount(), 0);
         QCOMPARE(m_server->deviceCount(), 0);
         QCOMPARE(m_server->store().device(deviceId).authEpoch, 2);
@@ -628,6 +633,41 @@ private slots:
         // Une clé neuve, elle, avance bien.
         QCOMPARE(again.command("show.next").value("status").toString(), QString("applied"));
         QCOMPARE(m_live->liveSlide(), 2);
+    }
+
+    void aCommandLostBeforeBeingAppliedCanBePresentedAgain()
+    {
+        const EcdsaP256::KeyPair key = EcdsaP256::KeyPair::generate();
+        const QString deviceId = pairDevice(key, "operator");
+        RemoteClient remote(m_server->address(), {}, {}, key);
+        QVERIFY(remote.waitHello());
+        QCOMPARE(remote.authenticate(deviceId).value("type").toString(), QString("auth.ok"));
+
+        // La commande est en file quand la liaison tombe : elle n'est pas appliquée.
+        m_server->setQueuePaused(true);
+        const qsizetype from = remote.messageCount();
+        remote.sendRaw({ { "type", "command" }, { "protocol_version", 2 }, { "command_id", "cmd-perdue" },
+                         { "idempotency_key", "cmd-perdue" }, { "sequence", 1 }, { "command", "show.next" } });
+        QVERIFY(QTest::qWaitFor([&] { return remote.messageCount() > from; }, 3000));
+        remote.close();
+        QTRY_COMPARE(m_server->sessionCount(), 0);
+        m_server->setQueuePaused(false);
+        QCOMPARE(m_live->liveSlide(), 0);
+
+        // L'appareil revient et représente la MÊME commande : elle est appliquée, une seule fois.
+        RemoteClient again(m_server->address(), {}, {}, key);
+        QVERIFY(again.waitHello());
+        QCOMPARE(again.authenticate(deviceId).value("type").toString(), QString("auth.ok"));
+        CommandOptions same;
+        same.commandId = "cmd-perdue";
+        same.idempotencyKey = "cmd-perdue";
+        const QJsonObject result = again.command("show.next", {}, same);
+        QCOMPARE(result.value("status").toString(), QString("applied"));
+        QVERIFY(!result.value("duplicate").toBool());
+        QCOMPARE(m_live->liveSlide(), 1);
+        QCOMPARE(again.command("show.next", {}, same).value("duplicate").toBool(), true);
+        QCOMPARE(m_live->liveSlide(), 1);
+        QCOMPARE(m_server->store().commandOutcome("cmd-perdue"), QString("applied"));
     }
 
     void staleOrRepeatedSequencesAreRejected()
