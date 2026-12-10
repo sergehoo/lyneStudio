@@ -1,0 +1,11 @@
+[project]
+name = "lyne-api"
+version = "0.1.0"
+description = "API Lyne Admin : organisations, membres, contenus et synchronisation des postes Lyne Studio."
+requires-python = ">=3.12"
+dependencies = [
+    "Django>=5.2,<5.3",          # 5.2 LTS
+    "djangorestframework>=3.18",
+    "psycopg[binary]>=3.3",
+    "drf-spectacular>=0.30",
+]

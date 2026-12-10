@@ -1,0 +1,34 @@
+"""Adresses de l'API v1 (sous /api/v1/)."""
+from django.urls import path
+from drf_spectacular.views import SpectacularAPIView
+
+from . import views
+
+urlpatterns = [
+    path("schema", SpectacularAPIView.as_view(), name="schema"),
+    # Session
+    path("auth/csrf", views.CsrfView.as_view(), name="csrf"),
+    path("auth/login", views.LoginView.as_view(), name="login"),
+    path("auth/logout", views.LogoutView.as_view(), name="logout"),
+    path("me", views.MeView.as_view(), name="me"),
+    path("invitations/<uuid:membership_id>/accept", views.InvitationAcceptView.as_view(), name="invitation-accept"),
+    # Organisations et membres
+    path("organizations", views.OrganizationListView.as_view(), name="organizations"),
+    path("organizations/<uuid:org_id>", views.OrganizationDetailView.as_view(), name="organization"),
+    path("organizations/<uuid:org_id>/members", views.MemberListView.as_view(), name="members"),
+    path("organizations/<uuid:org_id>/members/<uuid:member_id>", views.MemberDetailView.as_view(), name="member"),
+    # Services
+    path("organizations/<uuid:org_id>/shows", views.ShowListView.as_view(), name="shows"),
+    path("organizations/<uuid:org_id>/shows/<uuid:show_id>", views.ShowDetailView.as_view(), name="show"),
+    path("organizations/<uuid:org_id>/shows/<uuid:show_id>/revisions", views.ShowRevisionView.as_view(), name="show-revisions"),
+    # Médias
+    path("organizations/<uuid:org_id>/assets", views.AssetListView.as_view(), name="assets"),
+    path("organizations/<uuid:org_id>/assets/uploads", views.AssetUploadView.as_view(), name="asset-uploads"),
+    path("organizations/<uuid:org_id>/assets/<uuid:asset_id>/complete", views.AssetCompleteView.as_view(), name="asset-complete"),
+    path("uploads/<uuid:intent_id>", views.UploadContentView.as_view(), name="upload-content"),
+    # Postes Lyne Studio
+    path("organizations/<uuid:org_id>/installations", views.InstallationListView.as_view(), name="installations"),
+    path("organizations/<uuid:org_id>/installations/<uuid:installation_id>", views.InstallationDetailView.as_view(), name="installation"),
+    # Audit
+    path("organizations/<uuid:org_id>/audit", views.AuditView.as_view(), name="audit"),
+]
