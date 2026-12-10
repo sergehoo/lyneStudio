@@ -6,7 +6,7 @@
 // Écoute sur la boucle locale uniquement.
 // Sortie standard : un objet JSON par ligne (événements).
 // Entrée standard : une commande par ligne —
-//     approve <rôle> | refuse | revoke | black on|off | next | stop | quit
+//     approve <rôle> | refuse | revoke | black on|off | next | stop | start <port> | quit
 // L'hôte s'arrête quand son entrée standard se ferme : pas de processus orphelin.
 
 #include "content/SlideBuilder.h"
@@ -150,6 +150,8 @@ int main(int argc, char *argv[])
             ok = live.next();
         else if (verb == QLatin1String("stop"))
             control.stop();
+        else if (verb == QLatin1String("start"))  // comme une régie relancée : les anciens jetons ne valent plus rien
+            ok = control.start(argument.toInt(), false);
         else if (verb == QLatin1String("quit"))
             app.quit();
         else
