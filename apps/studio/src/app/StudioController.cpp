@@ -1,5 +1,7 @@
 #include "app/StudioController.h"
 
+#include "app/BibleDesk.h"
+
 #include "content/Bible.h"
 #include "content/SlideBuilder.h"
 #include "content/SongParser.h"
@@ -506,21 +508,24 @@ QVariantMap StudioController::lookupScripture(const QString &translationId, cons
 int StudioController::addScripture(const QString &translationId, const QString &referenceText)
 {
     const BibleTranslation translation = m_library->translation(translationId);
-    const BibleReferenceParse parsed = parseBibleReference(referenceText);
+    // Références étendues comprises : plages à cheval sur des chapitres, listes, noms anglais, saisie rapide.
+    const BiblePassageParse parsed = parseBiblePassage(referenceText);
     if (translation.id.isEmpty() || !parsed.error.isEmpty()) {
         report(false, translation.id.isEmpty() ? tr("Aucune traduction biblique sélectionnée.") : parsed.error);
         return -1;
     }
-    const BibleReference &reference = parsed.reference;
-    const QList<BibleVerse> verses = reference.wholeChapter()
-        ? m_library->verses(translationId, reference.book, reference.chapter, 1, 9999)
-        : m_library->verses(translationId, reference.book, reference.chapter, reference.verseFrom, reference.verseTo);
-    if (verses.isEmpty()) {
-        report(false, tr("« %1 » ne figure pas dans la traduction %2.")
-                          .arg(formatBibleReference(reference, &translation), translation.abbreviation));
+    if (parsed.passage.bookOnly()) {
+        report(false, tr("Indiquez un chapitre ou des versets : « %1 3:16 », par exemple.").arg(bibleBookName(parsed.passage.book, &translation)));
         return -1;
     }
-    return addItemAndSelect(SlideBuilder::scriptureItem(translation, reference, verses));
+    const QList<BibleVerse> verses = BibleDesk::versesOf(m_library, translationId, parsed.passage);
+    if (verses.isEmpty()) {
+        report(false, tr("« %1 » ne figure pas dans la traduction %2.")
+                          .arg(formatBiblePassage(parsed.passage, &translation), translation.abbreviation));
+        return -1;
+    }
+    const SlideBuilder::Options layout = SlideBuilder::Options::fromJson(m_library->settingObject(QStringLiteral("bible.layout")));
+    return addItemAndSelect(SlideBuilder::scriptureItem(translation, parsed.passage, verses, layout));
 }
 
 int StudioController::addAnnouncement(const QString &title, const QString &body)

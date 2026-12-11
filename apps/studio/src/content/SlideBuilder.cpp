@@ -114,44 +114,124 @@ QList<Slide> songSlides(const Song &song, const Options &options)
     return slides;
 }
 
-QList<Slide> scriptureSlides(const BibleTranslation &translation, const BibleReference &reference,
-                             const QList<BibleVerse> &verses, const Options &options)
+QJsonObject Options::toJson() const
+{
+    return {
+        { QStringLiteral("versesPerSlide"), versesPerSlide },
+        { QStringLiteral("maxScriptureChars"), maxScriptureChars },
+        { QStringLiteral("verseNumbers"), verseNumbers },
+        { QStringLiteral("verseLineBreaks"), verseLineBreaks },
+        { QStringLiteral("showReference"), showReference },
+        { QStringLiteral("showAbbreviation"), showAbbreviation },
+    };
+}
+
+Options Options::fromJson(const QJsonObject &object)
+{
+    Options options;
+    options.versesPerSlide = qBound(1, object.value(QStringLiteral("versesPerSlide")).toInt(options.versesPerSlide), 6);
+    options.maxScriptureChars = qBound(80, object.value(QStringLiteral("maxScriptureChars")).toInt(options.maxScriptureChars), 900);
+    options.verseNumbers = object.value(QStringLiteral("verseNumbers")).toBool(options.verseNumbers);
+    options.verseLineBreaks = object.value(QStringLiteral("verseLineBreaks")).toBool(options.verseLineBreaks);
+    options.showReference = object.value(QStringLiteral("showReference")).toBool(options.showReference);
+    options.showAbbreviation = object.value(QStringLiteral("showAbbreviation")).toBool(options.showAbbreviation);
+    return options;
+}
+
+QStringList splitLongText(const QString &text, int maxChars)
+{
+    const QString whole = text.simplified();
+    maxChars = qMax(40, maxChars);
+    QStringList parts;
+    qsizetype start = 0;
+    while (whole.size() - start > maxChars) {
+        // La meilleure coupe dans la fenêtre : fin de phrase, sinon virgule, sinon espace.
+        const qsizetype limit = start + maxChars;
+        const qsizetype earliest = start + maxChars / 2;   // pas de morceau ridiculement court
+        qsizetype sentence = -1;
+        qsizetype clause = -1;
+        qsizetype space = -1;
+        for (qsizetype i = earliest; i < limit; ++i) {
+            if (!whole.at(i).isSpace())
+                continue;
+            space = i;
+            const QChar before = whole.at(i - 1);
+            if (before == QLatin1Char('.') || before == QLatin1Char('!') || before == QLatin1Char('?') || before == QLatin1Char(';')
+                || before == QLatin1Char(':') || before == QChar(0x00BB))
+                sentence = i;
+            else if (before == QLatin1Char(','))
+                clause = i;
+        }
+        qsizetype cut = sentence >= 0 ? sentence : (clause >= 0 ? clause : space);
+        if (cut < 0)
+            cut = limit;   // un seul mot démesuré : coupé net plutôt que débordant
+        parts << whole.mid(start, cut - start).trimmed();
+        start = cut;
+        while (start < whole.size() && whole.at(start).isSpace())
+            ++start;
+    }
+    if (start < whole.size())
+        parts << whole.mid(start).trimmed();
+    return parts;
+}
+
+QList<Slide> scriptureSlides(const BibleTranslation &translation, const QList<BibleVerse> &verses, const Options &options)
 {
     QList<Slide> slides;
     const int perSlide = qMax(1, options.versesPerSlide);
+    const QString joint = options.verseLineBreaks ? QStringLiteral("\n") : QStringLiteral(" ");
+    const auto caption = [&](const BibleVerse &first, const BibleVerse &last, const QString &suffix) {
+        QString text = formatVerseRange(first, last, &translation) + suffix;
+        if (options.showAbbreviation && !translation.abbreviation.isEmpty())
+            text += QStringLiteral(" — %1").arg(translation.abbreviation);
+        return text;
+    };
+    const auto append = [&](const QString &body, const BibleVerse &first, const BibleVerse &last, const QString &suffix) {
+        QJsonArray objects { textObject(QStringLiteral("body"), body) };
+        if (options.showReference)
+            objects.append(textObject(QStringLiteral("caption"), caption(first, last, suffix)));
+        slides.append(makeSlide(QStringLiteral("scripture"), formatVerseRange(first, last, &translation) + suffix, objects));
+    };
 
     int index = 0;
     while (index < verses.size()) {
-        // On prend jusqu'à perSlide versets, moins si le texte devient trop long.
+        const BibleVerse &head = verses.at(index);
+        // Un verset trop long pour une diapositive est découpé, de préférence en fin de phrase.
+        if (head.text.size() > options.maxScriptureChars + options.maxScriptureChars / 4) {
+            const QStringList pieces = splitLongText(head.text, options.maxScriptureChars);
+            for (qsizetype piece = 0; piece < pieces.size(); ++piece) {
+                const QString prefix = piece == 0 && options.verseNumbers ? QStringLiteral("%1 ").arg(head.verse) : QString();
+                append(prefix + pieces.at(piece), head, head,
+                       pieces.size() > 1 ? QStringLiteral(" (%1/%2)").arg(piece + 1).arg(pieces.size()) : QString());
+            }
+            ++index;
+            continue;
+        }
+
+        // On prend jusqu'à perSlide versets, moins si le texte devient trop long ou si le chapitre change.
         QStringList parts;
         int charCount = 0;
-        int first = verses.at(index).verse;
-        int last = first;
         int taken = 0;
+        const int firstIndex = index;
         while (index < verses.size() && taken < perSlide) {
             const BibleVerse &verse = verses.at(index);
-            if (taken > 0 && charCount + verse.text.size() > options.maxScriptureChars)
+            if (taken > 0 && (charCount + verse.text.size() > options.maxScriptureChars
+                              || verse.text.size() > options.maxScriptureChars + options.maxScriptureChars / 4))
                 break;
-            parts << QStringLiteral("%1 %2").arg(verse.verse).arg(verse.text);
+            parts << (options.verseNumbers ? QStringLiteral("%1 %2").arg(verse.verse).arg(verse.text) : verse.text);
             charCount += int(verse.text.size());
-            last = verse.verse;
             ++taken;
             ++index;
         }
-
-        BibleReference range = reference;
-        range.verseFrom = first;
-        range.verseTo = last;
-        QString caption = formatBibleReference(range, &translation);
-        if (!translation.abbreviation.isEmpty())
-            caption += QStringLiteral(" — %1").arg(translation.abbreviation);
-
-        slides.append(makeSlide(QStringLiteral("scripture"), formatBibleReference(range, &translation), {
-            textObject(QStringLiteral("body"), parts.join(QLatin1Char(' '))),
-            textObject(QStringLiteral("caption"), caption),
-        }));
+        append(parts.join(joint), verses.at(firstIndex), verses.at(index - 1), {});
     }
     return slides;
+}
+
+QList<Slide> scriptureSlides(const BibleTranslation &translation, const BibleReference &, const QList<BibleVerse> &verses,
+                             const Options &options)
+{
+    return scriptureSlides(translation, verses, options);
 }
 
 Slide announcementSlide(const QString &title, const QString &body)
@@ -238,6 +318,31 @@ ServiceItem scriptureItem(const BibleTranslation &translation, const BibleRefere
         { QStringLiteral("rightsStatus"), translation.provenance.rightsStatus },
     };
     item.slides = scriptureSlides(translation, reference, verses, options);
+    return item;
+}
+
+ServiceItem scriptureItem(const BibleTranslation &translation, const BiblePassage &passage, const QList<BibleVerse> &verses,
+                          const Options &options)
+{
+    // Le titre dit ce qui a réellement été trouvé : une seule plage se résume à ses bornes
+    // (« 16-99 » sur un chapitre de 36 versets s'affiche « 16-36 »), plusieurs gardent leur écriture.
+    const QString title = passage.spans.size() == 1 && !verses.isEmpty() && passage.spans.constFirst().verseFrom > 0
+        ? formatVerseRange(verses.constFirst(), verses.constLast(), &translation)
+        : formatBiblePassage(passage, &translation);
+    ServiceItem item = makeItem(QStringLiteral("bible"), title);
+    const BibleSpan first = passage.spans.value(0);
+    item.payload = {
+        { QStringLiteral("translationId"), translation.id },
+        { QStringLiteral("abbreviation"), translation.abbreviation },
+        { QStringLiteral("book"), passage.book },
+        { QStringLiteral("reference"), formatBiblePassage(passage) },
+        { QStringLiteral("chapter"), first.chapterFrom },
+        { QStringLiteral("verseFrom"), first.verseFrom },
+        { QStringLiteral("verseTo"), first.chapterTo == first.chapterFrom ? first.verseTo : 0 },
+        { QStringLiteral("layout"), options.toJson() },
+        { QStringLiteral("rightsStatus"), translation.provenance.rightsStatus },
+    };
+    item.slides = scriptureSlides(translation, verses, options);
     return item;
 }
 

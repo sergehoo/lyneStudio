@@ -52,6 +52,8 @@ set(LYNE_CORE_SOURCES
     src/content/SongParser.cpp
     src/content/Bible.h
     src/content/Bible.cpp
+    src/content/BibleSearch.h
+    src/content/BibleSearch.cpp
     src/content/SlideBuilder.h
     src/content/SlideBuilder.cpp
     src/outputs/ScreenManager.h
@@ -84,6 +86,8 @@ set(LYNE_CORE_SOURCES
     src/media/NativeMediaInspector.h
     src/media/MediaPoster.h
     src/media/MediaPoster.cpp
+    src/app/BibleDesk.h
+    src/app/BibleDesk.cpp
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
@@ -144,6 +148,7 @@ qt_add_executable(lyne-studio
 
 set(LYNE_QML_FILES
     qml/AvDialog.qml
+    qml/BiblePanel.qml
     qml/BoundArea.qml
     qml/BoundField.qml
     qml/CloudPanel.qml
@@ -189,6 +194,7 @@ set(LYNE_QML_FILES
     qml/TestView.qml
     qml/Theme.qml
     qml/TopBar.qml
+    qml/WorkspaceSwitch.qml
 )
 
 # Les fichiers QML sont rangés à plat dans le module : ils voisinent ainsi avec

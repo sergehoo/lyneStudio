@@ -265,6 +265,19 @@ MediaAsset LiveSession::lookupMedia(const QString &mediaId) const
     return m_library->mediaAsset(mediaId);
 }
 
+QVariantList LiveSession::previewSlides(const ServiceItem &item) const
+{
+    QVariantList slides;
+    const QJsonObject style = themeStyleFor(item);
+    for (const Slide &slide : item.slides) {
+        slides.append(QVariantMap {
+            { QStringLiteral("label"), slide.label },
+            { QStringLiteral("slide"), SlideResolver::resolve(slide, style, [this](const QString &id) { return lookupMedia(id); }) },
+        });
+    }
+    return slides;
+}
+
 QJsonObject LiveSession::themeStyleFor(const ServiceItem &item) const
 {
     QString themeId = item.themeId;

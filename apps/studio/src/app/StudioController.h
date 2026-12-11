@@ -86,6 +86,8 @@ public:
     // --- Déroulé : les ajouts se placent après l'élément sélectionné ---------------
     Q_INVOKABLE int addSong(const QString &songId);
     Q_INVOKABLE int addScripture(const QString &translationId, const QString &referenceText);
+    // Ajoute au déroulé, après l'élément sélectionné, un élément déjà fabriqué, et le sélectionne.
+    int addBuiltItem(const ServiceItem &item) { return addItemAndSelect(item); }
     Q_INVOKABLE int addAnnouncement(const QString &title, const QString &body);
     Q_INVOKABLE int addMedia(const QString &mediaId);
     Q_INVOKABLE int addCountdown(int seconds, const QString &caption);

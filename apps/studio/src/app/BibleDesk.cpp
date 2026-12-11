@@ -1,0 +1,649 @@
+#include "app/BibleDesk.h"
+
+#include "app/StudioController.h"
+#include "core/Journal.h"
+#include "data/Library.h"
+#include "presentation/LiveSession.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+
+namespace lyne {
+
+namespace {
+
+const QString kCategory = QStringLiteral("bible");
+
+QString text(const QVariantMap &map, const char *key)
+{
+    return map.value(QLatin1String(key)).toString();
+}
+
+} // namespace
+
+BibleDesk::BibleDesk(Library *library, StudioController *studio, LiveSession *live, QObject *parent)
+    : QObject(parent)
+    , m_library(library)
+    , m_studio(studio)
+    , m_live(live)
+{
+    m_search = new BibleSearch(m_library->database().filePath(), this);
+    connect(m_search, &BibleSearch::finished, this, &BibleDesk::onSearchFinished);
+    connect(m_library, &Library::bibleChanged, this, &BibleDesk::onLibraryChanged);
+
+    m_typing.setSingleShot(true);
+    m_typing.setInterval(140);
+    connect(&m_typing, &QTimer::timeout, this, &BibleDesk::startSearch);
+
+    if (m_library->isOpen()) {
+        m_options = SlideBuilder::Options::fromJson(m_library->settingObject(QStringLiteral("bible.layout"))).toJson().toVariantMap();
+        const QJsonObject desk = m_library->settingObject(QStringLiteral("bible.desk"));
+        m_translationId = desk.value(QStringLiteral("translation")).toString();
+        m_searchEverywhere = desk.value(QStringLiteral("everywhere")).toBool();
+        for (const QJsonValue &id : desk.value(QStringLiteral("compare")).toArray())
+            m_compareIds << id.toString();
+        loadShelves();
+        onLibraryChanged();
+    } else {
+        m_options = SlideBuilder::Options().toJson().toVariantMap();
+    }
+}
+
+// --- Traductions ---------------------------------------------------------------------------------------
+
+void BibleDesk::onLibraryChanged()
+{
+    // Une traduction a été importée ou retirée : l'index de recherche est à relire, et la traduction
+    // choisie doit encore exister.
+    m_search->invalidate();
+    const QList<BibleTranslation> all = m_library->translations();
+    bool known = false;
+    QStringList ids;
+    for (const BibleTranslation &translation : all) {
+        ids << translation.id;
+        known = known || translation.id == m_translationId;
+    }
+    if (!known)
+        m_translationId = all.isEmpty() ? QString() : all.constFirst().id;
+    QStringList compare;
+    for (const QString &id : std::as_const(m_compareIds)) {
+        if (ids.contains(id) && id != m_translationId)
+            compare << id;
+    }
+    m_compareIds = compare;
+    m_translation = m_translationId.isEmpty() ? BibleTranslation() : m_library->translation(m_translationId);
+    emit translationChanged();
+    refresh();
+}
+
+void BibleDesk::setTranslationId(const QString &id)
+{
+    if (id == m_translationId || m_library->translation(id).id.isEmpty())
+        return;
+    m_translationId = id;
+    m_compareIds.removeAll(id);
+    m_translation = m_library->translation(id);
+    QJsonObject desk = m_library->settingObject(QStringLiteral("bible.desk"));
+    desk.insert(QStringLiteral("translation"), id);
+    desk.insert(QStringLiteral("compare"), QJsonArray::fromStringList(m_compareIds));
+    m_library->setSettingObject(QStringLiteral("bible.desk"), desk);
+    emit translationChanged();
+    refresh();
+}
+
+QVariantMap BibleDesk::translationInfo() const
+{
+    if (m_translation.id.isEmpty())
+        return {};
+    return {
+        { QStringLiteral("translationId"), m_translation.id },
+        { QStringLiteral("name"), m_translation.name },
+        { QStringLiteral("abbreviation"), m_translation.abbreviation },
+        { QStringLiteral("language"), m_translation.language },
+        { QStringLiteral("rightsStatus"), m_translation.provenance.rightsStatus },
+        { QStringLiteral("rightsLabel"), rightsStatusLabel(m_translation.provenance.rightsStatus) },
+        { QStringLiteral("source"), m_translation.provenance.source },
+        { QStringLiteral("license"), m_translation.provenance.license },
+        { QStringLiteral("verseCount"), m_translation.verseCount },
+        { QStringLiteral("bookCount"), int(m_translation.books.size()) },
+    };
+}
+
+QVariantList BibleDesk::books() const
+{
+    QVariantList list;
+    for (const BibleBook &book : m_translation.books) {
+        list.append(QVariantMap {
+            { QStringLiteral("number"), book.number },
+            { QStringLiteral("name"), book.name.isEmpty() ? bibleBookName(book.number) : book.name },
+            { QStringLiteral("chapters"), book.chapterCount },
+            { QStringLiteral("testament"), book.number <= 39 ? QStringLiteral("old") : QStringLiteral("new") },
+        });
+    }
+    return list;
+}
+
+// --- Demande -----------------------------------------------------------------------------------------------
+
+void BibleDesk::setQuery(const QString &value)
+{
+    if (value == m_query)
+        return;
+    m_query = value;
+    emit queryChanged();
+    refresh();
+}
+
+QList<BibleVerse> BibleDesk::versesOf(const Library *library, const QString &translationId, const BiblePassage &passage)
+{
+    QList<BibleVerse> verses;
+    for (const BibleSpan &span : passage.spans)
+        verses += library->versesBetween(translationId, passage.book, span.chapterFrom, span.verseFrom, span.chapterTo, span.verseTo);
+    return verses;
+}
+
+QVariantMap BibleDesk::verseMap(const BibleVerse &verse, const BibleTranslation &translation) const
+{
+    return {
+        { QStringLiteral("chapter"), verse.chapter },
+        { QStringLiteral("verse"), verse.verse },
+        { QStringLiteral("text"), verse.text },
+        { QStringLiteral("reference"), formatVerseRange(verse, verse, &translation) },
+    };
+}
+
+void BibleDesk::refresh()
+{
+    m_typing.stop();
+    m_previewReady = false;
+    m_preview.clear();
+    m_passage = {};
+    m_verses.clear();
+    m_passageMap.clear();
+    m_comparison.clear();
+    m_error.clear();
+
+    const auto clearSearch = [this] {
+        ++m_request;   // une recherche en cours ne rendra plus rien
+        const bool had = !m_results.isEmpty() || m_searching || m_resultTotal != 0;
+        m_results.clear();
+        m_resultTotal = 0;
+        m_searching = false;
+        if (had)
+            emit searchChanged();
+    };
+
+    const QString wanted = m_query.simplified();
+    if (wanted.isEmpty() || m_translation.id.isEmpty()) {
+        m_mode = QStringLiteral("empty");
+        if (m_translation.id.isEmpty() && !wanted.isEmpty())
+            m_error = tr("Importez d'abord une traduction biblique que votre organisation a le droit d'utiliser.");
+        clearSearch();
+        emit resultChanged();
+        emit shelvesChanged();
+        return;
+    }
+
+    const BiblePassageParse parsed = parseBiblePassage(wanted);
+    if (parsed.error.isEmpty()) {
+        clearSearch();
+        if (parsed.passage.bookOnly()) {
+            // Un livre seul : on l'ouvre pour le parcourir.
+            const BibleBook *book = m_translation.book(parsed.passage.book);
+            if (!book) {
+                m_mode = QStringLiteral("error");
+                m_error = tr("« %1 » ne figure pas dans la traduction %2.").arg(bibleBookName(parsed.passage.book), m_translation.abbreviation);
+            } else {
+                m_mode = QStringLiteral("book");
+                m_passage = parsed.passage;
+                m_passageMap = {
+                    { QStringLiteral("book"), book->number },
+                    { QStringLiteral("bookName"), bibleBookName(book->number, &m_translation) },
+                    { QStringLiteral("chapters"), book->chapterCount },
+                };
+            }
+        } else {
+            const QList<BibleVerse> verses = versesOf(m_library, m_translation.id, parsed.passage);
+            if (verses.isEmpty()) {
+                m_mode = QStringLiteral("error");
+                m_error = tr("« %1 » ne figure pas dans la traduction %2.")
+                              .arg(formatBiblePassage(parsed.passage, &m_translation), m_translation.abbreviation);
+            } else {
+                m_mode = QStringLiteral("passage");
+                buildPassage(parsed.passage, verses);
+            }
+        }
+        emit resultChanged();
+        emit shelvesChanged();
+        return;
+    }
+
+    // Ce n'est pas une référence : on cherche ces mots dans le texte, une fois la frappe posée.
+    m_mode = QStringLiteral("search");
+    m_error = parsed.error;
+    const bool was = m_searching;
+    m_searching = true;
+    if (!was)
+        emit searchChanged();
+    emit resultChanged();
+    emit shelvesChanged();
+    m_typing.start();
+}
+
+void BibleDesk::buildPassage(const BiblePassage &passage, const QList<BibleVerse> &verses)
+{
+    m_passage = passage;
+    m_verses = verses;
+    const BibleVerse &first = verses.constFirst();
+    const BibleVerse &last = verses.constLast();
+    const bool single = passage.spans.size() == 1;
+    const QString reference = single && passage.spans.constFirst().verseFrom > 0 ? formatVerseRange(first, last, &m_translation)
+                                                                                : formatBiblePassage(passage, &m_translation);
+    QVariantList list;
+    for (const BibleVerse &verse : verses)
+        list.append(verseMap(verse, m_translation));
+
+    // Le contexte : deux versets avant et après, dans le même livre, pour lire la phrase entière.
+    QVariantList before;
+    QVariantList after;
+    if (single) {
+        for (const BibleVerse &verse : m_library->versesBetween(m_translation.id, first.book, first.chapter, qMax(1, first.verse - 2),
+                                                                first.chapter, first.verse - 1)) {
+            if (first.verse > 1)
+                before.append(verseMap(verse, m_translation));
+        }
+        for (const BibleVerse &verse : m_library->versesBetween(m_translation.id, last.book, last.chapter, last.verse + 1, last.chapter,
+                                                                last.verse + 2))
+            after.append(verseMap(verse, m_translation));
+    }
+
+    // Un chapitre absent de la traduction ne compte pas : on ne propose que ce qui peut se lire.
+    const QList<int> sizes = m_library->chapterVerseCounts(m_translation.id, first.book);
+    bool earlierChapter = false;
+    for (int chapter = 1; chapter < first.chapter; ++chapter)
+        earlierChapter = earlierChapter || sizes.value(chapter - 1) > 0;
+    bool laterChapter = false;
+    for (int chapter = last.chapter + 1; chapter <= sizes.size(); ++chapter)
+        laterChapter = laterChapter || sizes.value(chapter - 1) > 0;
+    const bool hasPrevious = single && (first.verse > 1 || earlierChapter);
+    const bool hasNext = single && (last.verse < sizes.value(last.chapter - 1) || laterChapter);
+
+    m_passageMap = {
+        { QStringLiteral("reference"), reference },
+        { QStringLiteral("abbreviation"), m_translation.abbreviation },
+        { QStringLiteral("book"), first.book },
+        { QStringLiteral("bookName"), bibleBookName(first.book, &m_translation) },
+        { QStringLiteral("chapter"), first.chapter },
+        { QStringLiteral("verses"), list },
+        { QStringLiteral("verseCount"), int(verses.size()) },
+        { QStringLiteral("before"), before },
+        { QStringLiteral("after"), after },
+        { QStringLiteral("canStep"), single },
+        { QStringLiteral("hasPrevious"), hasPrevious },
+        { QStringLiteral("hasNext"), hasNext },
+        { QStringLiteral("hasPreviousChapter"), earlierChapter },
+        { QStringLiteral("hasNextChapter"), laterChapter },
+        { QStringLiteral("wholeChapter"), single && passage.spans.constFirst().verseFrom == 0 },
+    };
+
+    // Les autres traductions choisies, côte à côte : le même passage, tel que chacune le donne.
+    for (const QString &id : std::as_const(m_compareIds)) {
+        const BibleTranslation other = m_library->translation(id);
+        if (other.id.isEmpty())
+            continue;
+        QVariantList otherVerses;
+        for (const BibleVerse &verse : versesOf(m_library, id, passage))
+            otherVerses.append(verseMap(verse, other));
+        m_comparison.append(QVariantMap {
+            { QStringLiteral("translationId"), other.id },
+            { QStringLiteral("name"), other.name },
+            { QStringLiteral("abbreviation"), other.abbreviation },
+            { QStringLiteral("rightsLabel"), rightsStatusLabel(other.provenance.rightsStatus) },
+            { QStringLiteral("verses"), otherVerses },
+            { QStringLiteral("missing"), otherVerses.isEmpty() },
+        });
+    }
+}
+
+// --- Recherche par mots -------------------------------------------------------------------------------------
+
+void BibleDesk::setSearchEverywhere(bool everywhere)
+{
+    if (everywhere == m_searchEverywhere)
+        return;
+    m_searchEverywhere = everywhere;
+    QJsonObject desk = m_library->settingObject(QStringLiteral("bible.desk"));
+    desk.insert(QStringLiteral("everywhere"), everywhere);
+    m_library->setSettingObject(QStringLiteral("bible.desk"), desk);
+    emit optionsChanged();
+    if (m_mode == QLatin1String("search"))
+        refresh();
+}
+
+void BibleDesk::startSearch()
+{
+    if (m_mode != QLatin1String("search"))
+        return;
+    QStringList ids { m_translation.id };
+    if (m_searchEverywhere) {
+        for (const BibleTranslation &translation : m_library->translations()) {
+            if (!ids.contains(translation.id))
+                ids << translation.id;
+        }
+    }
+    m_request = m_search->search(m_query, ids, kResultLimit);
+}
+
+void BibleDesk::onSearchFinished(int request, const QList<BibleHit> &hits, int total, int elapsedMs)
+{
+    if (request != m_request || m_mode != QLatin1String("search"))
+        return;   // la demande a changé entre-temps
+    const QStringList terms = BibleIndex::terms(m_query);
+    QHash<QString, BibleTranslation> translations;
+    m_results.clear();
+    for (const BibleHit &hit : hits) {
+        if (!translations.contains(hit.translationId))
+            translations.insert(hit.translationId, m_library->translation(hit.translationId));
+        const BibleTranslation &translation = translations[hit.translationId];
+        const BibleVerse verse { hit.book, hit.chapter, hit.verse, hit.text };
+        m_results.append(QVariantMap {
+            { QStringLiteral("translationId"), hit.translationId },
+            { QStringLiteral("abbreviation"), translation.abbreviation },
+            { QStringLiteral("reference"), formatVerseRange(verse, verse, &translation) },
+            { QStringLiteral("text"), hit.text },
+            { QStringLiteral("rich"), BibleIndex::highlight(hit.text, terms) },
+        });
+    }
+    m_resultTotal = total;
+    m_searchMs = elapsedMs;
+    m_searching = false;
+    emit searchChanged();
+}
+
+// --- Comparaison et mise en page ----------------------------------------------------------------------------
+
+void BibleDesk::setCompareIds(const QStringList &ids)
+{
+    QStringList kept;
+    for (const QString &id : ids) {
+        if (id != m_translationId && !kept.contains(id) && !m_library->translation(id).id.isEmpty())
+            kept << id;
+    }
+    if (kept == m_compareIds)
+        return;
+    m_compareIds = kept;
+    QJsonObject desk = m_library->settingObject(QStringLiteral("bible.desk"));
+    desk.insert(QStringLiteral("compare"), QJsonArray::fromStringList(kept));
+    m_library->setSettingObject(QStringLiteral("bible.desk"), desk);
+    refresh();
+}
+
+void BibleDesk::toggleCompare(const QString &translationId)
+{
+    QStringList ids = m_compareIds;
+    if (ids.contains(translationId))
+        ids.removeAll(translationId);
+    else
+        ids << translationId;
+    setCompareIds(ids);
+}
+
+QVariantMap BibleDesk::options() const
+{
+    return m_options;
+}
+
+SlideBuilder::Options BibleDesk::layout() const
+{
+    return SlideBuilder::Options::fromJson(QJsonObject::fromVariantMap(m_options));
+}
+
+void BibleDesk::setOption(const QString &key, const QVariant &value)
+{
+    if (!m_options.contains(key) || m_options.value(key) == value)
+        return;
+    QVariantMap changed = m_options;
+    changed.insert(key, value);
+    // Les valeurs passent par les bornes de la mise en page : rien d'aberrant n'est gardé.
+    m_options = SlideBuilder::Options::fromJson(QJsonObject::fromVariantMap(changed)).toJson().toVariantMap();
+    m_library->setSettingObject(QStringLiteral("bible.layout"), QJsonObject::fromVariantMap(m_options));
+    m_previewReady = false;
+    emit optionsChanged();
+    emit resultChanged();
+}
+
+ServiceItem BibleDesk::currentItem() const
+{
+    if (m_mode != QLatin1String("passage") || m_verses.isEmpty())
+        return {};
+    return SlideBuilder::scriptureItem(m_translation, m_passage, m_verses, layout());
+}
+
+QVariantList BibleDesk::previewSlides() const
+{
+    if (!m_previewReady) {
+        const ServiceItem item = currentItem();
+        m_preview = item.slides.isEmpty() ? QVariantList() : m_live->previewSlides(item);
+        m_previewReady = true;
+    }
+    return m_preview;
+}
+
+// --- Parcours ---------------------------------------------------------------------------------------------------
+
+QVariantList BibleDesk::chapterSizes(int book) const
+{
+    QVariantList sizes;
+    for (const int size : m_library->chapterVerseCounts(m_translation.id, book))
+        sizes.append(size);
+    return sizes;
+}
+
+QVariantList BibleDesk::chapterVerses(int book, int chapter) const
+{
+    QVariantList list;
+    for (const BibleVerse &verse : m_library->versesBetween(m_translation.id, book, chapter, 0, chapter, 0))
+        list.append(verseMap(verse, m_translation));
+    return list;
+}
+
+QString BibleDesk::referenceOf(int book, int chapter, int verseFrom, int verseTo) const
+{
+    BiblePassage passage;
+    passage.book = book;
+    if (chapter > 0)
+        passage.spans.append({ chapter, verseFrom, chapter, verseFrom > 0 ? qMax(verseFrom, verseTo) : 0 });
+    return formatBiblePassage(passage, &m_translation);
+}
+
+// --- Navigation ---------------------------------------------------------------------------------------------------
+
+void BibleDesk::step(int direction)
+{
+    if (m_mode != QLatin1String("passage") || m_passage.spans.size() != 1 || m_verses.isEmpty() || direction == 0)
+        return;
+    const BibleVerse first = m_verses.constFirst();
+    const BibleVerse last = m_verses.constLast();
+    const QList<int> sizes = m_library->chapterVerseCounts(m_translation.id, first.book);
+    const int count = first.chapter == last.chapter ? last.verse - first.verse + 1 : 1;
+
+    int chapter = 0;
+    int from = 0;
+    int to = 0;
+    if (direction > 0) {
+        chapter = last.chapter;
+        from = last.verse + 1;
+        if (from > sizes.value(chapter - 1)) {
+            // Chapitre suivant présent dans la traduction ; à la fin du livre, on reste où l'on est.
+            do {
+                ++chapter;
+            } while (chapter <= sizes.size() && sizes.value(chapter - 1) == 0);
+            if (chapter > sizes.size())
+                return;
+            from = 1;
+        }
+        to = qMin(from + count - 1, sizes.value(chapter - 1));
+    } else {
+        chapter = first.chapter;
+        to = first.verse - 1;
+        if (to < 1) {
+            do {
+                --chapter;
+            } while (chapter >= 1 && sizes.value(chapter - 1) == 0);
+            if (chapter < 1)
+                return;   // début du livre
+            to = sizes.value(chapter - 1);
+        }
+        from = qMax(1, to - count + 1);
+    }
+    if (to < 1 || from < 1)
+        return;
+    setQuery(referenceOf(first.book, chapter, from, to));
+}
+
+void BibleDesk::stepChapter(int direction)
+{
+    if ((m_mode != QLatin1String("passage") && m_mode != QLatin1String("book")) || direction == 0)
+        return;
+    const int book = m_passage.book;
+    const int current = m_verses.isEmpty() ? 0 : (direction > 0 ? m_verses.constLast().chapter : m_verses.constFirst().chapter);
+    const QList<int> sizes = m_library->chapterVerseCounts(m_translation.id, book);
+    int chapter = current;
+    do {
+        chapter += direction > 0 ? 1 : -1;
+    } while (chapter >= 1 && chapter <= sizes.size() && sizes.value(chapter - 1) == 0);
+    if (chapter < 1 || chapter > sizes.size())
+        return;
+    setQuery(referenceOf(book, chapter));
+}
+
+void BibleDesk::extend(int verses)
+{
+    if (m_mode != QLatin1String("passage") || m_passage.spans.size() != 1 || m_verses.isEmpty() || verses == 0)
+        return;
+    const BibleVerse first = m_verses.constFirst();
+    const BibleVerse last = m_verses.constLast();
+    if (first.chapter != last.chapter)
+        return;
+    const int size = m_library->chapterVerseCounts(m_translation.id, first.book).value(first.chapter - 1);
+    const int to = qBound(first.verse, last.verse + verses, size);
+    if (to != last.verse)
+        setQuery(referenceOf(first.book, first.chapter, first.verse, to));
+}
+
+// --- Vers le déroulé et l'antenne ---------------------------------------------------------------------------------
+
+QVariantMap BibleDesk::addToRundown()
+{
+    const ServiceItem item = currentItem();
+    if (item.slides.isEmpty())
+        return { { QStringLiteral("ok"), false }, { QStringLiteral("message"), tr("Aucun passage à ajouter : saisissez une référence.") } };
+    const int index = m_studio->addBuiltItem(item);
+    if (index < 0)
+        return { { QStringLiteral("ok"), false }, { QStringLiteral("message"), tr("Ouvrez ou créez d'abord un service.") } };
+    remember(item.title);
+    logInfo(kCategory, tr("Passage ajouté au déroulé : %1 (%2).").arg(item.title, m_translation.abbreviation));
+    return { { QStringLiteral("ok"), true }, { QStringLiteral("index"), index },
+             { QStringLiteral("message"), tr("« %1 » ajouté au déroulé.").arg(item.title) } };
+}
+
+QVariantMap BibleDesk::sendLive()
+{
+    const ServiceItem item = currentItem();
+    if (item.slides.isEmpty())
+        return { { QStringLiteral("ok"), false }, { QStringLiteral("message"), tr("Aucun passage à envoyer : saisissez une référence.") } };
+    // Juste après ce qui est à l'antenne : l'ordre du déroulé reste celui du culte.
+    if (m_live->isOnAir() && m_live->liveItem() >= 0)
+        m_live->selectItem(m_live->liveItem());
+    const int index = m_studio->addBuiltItem(item);
+    if (index < 0)
+        return { { QStringLiteral("ok"), false }, { QStringLiteral("message"), tr("Ouvrez ou créez d'abord un service.") } };
+    const bool live = m_live->goToItem(index);
+    remember(item.title);
+    logInfo(kCategory, tr("Passage envoyé à l'antenne depuis l'espace Bible : %1 (%2).").arg(item.title, m_translation.abbreviation));
+    return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index },
+             { QStringLiteral("message"), live ? tr("« %1 » est à l'antenne.").arg(item.title)
+                                               : tr("« %1 » est au déroulé, mais n'a pas pu passer à l'antenne.").arg(item.title) } };
+}
+
+// --- Historique et favoris ------------------------------------------------------------------------------------------
+
+void BibleDesk::loadShelves()
+{
+    const QJsonObject shelves = m_library->settingObject(QStringLiteral("bible.shelves"));
+    m_history = shelves.value(QStringLiteral("history")).toArray().toVariantList();
+    m_favorites = shelves.value(QStringLiteral("favorites")).toArray().toVariantList();
+}
+
+void BibleDesk::saveShelves()
+{
+    m_library->setSettingObject(QStringLiteral("bible.shelves"), {
+        { QStringLiteral("history"), QJsonArray::fromVariantList(m_history) },
+        { QStringLiteral("favorites"), QJsonArray::fromVariantList(m_favorites) },
+    });
+    emit shelvesChanged();
+}
+
+void BibleDesk::remember(const QString &referenceText)
+{
+    // Le plus récent en tête, sans doublon ; les plus anciens s'effacent d'eux-mêmes.
+    for (qsizetype i = m_history.size() - 1; i >= 0; --i) {
+        const QVariantMap entry = m_history.at(i).toMap();
+        if (text(entry, "reference") == referenceText && text(entry, "translationId") == m_translation.id)
+            m_history.removeAt(i);
+    }
+    m_history.prepend(QVariantMap {
+        { QStringLiteral("reference"), referenceText },
+        { QStringLiteral("translationId"), m_translation.id },
+        { QStringLiteral("abbreviation"), m_translation.abbreviation },
+    });
+    while (m_history.size() > kHistorySize)
+        m_history.removeLast();
+    saveShelves();
+}
+
+bool BibleDesk::isFavorite() const
+{
+    const QString current = reference();
+    if (current.isEmpty())
+        return false;
+    for (const QVariant &entry : m_favorites) {
+        if (text(entry.toMap(), "reference") == current)
+            return true;
+    }
+    return false;
+}
+
+void BibleDesk::toggleFavorite()
+{
+    const QString current = reference();
+    if (current.isEmpty())
+        return;
+    if (isFavorite()) {
+        removeFavorite(current);
+        return;
+    }
+    // Un favori est une référence : il s'ouvre dans la traduction choisie le moment venu.
+    m_favorites.append(QVariantMap {
+        { QStringLiteral("reference"), current },
+        { QStringLiteral("excerpt"), m_verses.isEmpty() ? QString() : m_verses.constFirst().text.left(90) },
+    });
+    saveShelves();
+}
+
+void BibleDesk::removeFavorite(const QString &referenceText)
+{
+    for (qsizetype i = m_favorites.size() - 1; i >= 0; --i) {
+        if (text(m_favorites.at(i).toMap(), "reference") == referenceText)
+            m_favorites.removeAt(i);
+    }
+    saveShelves();
+}
+
+void BibleDesk::clearHistory()
+{
+    m_history.clear();
+    saveShelves();
+}
+
+} // namespace lyne

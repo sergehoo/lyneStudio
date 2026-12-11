@@ -593,6 +593,46 @@ int Library::verseCount(const QString &translationId, int book, int chapter) con
     return (query.exec() && query.next()) ? query.value(0).toInt() : 0;
 }
 
+QList<BibleVerse> Library::versesBetween(const QString &translationId, int book, int chapterFrom, int verseFrom, int chapterTo,
+                                         int verseTo) const
+{
+    QList<BibleVerse> list;
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("SELECT book, chapter, verse, text FROM bible_verses WHERE translation_id = ? AND book = ? "
+                                 "AND (chapter > ? OR (chapter = ? AND verse >= ?)) AND (chapter < ? OR (chapter = ? AND verse <= ?)) "
+                                 "ORDER BY chapter, verse"));
+    query.addBindValue(translationId);
+    query.addBindValue(book);
+    query.addBindValue(chapterFrom);
+    query.addBindValue(chapterFrom);
+    query.addBindValue(qMax(1, verseFrom));
+    query.addBindValue(chapterTo);
+    query.addBindValue(chapterTo);
+    query.addBindValue(verseTo > 0 ? verseTo : 9999);
+    query.exec();
+    while (query.next())
+        list.append({ query.value(0).toInt(), query.value(1).toInt(), query.value(2).toInt(), query.value(3).toString() });
+    return list;
+}
+
+QList<int> Library::chapterVerseCounts(const QString &translationId, int book) const
+{
+    QList<int> counts;
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("SELECT chapter, COUNT(*) FROM bible_verses WHERE translation_id = ? AND book = ? "
+                                 "GROUP BY chapter ORDER BY chapter"));
+    query.addBindValue(translationId);
+    query.addBindValue(book);
+    query.exec();
+    while (query.next()) {
+        const int chapter = query.value(0).toInt();
+        while (counts.size() < chapter - 1)
+            counts.append(0);   // chapitre absent de la traduction
+        counts.append(query.value(1).toInt());
+    }
+    return counts;
+}
+
 QList<BibleVerse> Library::searchVerses(const QString &translationId, const QString &text, int limit) const
 {
     QList<BibleVerse> list;

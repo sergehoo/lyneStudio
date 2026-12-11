@@ -18,6 +18,8 @@ Rectangle {
     property string collapseGlyph: "‹"
     property string collapseHint: ""
     default property alias content: body.data
+    // Commandes placées dans l'en-tête, à droite du nom de la zone.
+    property alias tools: toolsRow.data
 
     signal collapseRequested()
 
@@ -67,6 +69,11 @@ Rectangle {
                 ToolTip.visible: subtitleHover.hovered && subtitleText.truncated
                 ToolTip.delay: 300
                 ToolTip.text: root.subtitle
+            }
+
+            Row {
+                id: toolsRow
+                spacing: 4
             }
 
             Rectangle {

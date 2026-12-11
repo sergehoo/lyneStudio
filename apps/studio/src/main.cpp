@@ -1,3 +1,4 @@
+#include "app/BibleDesk.h"
 #include "app/CommandHelp.h"
 #include "app/StudioController.h"
 #include "cloud/CloudSync.h"
@@ -233,6 +234,7 @@ int main(int argc, char *argv[])
     LiveSession live(&document, &library);
     live.setMediaEngine(&media);
     StudioController studio(&library, &document, &live);
+    BibleDesk bible(&library, &studio, &live);
     StageDisplay stageDisplay(&library);
     ShortcutSettings shortcuts(&library);
     SerialPortScanner serialPorts;
@@ -292,6 +294,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenManager", &screens);
     qmlRegisterSingletonInstance(uri, 1, 0, "Live", &live);
     qmlRegisterSingletonInstance(uri, 1, 0, "Studio", &studio);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Bible", &bible);
     qmlRegisterSingletonInstance(uri, 1, 0, "AudienceOutput", &audienceOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "StageOutput", &stageOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenConfig", &screenConfig);

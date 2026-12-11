@@ -137,6 +137,8 @@ private:
     // Bouton visible portant ce libellé, cherché dans la zone nommée (ou dans toute la fenêtre).
     QQuickItem *uiButton(const QString &text, const QString &withinObjectName = {}) const;
     QQuickItem *uiDelegate(const QString &listObjectName, int index) const;
+    // La n-ième ligne visible d'une liste, de haut en bas (pour les listes dont les lignes n'ont pas de rang).
+    QQuickItem *uiListItem(const QString &listObjectName, int position) const;
     bool uiShowsText(const QString &text, const QString &withinObjectName = {}) const;
     // Vrai clic : l'événement passe par la fenêtre, comme celui de la souris.
     bool uiClick(QQuickItem *item, int times = 1);

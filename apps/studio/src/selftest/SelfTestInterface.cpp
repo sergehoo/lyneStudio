@@ -171,6 +171,21 @@ QQuickItem *SelfTest::uiDelegate(const QString &listObjectName, int index) const
     return nullptr;
 }
 
+QQuickItem *SelfTest::uiListItem(const QString &listObjectName, int position) const
+{
+    const QQuickItem *list = uiItem(listObjectName);
+    QQuickItem *content = list ? list->property("contentItem").value<QQuickItem *>() : nullptr;
+    if (!content)
+        return nullptr;
+    QList<QQuickItem *> rows;
+    for (QQuickItem *child : content->childItems()) {
+        if (child->isVisible() && child->height() > 0 && child->property("modelData").isValid())
+            rows.append(child);
+    }
+    std::sort(rows.begin(), rows.end(), [](const QQuickItem *a, const QQuickItem *b) { return a->y() < b->y(); });
+    return rows.value(position);
+}
+
 bool SelfTest::uiShowsText(const QString &text, const QString &withinObjectName) const
 {
     QQuickItem *root = withinObjectName.isEmpty() ? m_ctx.mainWindow->contentItem() : uiItem(withinObjectName);
@@ -592,6 +607,93 @@ void SelfTest::stepInterface()
         clean(QStringLiteral("vidéo à l'antenne"), uiAudit());
     }
     end(QStringLiteral("Interface : vignette de la vidéo fidèle à l'antenne, lecture, pause et arrêt"));
+
+    // --- Espace Bible : référence à la frappe, navigation, recherche par mots, parcours, antenne --------------
+    begin();
+    {
+        const QVariantMap imported = m_ctx.studio->importBible(QUrl::fromLocalFile(sample(QStringLiteral("bible/exemple.lyne-bible.json"))));
+        check(QStringLiteral("traduction d'exemple (texte fictif) importée"), imported.value(QStringLiteral("ok")).toBool());
+        check(QStringLiteral("bouton « Bible » de l'en-tête de la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-bible"))));
+        const QQuickItem *panel = uiItem(QStringLiteral("biblePanel"));
+        check(QStringLiteral("l'espace Bible prend la place de la zone Édition"),
+              panel && panel->isVisible() && !uiItem(QStringLiteral("editionPanel"))->isVisible());
+        check(QStringLiteral("le déroulé, les moniteurs et la barre de commande restent en place"),
+              uiItem(QStringLiteral("rundownPanel"))->isVisible() && uiItem(QStringLiteral("liveMonitor"))->isVisible()
+                  && onScreen(uiItem(QStringLiteral("nextButton")), window));
+
+        const auto shown = [&] {
+            const QQuickItem *reference = uiItem(QStringLiteral("bibleReference"));
+            return reference && reference->isVisible() ? reference->property("text").toString() : QString();
+        };
+        // Le champ a déjà le curseur : une référence tapée à la va-vite est comprise aussitôt.
+        uiType(QStringLiteral("jn 3 16"));
+        settle(250);
+        details.insert(QStringLiteral("afterTyping"), shown());
+        check(QStringLiteral("« jn 3 16 » lu comme Jean 3:16"), shown().startsWith(QStringLiteral("Jean 3:16 ")));
+        check(QStringLiteral("la diapositive est prévisualisée"),
+              uiItem(QStringLiteral("biblePreview")) && uiItem(QStringLiteral("biblePreview"))->property("count").toInt() == 1);
+        check(QStringLiteral("« + verset »"), uiClick(uiItem(QStringLiteral("bibleLongerButton"))) && shown().startsWith(QStringLiteral("Jean 3:16-17")));
+        check(QStringLiteral("« Suivant » : les deux versets d'après"),
+              uiClick(uiItem(QStringLiteral("bibleNextButton"))) && shown().startsWith(QStringLiteral("Jean 3:18-19")));
+        check(QStringLiteral("« Précédent »"), uiClick(uiItem(QStringLiteral("biblePreviousButton"))) && shown().startsWith(QStringLiteral("Jean 3:16-17")));
+        check(QStringLiteral("favori"), uiClick(uiItem(QStringLiteral("bibleFavoriteButton")))
+                                            && uiItem(QStringLiteral("bibleFavoriteButton"))->property("active").toBool());
+        capture(window, QStringLiteral("i10-bible-passage.png"), &scratch);
+        // Le texte du passage a la place de se lire : son verset et son contexte tiennent à l'écran.
+        details.insert(QStringLiteral("readingHeight"), uiItem(QStringLiteral("bibleReading")) ? uiItem(QStringLiteral("bibleReading"))->height() : 0);
+        check(QStringLiteral("le texte du passage a la place de se lire"),
+              uiItem(QStringLiteral("bibleReading")) && uiItem(QStringLiteral("bibleReading"))->height() >= 120
+                  && uiShowsText(QStringLiteral("Texte fictif pour Jean 3:16"), QStringLiteral("bibleReading"))
+                  && uiShowsText(QStringLiteral("Texte fictif pour Jean 3:17"), QStringLiteral("bibleReading")));
+
+        const int before = int(service.items.size());
+        check(QStringLiteral("« Ajouter au déroulé »"),
+              uiClick(uiItem(QStringLiteral("bibleAddButton"))) && service.items.size() == before + 1
+                  && service.items.value(live->selectedItem()).kind == QLatin1String("bible"));
+        check(QStringLiteral("l'ajout est confirmé à l'écran"), uiShowsText(QStringLiteral("ajouté au déroulé"), QStringLiteral("biblePanel")));
+        // Un seul geste : le passage est placé après ce qui est à l'antenne, et y passe.
+        check(QStringLiteral("« Envoyer en direct » en un geste"),
+              uiClick(uiItem(QStringLiteral("bibleLiveButton"))) && live->isOnAir() && service.items.size() == before + 2
+                  && service.items.value(live->liveItem()).kind == QLatin1String("bible"));
+        check(QStringLiteral("le moniteur EN DIRECT montre le passage"), uiShowsText(QStringLiteral("Jean 3:16-17"), QStringLiteral("liveMonitor")));
+        // Pendant qu'on est dans la Bible, la régie reste à portée de main.
+        check(QStringLiteral("Noir depuis la barre de commande, sans quitter la Bible"), uiClick(uiItem(QStringLiteral("blackButton"))) && live->isBlack());
+        if (live->isBlack())
+            uiClick(uiItem(QStringLiteral("blackButton")));
+
+        // Des mots au lieu d'une référence : recherche dans le texte, hors du fil de l'interface.
+        check(QStringLiteral("effacer la demande"), uiClick(uiButton(QStringLiteral("✕"), QStringLiteral("biblePanel"))));
+        uiType(QStringLiteral("fictif romains"));
+        const QQuickItem *results = uiItem(QStringLiteral("bibleResults"));
+        check(QStringLiteral("des versets sont trouvés par leurs mots"),
+              waitFor([&] { return results && results->isVisible() && results->property("count").toInt() > 0; }, 6000));
+        const QQuickItem *status = uiItem(QStringLiteral("bibleSearchStatus"));
+        details.insert(QStringLiteral("searchStatus"), status ? status->property("text").toString() : QString());
+        settle(200);
+        capture(window, QStringLiteral("i11-bible-recherche.png"), &scratch);
+        check(QStringLiteral("un résultat s'ouvre comme un passage"),
+              uiClick(uiListItem(QStringLiteral("bibleResults"), 0)) && shown().startsWith(QStringLiteral("Romains 1:1")));
+
+        // Parcours livre → chapitre → verset.
+        check(QStringLiteral("vue « Parcourir »"), uiClick(uiItem(QStringLiteral("bibleView-browse"))));
+        check(QStringLiteral("livre"), uiClick(uiButton(QStringLiteral("Psaumes"), QStringLiteral("biblePanel"))));
+        check(QStringLiteral("chapitre"), uiClick(uiButton(QStringLiteral("3"), QStringLiteral("biblePanel"))));
+        const QQuickItem *verses = uiItem(QStringLiteral("bibleBrowseVerses"));
+        check(QStringLiteral("les versets du chapitre sont listés"), waitFor([&] { return verses && verses->property("count").toInt() == 6; }, 2000));
+        capture(window, QStringLiteral("i12-bible-parcours.png"), &scratch);
+        {
+            QQuickItem *row = uiListItem(QStringLiteral("bibleBrowseVerses"), 0);
+            const bool visible = onScreen(row, window);
+            const bool clicked = uiClick(row);
+            details.insert(QStringLiteral("browseVerse"), QStringLiteral("ligne trouvée=%1 visible=%2 clic=%3 affiché=« %4 »")
+                .arg(row != nullptr).arg(visible).arg(clicked).arg(shown()));
+            check(QStringLiteral("un verset choisi s'ouvre"), clicked && shown().startsWith(QStringLiteral("Psaumes 3:1 ")));
+        }
+        clean(QStringLiteral("espace Bible"), uiAudit());
+        check(QStringLiteral("retour à la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-edition")))
+                                                             && uiItem(QStringLiteral("editionPanel"))->isVisible());
+    }
+    end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste"));
 
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();

@@ -118,6 +118,9 @@ public:
     Q_INVOKABLE bool previous();
     Q_INVOKABLE bool goTo(int item, int slide);
     Q_INVOKABLE bool goToItem(int item);            // première diapositive de l'élément
+    // Diapositives d'un élément qui n'est pas (encore) au déroulé, mises en forme comme elles le
+    // seraient à l'antenne avec le thème du service : pour prévisualiser avant d'ajouter.
+    QVariantList previewSlides(const ServiceItem &item) const;
     Q_INVOKABLE bool sendSelectionLive();           // « Envoyer en direct »
     Q_INVOKABLE bool resume();                      // reprendre là où le direct s'est arrêté
     Q_INVOKABLE void dismissResume();

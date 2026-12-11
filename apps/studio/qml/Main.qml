@@ -29,6 +29,13 @@ ApplicationWindow {
     readonly property bool showInspector: inspectorChoice === 0 ? !narrow : inspectorChoice === 1
     property bool showJournal: false
     property int copiedItem: -1
+    // Espace de travail du centre : « edition » (diapositives de l'élément choisi) ou « bible ».
+    property string workspace: "edition"
+
+    function openBible() {
+        window.workspace = "bible"
+        biblePanel.focusField()
+    }
 
     // Dernier message adressé à l'opérateur (succès, avertissement, erreur).
     property string noticeText: ""
@@ -139,6 +146,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         onActivated: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
     }
+    Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; onActivated: window.openBible() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Studio.undo() }
     Shortcut { sequences: [StandardKey.Redo]; onActivated: Studio.redo() }
 
@@ -155,6 +163,7 @@ ApplicationWindow {
             MenuItem { text: qsTr("Enregistrer sous…"); enabled: Live.serviceOpen; onTriggered: saveAsDialog.ask(qsTr("%1 (copie)").arg(Live.serviceName)) }
             MenuSeparator { }
             MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 2 } }
+            MenuItem { text: qsTr("Espace Bible (Ctrl+B)"); onTriggered: window.openBible() }
             MenuItem { text: qsTr("Importer des paroles de chant…"); onTriggered: songDialog.edit("") }
             MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 3 } }
             MenuSeparator { }
@@ -480,6 +489,15 @@ ApplicationWindow {
                     qsTr("« %1 » sera supprimé de la bibliothèque. Les services qui l'utilisent déjà gardent leurs diapositives.").arg(title),
                     qsTr("Supprimer le chant"), () => Studio.deleteSong(songId))
                 onDevicesRequested: avDialog.open()
+                onBibleRequested: (query) => {
+                    if (query.trim().length > 0)
+                        Bible.query = query
+                    window.openBible()
+                }
+                onDeleteTranslationRequested: (translationId, name) => confirmDialog.ask(
+                    qsTr("Retirer cette traduction ?"),
+                    qsTr("« %1 » sera retirée de ce poste avec tous ses versets. Les passages déjà placés dans des services gardent leurs diapositives. Pour la retrouver, il faudra réimporter son fichier.").arg(name),
+                    qsTr("Retirer la traduction"), () => Studio.deleteTranslation(translationId))
             }
 
             RundownPanel {
@@ -501,16 +519,33 @@ ApplicationWindow {
                     color: SplitHandle.pressed ? Theme.selection : (SplitHandle.hovered ? Theme.border : "transparent")
                 }
 
-                SlidesPanel {
-                    objectName: "editionPanel"
+                // Espace de travail : l'édition ou la Bible. Le déroulé, les moniteurs et la barre de
+                // commande restent en place, et le direct continue pendant qu'on cherche.
+                Item {
                     SplitView.fillHeight: true
                     SplitView.minimumHeight: 180
+
+                    SlidesPanel {
+                        objectName: "editionPanel"
+                        anchors.fill: parent
+                        visible: window.workspace === "edition"
+                        onWorkspaceRequested: (name) => name === "bible" ? window.openBible() : window.workspace = name
+                    }
+
+                    BiblePanel {
+                        id: biblePanel
+                        objectName: "biblePanel"
+                        anchors.fill: parent
+                        visible: window.workspace === "bible"
+                        onWorkspaceRequested: (name) => window.workspace = name
+                    }
                 }
 
                 PreviewPanel {
                     objectName: "monitorsPanel"
                     // Les moniteurs prennent la place que leur laisse la fenêtre, sans jamais étouffer l'édition.
-                    SplitView.preferredHeight: Math.max(200, Math.min(380, window.height * 0.3))
+                    SplitView.preferredHeight: window.workspace === "bible" ? Math.max(190, Math.min(260, window.height * 0.24))
+                                                                           : Math.max(200, Math.min(380, window.height * 0.3))
                     SplitView.minimumHeight: 180
                 }
             }

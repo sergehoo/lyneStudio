@@ -14,6 +14,13 @@ Panel {
     badge: Live.selectedItem >= 0 && Live.selectedItemKind !== "section" ? qsTr("%n diapositive(s)", "", Live.slides.count) : ""
     accent: Theme.selection
 
+    signal workspaceRequested(string name)
+
+    tools: WorkspaceSwitch {
+        current: "edition"
+        onChosen: (name) => root.workspaceRequested(name)
+    }
+
     readonly property int item: Live.selectedItem
     readonly property int slide: Live.selectedSlide
     readonly property bool editable: item >= 0 && Live.selectedItemKind !== "section"

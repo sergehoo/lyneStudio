@@ -1,6 +1,30 @@
 # Utiliser Lyne Studio en régie
 
-Guide de l'opérateur, à jour des étapes 2.1 à 2.4 de la Phase 2. Il décrit ce que font réellement les commandes ; ce qui n'existe pas encore est grisé dans l'application avec la phase prévue.
+Guide de l'opérateur. Il décrit ce que font réellement les commandes ; ce qui n'existe pas est grisé dans l'application, avec la raison.
+
+## La fenêtre de régie
+
+De gauche à droite, six zones toujours au même endroit, nommées en capitales :
+
+| Zone | Ce qu'on y fait |
+| --- | --- |
+| **Bibliothèque** | Ce qu'on peut ajouter au déroulé : services, chants, Bible, médias, annonces, thèmes, périphériques |
+| **Déroulé** | L'ordre de passage : sections et éléments |
+| **Édition** | Les diapositives de l'élément choisi. Le même emplacement devient l'**espace Bible** quand on le demande |
+| **EN DIRECT** | Le moniteur de ce qui est à l'antenne, avec l'état de la projection en salle |
+| **SUIVANT** | Le moniteur de ce que « Suivant » enverra |
+| **Inspecteur** | Les propriétés de l'élément et de la diapositive choisis |
+
+La Bibliothèque et l'Inspecteur se replient d'un clic (bouton ‹ ou › de leur en-tête) et laissent un rail à leur nom pour les rouvrir. Dans une fenêtre étroite, l'Inspecteur se replie de lui-même. Les boutons − et + de la zone Édition changent la taille des vignettes.
+
+**Deux états à ne pas confondre**, en haut à droite :
+
+- **SALLE** — ce que montre l'écran de l'assemblée : *à l'antenne*, *noir*, *sécurité*, *rien à l'antenne*, *sortie fermée* (la salle ne voit rien, même si une diapositive est « en direct » dans la régie) ou *écran déconnecté*. Un clic ouvre le réglage des écrans.
+- **STREAMING** — l'état de la diffusion en ligne, **lu** auprès d'OBS quand il est relié (*en diffusion*, *à l'arrêt*, *non relié*, *OBS injoignable* ; un simulateur est signalé). Lyne Studio ne démarre ni n'arrête la diffusion.
+
+L'avancement du **service** (en préparation, en cours, terminé) est un troisième repère, sans rapport avec l'antenne.
+
+**Une commande grisée dit pourquoi.** Survolez-la : la raison s'affiche en bas de la fenêtre. Cliquez dessus : la raison apparaît en bandeau. Les fonctions qui demandent un matériel que Lyne Studio ne pilote pas (« Muet programme », « Caméra secours ») l'indiquent de la même façon.
 
 ## Les trois repères du direct
 
@@ -17,7 +41,7 @@ Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le dire
 1. **Nouveau service…** (barre supérieure ou menu Fichier). Chaque modification est enregistrée aussitôt sur le poste : il n'y a pas de bouton « Enregistrer ».
 2. Dans la **Bibliothèque** (panneau de gauche), ajoutez au déroulé :
    - **Chants** — créez ou collez un chant ([format texte](formats/chant-texte.md)), puis « Ajouter au déroulé » ;
-   - **Bible** — importez une traduction que votre organisation a le droit d'utiliser ([format](formats/bible-json.md)), saisissez une référence (`Jean 3:16-18`) ou cherchez des mots ;
+   - **Bible** — importez une traduction que votre organisation a le droit d'utiliser ([format](formats/bible-json.md)) ; la recherche et l'envoi se font dans l'[espace Bible](#lespace-bible) ;
    - **Médias** — importez image, vidéo ou son ; chaque fichier est **testé par décodage** avant d'être proposé ; un format non pris en charge est refusé avec son motif, et une conversion hors direct est proposée si `ffmpeg` est installé (l'original est conservé). « Utiliser en fond de diapositive » place le média choisi derrière le texte de la diapositive sélectionnée ;
    - **Annonces** — annonce, compte à rebours ;
    - **Section** et **Libre** dans le déroulé, pour structurer et pour des diapositives à la main.
@@ -26,6 +50,36 @@ Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le dire
 5. **Thèmes** : cinq thèmes intégrés ; dupliquez-en un pour créer le vôtre. Changer le thème du service rhabille toutes les diapositives.
 
 Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dernières modifications du service.
+
+## L'espace Bible
+
+Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouvrir** dans l'onglet Bible de la bibliothèque. L'espace prend la place de la zone Édition : le déroulé, les moniteurs et la barre de commande restent en place, et le direct continue pendant qu'on cherche.
+
+**Un seul champ.**
+
+- Une **référence** est lue aussitôt, en français ou en anglais, abrégée ou non : `Jean 3:16-18`, `jn 3 16`, `Jn 3,16-18`, `John 3:16-4:2` (à cheval sur deux chapitres), `Ps 23-24`, `1 Co 13:4-7, 13`, `Rm 8:28 ; 12:1-2`. Une abréviation qui peut désigner deux livres (« Phi », « Jud ») est refusée avec les deux noms.
+- Un **nom de livre** seul l'ouvre pour choisir un chapitre.
+- Tout autre texte est **cherché par mots** dans la traduction choisie (ou dans toutes, case « Mots : toutes les traductions ») : sans tenir compte des accents ni des majuscules, chaque mot devant commencer un mot du verset ; une expression entre guillemets se cherche telle quelle. La recherche se fait sur le poste, sans Internet, hors du fil de l'affichage.
+
+**Lire.** Le passage s'affiche avec deux versets de contexte avant et après, et, à droite, **les diapositives telles qu'elles passeront à l'antenne**. « Précédent » et « Suivant » passent aux versets d'avant ou d'après, en même nombre, d'un chapitre à l'autre ; « − verset » et « + verset » raccourcissent ou allongent ; « Chapitre ◀ ▶ » change de chapitre.
+
+**Parcourir.** Livre → chapitre → verset ; seuls les livres et chapitres présents dans la traduction sont proposés.
+
+**Comparer.** Avec au moins deux traductions installées, « Comparer » affiche le même passage côte à côte.
+
+**Mise en page.** Numéros de versets, référence en légende, sigle de la traduction, un verset par ligne, nombre de versets par diapositive. Un verset trop long pour une diapositive est découpé en fin de phrase.
+
+**Envoyer.**
+
+| Geste | Effet |
+| --- | --- |
+| **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné ; rien ne part à l'antenne |
+| **Envoyer en direct** (Maj+Entrée) | Place le passage juste après ce qui est à l'antenne et l'y envoie, en un geste |
+| **☆ Favori** | Garde la référence dans les favoris |
+
+L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
+
+Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste les traductions installées avec **les droits déclarés à l'import** ; « non renseigné » y est signalé.
 
 ## Régler les écrans
 
@@ -61,7 +115,7 @@ Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide 
 
 Une vidéo ou un son démarre à la mise à l'antenne. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
 
-Les boutons **Muet programme** et **Caméra secours** sont grisés : ils dépendent des intégrations audio et vidéo, prévues dans la suite de la Phase 2.
+Les boutons **Muet programme** et **Caméra secours** sont grisés : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio. Ils le disent au survol et au clic.
 
 ## Télécommande
 

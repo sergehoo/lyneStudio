@@ -25,15 +25,105 @@ QString bookKey(const QString &text)
     return key;
 }
 
+// Nom anglais usuel et abréviations anglaises, dans l'ordre canonique. Une abréviation anglaise qui
+// désignerait un autre livre en français (« Mc », « Hb », « So »…) n'y figure pas : le français prime.
+struct EnglishBook {
+    QString name;
+    QStringList aliases;
+};
+
+const QList<EnglishBook> &englishBooks()
+{
+    static const QList<EnglishBook> books {
+        { QStringLiteral("Genesis"), { QStringLiteral("Gen"), QStringLiteral("Ge"), QStringLiteral("Gn") } },
+        { QStringLiteral("Exodus"), { QStringLiteral("Exo"), QStringLiteral("Ex") } },
+        { QStringLiteral("Leviticus"), { QStringLiteral("Lev"), QStringLiteral("Lv") } },
+        { QStringLiteral("Numbers"), { QStringLiteral("Num"), QStringLiteral("Nu"), QStringLiteral("Nm") } },
+        { QStringLiteral("Deuteronomy"), { QStringLiteral("Deut"), QStringLiteral("Dt") } },
+        { QStringLiteral("Joshua"), { QStringLiteral("Josh"), QStringLiteral("Jsh") } },
+        { QStringLiteral("Judges"), { QStringLiteral("Judg"), QStringLiteral("Jdg"), QStringLiteral("Jdgs") } },
+        { QStringLiteral("Ruth"), { QStringLiteral("Rth") } },
+        { QStringLiteral("1 Samuel"), { QStringLiteral("1 Sam"), QStringLiteral("1 Sm") } },
+        { QStringLiteral("2 Samuel"), { QStringLiteral("2 Sam"), QStringLiteral("2 Sm") } },
+        { QStringLiteral("1 Kings"), { QStringLiteral("1 Kgs"), QStringLiteral("1 Ki"), QStringLiteral("1 K") } },
+        { QStringLiteral("2 Kings"), { QStringLiteral("2 Kgs"), QStringLiteral("2 Ki"), QStringLiteral("2 K") } },
+        { QStringLiteral("1 Chronicles"), { QStringLiteral("1 Chron"), QStringLiteral("1 Chr") } },
+        { QStringLiteral("2 Chronicles"), { QStringLiteral("2 Chron"), QStringLiteral("2 Chr") } },
+        { QStringLiteral("Ezra"), { QStringLiteral("Ezr") } },
+        { QStringLiteral("Nehemiah"), { QStringLiteral("Neh") } },
+        { QStringLiteral("Esther"), { QStringLiteral("Esth") } },
+        { QStringLiteral("Job"), {} },
+        { QStringLiteral("Psalms"), { QStringLiteral("Psalm"), QStringLiteral("Pss"), QStringLiteral("Psm") } },
+        { QStringLiteral("Proverbs"), { QStringLiteral("Prov"), QStringLiteral("Pro"), QStringLiteral("Prv") } },
+        { QStringLiteral("Ecclesiastes"), { QStringLiteral("Eccles"), QStringLiteral("Eccl"), QStringLiteral("Ecc"), QStringLiteral("Qoh") } },
+        { QStringLiteral("Song of Solomon"), { QStringLiteral("Song of Songs"), QStringLiteral("Song"), QStringLiteral("SoS"),
+                                               QStringLiteral("Canticles"), QStringLiteral("Cant") } },
+        { QStringLiteral("Isaiah"), { QStringLiteral("Isa") } },
+        { QStringLiteral("Jeremiah"), { QStringLiteral("Jer") } },
+        { QStringLiteral("Lamentations"), { QStringLiteral("Lam") } },
+        { QStringLiteral("Ezekiel"), { QStringLiteral("Ezek"), QStringLiteral("Eze"), QStringLiteral("Ezk") } },
+        { QStringLiteral("Daniel"), { QStringLiteral("Dan") } },
+        { QStringLiteral("Hosea"), { QStringLiteral("Hos"), QStringLiteral("Ho") } },
+        { QStringLiteral("Joel"), {} },
+        { QStringLiteral("Amos"), {} },
+        { QStringLiteral("Obadiah"), { QStringLiteral("Obad"), QStringLiteral("Oba"), QStringLiteral("Ob") } },
+        { QStringLiteral("Jonah"), { QStringLiteral("Jnh") } },
+        { QStringLiteral("Micah"), { QStringLiteral("Mic") } },
+        { QStringLiteral("Nahum"), { QStringLiteral("Nah") } },
+        { QStringLiteral("Habakkuk"), { QStringLiteral("Hab") } },
+        { QStringLiteral("Zephaniah"), { QStringLiteral("Zeph"), QStringLiteral("Zep"), QStringLiteral("Zp") } },
+        { QStringLiteral("Haggai"), { QStringLiteral("Hag"), QStringLiteral("Hg") } },
+        { QStringLiteral("Zechariah"), { QStringLiteral("Zech"), QStringLiteral("Zec"), QStringLiteral("Zc") } },
+        { QStringLiteral("Malachi"), { QStringLiteral("Mal") } },
+        { QStringLiteral("Matthew"), { QStringLiteral("Matt") } },
+        { QStringLiteral("Mark"), { QStringLiteral("Mk"), QStringLiteral("Mrk") } },
+        { QStringLiteral("Luke"), { QStringLiteral("Lk"), QStringLiteral("Luk") } },
+        { QStringLiteral("John"), { QStringLiteral("Jhn"), QStringLiteral("Joh") } },
+        { QStringLiteral("Acts"), { QStringLiteral("Act") } },
+        { QStringLiteral("Romans"), { QStringLiteral("Rom") } },
+        { QStringLiteral("1 Corinthians"), { QStringLiteral("1 Cor") } },
+        { QStringLiteral("2 Corinthians"), { QStringLiteral("2 Cor") } },
+        { QStringLiteral("Galatians"), { QStringLiteral("Gal") } },
+        { QStringLiteral("Ephesians"), { QStringLiteral("Eph"), QStringLiteral("Ephes") } },
+        { QStringLiteral("Philippians"), { QStringLiteral("Phil") } },
+        { QStringLiteral("Colossians"), {} },
+        { QStringLiteral("1 Thessalonians"), { QStringLiteral("1 Thess"), QStringLiteral("1 Thes") } },
+        { QStringLiteral("2 Thessalonians"), { QStringLiteral("2 Thess"), QStringLiteral("2 Thes") } },
+        { QStringLiteral("1 Timothy"), { QStringLiteral("1 Tim") } },
+        { QStringLiteral("2 Timothy"), { QStringLiteral("2 Tim") } },
+        { QStringLiteral("Titus"), { QStringLiteral("Tit") } },
+        { QStringLiteral("Philemon"), { QStringLiteral("Philem"), QStringLiteral("Phlm") } },
+        { QStringLiteral("Hebrews"), { QStringLiteral("Heb") } },
+        { QStringLiteral("James"), { QStringLiteral("Jas"), QStringLiteral("Jam"), QStringLiteral("Jm") } },
+        { QStringLiteral("1 Peter"), { QStringLiteral("1 Pet"), QStringLiteral("1 Pe"), QStringLiteral("1 Pt") } },
+        { QStringLiteral("2 Peter"), { QStringLiteral("2 Pet"), QStringLiteral("2 Pe"), QStringLiteral("2 Pt") } },
+        { QStringLiteral("1 John"), { QStringLiteral("1 Jo"), QStringLiteral("1 Jhn") } },
+        { QStringLiteral("2 John"), { QStringLiteral("2 Jo"), QStringLiteral("2 Jhn") } },
+        { QStringLiteral("3 John"), { QStringLiteral("3 Jo"), QStringLiteral("3 Jhn") } },
+        { QStringLiteral("Jude"), {} },
+        { QStringLiteral("Revelation"), { QStringLiteral("Revelations"), QStringLiteral("Rev"), QStringLiteral("Re") } },
+    };
+    return books;
+}
+
+// Toutes les écritures d'un livre : nom et abréviations français, identifiant OSIS, nom et abréviations anglais.
+QStringList bookSpellings(const CanonBook &book)
+{
+    QStringList spellings { book.name, book.osis };
+    spellings += book.aliases;
+    const EnglishBook &english = englishBooks().at(book.number - 1);
+    spellings << english.name;
+    spellings += english.aliases;
+    return spellings;
+}
+
 const QHash<QString, int> &exactBookIndex()
 {
     static const QHash<QString, int> index = [] {
         QHash<QString, int> map;
         for (const CanonBook &book : canonBooks()) {
-            map.insert(bookKey(book.name), book.number);
-            map.insert(bookKey(book.osis), book.number);
-            for (const QString &alias : book.aliases)
-                map.insert(bookKey(alias), book.number);
+            for (const QString &spelling : bookSpellings(book))
+                map.insert(bookKey(spelling), book.number);
         }
         return map;
     }();
@@ -61,11 +151,11 @@ int resolveBook(const QString &input, QString *error)
     if (exact != exactBookIndex().constEnd())
         return exact.value();
 
-    // Début de nom sans ambiguïté (au moins trois caractères).
+    // Début de nom sans ambiguïté (au moins trois caractères), en français comme en anglais.
     QList<const CanonBook *> candidates;
     if (key.size() >= 3) {
         for (const CanonBook &book : canonBooks()) {
-            if (bookKey(book.name).startsWith(key))
+            if (bookKey(book.name).startsWith(key) || bookKey(englishBooks().at(book.number - 1).name).startsWith(key))
                 candidates.append(&book);
         }
     }
@@ -164,6 +254,27 @@ const CanonBook *canonBook(int number)
     return (number >= 1 && number <= books.size()) ? &books.at(number - 1) : nullptr;
 }
 
+QString englishBookName(int number)
+{
+    return number >= 1 && number <= englishBooks().size() ? englishBooks().at(number - 1).name : QString();
+}
+
+QStringList bookNameConflicts()
+{
+    QStringList conflicts;
+    QHash<QString, int> seen;
+    for (const CanonBook &book : canonBooks()) {
+        for (const QString &spelling : bookSpellings(book)) {
+            const QString key = bookKey(spelling);
+            const auto known = seen.constFind(key);
+            if (known != seen.constEnd() && known.value() != book.number)
+                conflicts << QStringLiteral("%1 : %2 et %3").arg(spelling, canonBook(known.value())->name, book.name);
+            seen.insert(key, book.number);
+        }
+    }
+    return conflicts;
+}
+
 int bookNumberForOsis(const QString &osis)
 {
     for (const CanonBook &book : canonBooks()) {
@@ -237,6 +348,269 @@ QString formatBibleReference(const BibleReference &reference, const BibleTransla
         if (reference.verseTo > reference.verseFrom)
             text += QStringLiteral("-%1").arg(reference.verseTo);
     }
+    return text;
+}
+
+QString bibleBookName(int number, const BibleTranslation *translation)
+{
+    if (translation) {
+        if (const BibleBook *book = translation->book(number)) {
+            if (!book->name.isEmpty())
+                return book->name;
+        }
+    }
+    const CanonBook *book = canonBook(number);
+    return book ? book->name : QString();
+}
+
+namespace {
+
+struct Token {
+    enum Kind { Number, Colon, Dash, Comma, Dot, Semicolon, Space };
+    Kind kind = Number;
+    int value = 0;
+};
+
+// Découpe la partie chiffrée d'une référence. Une espace ne compte que entre deux nombres
+// (« 3 16 » se lit 3:16) ; ailleurs elle est ignorée. Faux si un caractère inattendu s'y trouve.
+bool tokenize(const QString &text, QList<Token> *tokens)
+{
+    for (qsizetype i = 0; i < text.size();) {
+        const QChar c = text.at(i);
+        if (c.isDigit()) {
+            int value = 0;
+            int digits = 0;
+            while (i < text.size() && text.at(i).isDigit()) {
+                value = value * 10 + text.at(i).digitValue();
+                ++digits;
+                ++i;
+            }
+            if (digits > 3)
+                return false;
+            tokens->append({ Token::Number, value });
+            continue;
+        }
+        if (c.isSpace()) {
+            qsizetype next = i;
+            while (next < text.size() && text.at(next).isSpace())
+                ++next;
+            if (!tokens->isEmpty() && tokens->constLast().kind == Token::Number && next < text.size() && text.at(next).isDigit())
+                tokens->append({ Token::Space, 0 });
+            i = next;
+            continue;
+        }
+        Token::Kind kind;
+        if (c == QLatin1Char(':'))
+            kind = Token::Colon;
+        else if (c == QLatin1Char('-') || c == QChar(0x2013) || c == QChar(0x2014))
+            kind = Token::Dash;
+        else if (c == QLatin1Char(','))
+            kind = Token::Comma;
+        else if (c == QLatin1Char('.'))
+            kind = Token::Dot;
+        else if (c == QLatin1Char(';'))
+            kind = Token::Semicolon;
+        else
+            return false;
+        tokens->append({ kind, 0 });
+        ++i;
+    }
+    return true;
+}
+
+} // namespace
+
+BiblePassageParse parseBiblePassage(const QString &input)
+{
+    BiblePassageParse result;
+    const QString text = input.simplified();
+    if (text.isEmpty()) {
+        result.error = tr("Référence vide.");
+        return result;
+    }
+    const auto misunderstood = [&] {
+        result.passage = {};
+        result.error = tr("Référence non comprise : « %1 ». Exemples : « Jean 3:16-18 », « Jn 3 16 », « Psaumes 23-24 ».").arg(text);
+        return result;
+    };
+
+    // Le livre : tout ce qui précède le premier nombre qui n'est pas son numéro d'ordre (« 1 Co », « 2 Timothée »).
+    qsizetype cursor = 0;
+    while (cursor < text.size() && (text.at(cursor).isDigit() || text.at(cursor).isSpace()))
+        ++cursor;
+    if (cursor >= text.size()) {
+        result.error = tr("Nom de livre manquant.");
+        return result;
+    }
+    qsizetype split = cursor;
+    while (split < text.size() && !text.at(split).isDigit())
+        ++split;
+    QString bookText = text.left(split).trimmed();
+    while (bookText.endsWith(QLatin1Char('.')))   // « Gen. 1 », « Jn. 3:16 »
+        bookText.chop(1);
+    // Un signe de plage ou de liste n'a rien à faire dans un nom de livre (« Jean -3 »).
+    static const QRegularExpression stray(QStringLiteral("[:,;\\-\x{2013}\x{2014}]"));
+    if (stray.match(bookText).hasMatch())
+        return misunderstood();
+
+    QString error;
+    const int book = resolveBook(bookText, &error);
+    if (book == 0) {
+        result.error = error;
+        return result;
+    }
+    result.passage.book = book;
+
+    QList<Token> tokens;
+    if (!tokenize(text.mid(split), &tokens))
+        return misunderstood();
+    if (tokens.isEmpty())
+        return result;   // le livre seul
+
+    const auto invalidRange = [&] {
+        result.passage = {};
+        result.error = tr("Plage invalide : la fin précède le début.");
+        return result;
+    };
+
+    qsizetype at = 0;
+    const auto peek = [&](Token::Kind kind) { return at < tokens.size() && tokens.at(at).kind == kind; };
+    const auto number = [&](int *value) {
+        if (!peek(Token::Number))
+            return false;
+        *value = tokens.at(at++).value;
+        return true;
+    };
+
+    while (at < tokens.size()) {
+        int chapter = 0;
+        if (!number(&chapter))
+            return misunderstood();
+        if (chapter < 1) {
+            result.passage = {};
+            result.error = tr("Numéro de chapitre invalide.");
+            return result;
+        }
+
+        if (at >= tokens.size() || peek(Token::Semicolon)) {
+            result.passage.spans.append({ chapter, 0, chapter, 0 });              // chapitre entier
+        } else if (peek(Token::Dash)) {
+            // « 23-24 » : chapitres entiers ; « 3-4:2 » : du début du chapitre 3 à 4:2.
+            ++at;
+            int last = 0;
+            if (!number(&last))
+                return misunderstood();
+            int verse = 0;
+            if (peek(Token::Colon)) {
+                ++at;
+                if (!number(&verse) || verse < 1)
+                    return misunderstood();
+            }
+            if (last < chapter)
+                return invalidRange();
+            result.passage.spans.append({ chapter, 0, last, verse });
+        } else {
+            // Séparateur chapitre-verset : « : », ou à la française « , » et « . », ou une simple espace.
+            const Token::Kind separator = tokens.at(at).kind;
+            if (separator != Token::Colon && separator != Token::Comma && separator != Token::Dot && separator != Token::Space)
+                return misunderstood();
+            ++at;
+            bool first = true;
+            while (true) {
+                int from = 0;
+                if (!number(&from) || from < 1)
+                    return misunderstood();
+                BibleSpan span { chapter, from, chapter, from };
+                if (peek(Token::Dash) || (separator == Token::Space && first && peek(Token::Space))) {
+                    // « 16-18 », « 16 18 » (saisie rapide), ou « 16-4:2 » à cheval sur deux chapitres.
+                    ++at;
+                    int to = 0;
+                    if (!number(&to) || to < 1)
+                        return misunderstood();
+                    const bool frenchCrossing = (separator == Token::Comma || separator == Token::Dot) && to < from && peek(separator)
+                        && at + 1 < tokens.size() && tokens.at(at + 1).kind == Token::Number;
+                    if (peek(Token::Colon) || frenchCrossing) {
+                        ++at;
+                        int verse = 0;
+                        if (!number(&verse) || verse < 1)
+                            return misunderstood();
+                        if (to < chapter)
+                            return invalidRange();
+                        span.chapterTo = to;
+                        span.verseTo = verse;
+                        chapter = to;   // la suite de la liste se lit dans ce chapitre
+                    } else {
+                        if (to < from) {
+                            result.passage = {};
+                            result.error = tr("Plage de versets invalide : le dernier verset précède le premier.");
+                            return result;
+                        }
+                        span.verseTo = to;
+                    }
+                }
+                result.passage.spans.append(span);
+                first = false;
+                // Autres versets du même chapitre : « 13:4-7, 13 ».
+                if (peek(Token::Comma) || peek(Token::Dot)) {
+                    ++at;
+                    continue;
+                }
+                break;
+            }
+        }
+
+        if (at < tokens.size()) {
+            if (!peek(Token::Semicolon))
+                return misunderstood();
+            ++at;
+            if (at >= tokens.size())
+                return misunderstood();
+        }
+    }
+    return result;
+}
+
+QString formatBiblePassage(const BiblePassage &passage, const BibleTranslation *translation)
+{
+    if (!passage.isValid())
+        return {};
+    QString text = bibleBookName(passage.book, translation);
+    int lastChapter = 0;   // chapitre dans lequel une suite « , verset » peut s'écrire
+    for (qsizetype i = 0; i < passage.spans.size(); ++i) {
+        const BibleSpan &span = passage.spans.at(i);
+        const bool verses = span.verseFrom > 0;
+        const bool sameChapter = span.chapterFrom == span.chapterTo;
+        if (i > 0 && verses && sameChapter && span.chapterFrom == lastChapter) {
+            text += QStringLiteral(", %1").arg(span.verseFrom);
+            if (span.verseTo > span.verseFrom)
+                text += QStringLiteral("-%1").arg(span.verseTo);
+            continue;
+        }
+        text += i == 0 ? QStringLiteral(" ") : QStringLiteral(" ; ");
+        text += QString::number(span.chapterFrom);
+        if (verses)
+            text += QStringLiteral(":%1").arg(span.verseFrom);
+        if (!sameChapter) {
+            text += QStringLiteral("-%1").arg(span.chapterTo);
+            if (span.verseTo > 0)
+                text += QStringLiteral(":%1").arg(span.verseTo);
+        } else if (verses && span.verseTo > span.verseFrom) {
+            text += QStringLiteral("-%1").arg(span.verseTo);
+        }
+        lastChapter = verses ? span.chapterTo : 0;
+    }
+    return text;
+}
+
+QString formatVerseRange(const BibleVerse &first, const BibleVerse &last, const BibleTranslation *translation)
+{
+    if (first.book <= 0)
+        return {};
+    QString text = QStringLiteral("%1 %2:%3").arg(bibleBookName(first.book, translation)).arg(first.chapter).arg(first.verse);
+    if (last.chapter != first.chapter)
+        text += QStringLiteral("-%1:%2").arg(last.chapter).arg(last.verse);
+    else if (last.verse > first.verse)
+        text += QStringLiteral("-%1").arg(last.verse);
     return text;
 }
 

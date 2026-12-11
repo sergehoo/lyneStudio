@@ -237,6 +237,125 @@ private slots:
         QCOMPARE(formatBibleReference({ 43, 1, 1, 1 }, &translation), QString("Jean 1:1"));
     }
 
+    // --- Passages : ce que saisit une régie pressée, en français comme en anglais --------------
+
+    void parsesPassages_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<int>("book");
+        QTest::addColumn<QString>("spans");      // « chapitre:verset-chapitre:verset », plages séparées par « | »
+        QTest::addColumn<QString>("formatted");
+
+        QTest::newRow("verset") << "Jean 3:16" << 43 << "3:16-3:16" << "Jean 3:16";
+        QTest::newRow("plage") << "Jean 3:16-18" << 43 << "3:16-3:18" << "Jean 3:16-18";
+        QTest::newRow("chapitre") << "Psaume 23" << 19 << "23:0-23:0" << "Psaumes 23";
+        QTest::newRow("chapitres") << "Ps 23-24" << 19 << "23:0-24:0" << "Psaumes 23-24";
+        QTest::newRow("à cheval sur deux chapitres") << "Jean 3:16-4:2" << 43 << "3:16-4:2" << "Jean 3:16-4:2";
+        QTest::newRow("du début d'un chapitre") << "Jean 3-4:2" << 43 << "3:0-4:2" << "Jean 3-4:2";
+        QTest::newRow("liste de versets") << "1 Co 13:4-7, 13" << 46 << "13:4-13:7|13:13-13:13" << "1 Corinthiens 13:4-7, 13";
+        QTest::newRow("liste longue") << "Jean 3:16,18,20-22" << 43 << "3:16-3:16|3:18-3:18|3:20-3:22" << "Jean 3:16, 18, 20-22";
+        QTest::newRow("deux chapitres") << "Rm 8:28 ; 12:1-2" << 45 << "8:28-8:28|12:1-12:2" << "Romains 8:28 ; 12:1-2";
+        QTest::newRow("chapitre puis versets") << "Ps 23; 24:1" << 19 << "23:0-23:0|24:1-24:1" << "Psaumes 23 ; 24:1";
+        QTest::newRow("notation française") << "Jn 3,16-18" << 43 << "3:16-3:18" << "Jean 3:16-18";
+        QTest::newRow("française, versets séparés") << "Jn 3,16.18" << 43 << "3:16-3:16|3:18-3:18" << "Jean 3:16, 18";
+        QTest::newRow("française, à cheval") << "Jn 3,36–4,2" << 43 << "3:36-4:2" << "Jean 3:36-4:2";
+        QTest::newRow("saisie rapide") << "jn 3 16" << 43 << "3:16-3:16" << "Jean 3:16";
+        QTest::newRow("saisie rapide, plage") << "jn 3 16 18" << 43 << "3:16-3:18" << "Jean 3:16-18";
+        QTest::newRow("saisie rapide, tiret") << "ps 23 1-3" << 19 << "23:1-23:3" << "Psaumes 23:1-3";
+        QTest::newRow("collé") << "jn3:16" << 43 << "3:16-3:16" << "Jean 3:16";
+        QTest::newRow("abréviation pointée") << "Gen. 1:1" << 1 << "1:1-1:1" << "Genèse 1:1";
+        QTest::newRow("livre numéroté") << "2 Tm 1:7" << 55 << "1:7-1:7" << "2 Timothée 1:7";
+        QTest::newRow("chiffres romains") << "II Timothée 1:7" << 55 << "1:7-1:7" << "2 Timothée 1:7";
+        QTest::newRow("espaces") << "  Luc   2 : 10 - 11 " << 42 << "2:10-2:11" << "Luc 2:10-11";
+        // En anglais : noms, abréviations courantes.
+        QTest::newRow("anglais") << "John 3:16" << 43 << "3:16-3:16" << "Jean 3:16";
+        QTest::newRow("anglais, chapitre") << "Genesis 1" << 1 << "1:0-1:0" << "Genèse 1";
+        QTest::newRow("anglais, abréviation") << "Matt 5:3-10" << 40 << "5:3-5:10" << "Matthieu 5:3-10";
+        QTest::newRow("anglais, livre numéroté") << "1 Kings 8:27" << 11 << "8:27-8:27" << "1 Rois 8:27";
+        QTest::newRow("anglais, nom composé") << "Song of Solomon 2:1" << 22 << "2:1-2:1" << "Cantique des cantiques 2:1";
+        QTest::newRow("anglais, psaume") << "Psalm 23:1" << 19 << "23:1-23:1" << "Psaumes 23:1";
+        QTest::newRow("anglais, Phil") << "Phil 4:13" << 50 << "4:13-4:13" << "Philippiens 4:13";
+        QTest::newRow("anglais, Philem") << "Philem 1:6" << 57 << "1:6-1:6" << "Philémon 1:6";
+        QTest::newRow("anglais, apocalypse") << "Revelation 21:4" << 66 << "21:4-21:4" << "Apocalypse 21:4";
+        QTest::newRow("anglais, début de nom") << "Deuter 6:4" << 5 << "6:4-6:4" << "Deutéronome 6:4";
+        // Le livre seul : pour l'ouvrir et le parcourir.
+        QTest::newRow("livre seul") << "Apocalypse" << 66 << "" << "Apocalypse";
+        QTest::newRow("livre numéroté seul") << "3 Jean" << 64 << "" << "3 Jean";
+    }
+
+    void parsesPassages()
+    {
+        QFETCH(QString, text);
+        QFETCH(int, book);
+        QFETCH(QString, spans);
+        QFETCH(QString, formatted);
+
+        const BiblePassageParse result = parseBiblePassage(text);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.passage.book, book);
+        QStringList found;
+        for (const BibleSpan &span : result.passage.spans)
+            found << QStringLiteral("%1:%2-%3:%4").arg(span.chapterFrom).arg(span.verseFrom).arg(span.chapterTo).arg(span.verseTo);
+        QCOMPARE(found.join('|'), spans);
+        QCOMPARE(result.passage.bookOnly(), spans.isEmpty());
+        QCOMPARE(formatBiblePassage(result.passage), formatted);
+        // Ce qui est affiché se relit à l'identique.
+        const BiblePassageParse again = parseBiblePassage(formatted);
+        QVERIFY2(again.error.isEmpty(), qPrintable(again.error));
+        QCOMPARE(again.passage.book, result.passage.book);
+        QVERIFY(again.passage.spans == result.passage.spans);
+    }
+
+    void rejectsPassagesItCannotUnderstand()
+    {
+        QVERIFY(!parseBiblePassage("").error.isEmpty());
+        QVERIFY(!parseBiblePassage("   ").error.isEmpty());
+        QVERIFY(parseBiblePassage("23").error.contains("manquant"));
+        QVERIFY(parseBiblePassage("Livre inventé 3:1").error.contains("inconnu"));
+        QVERIFY(parseBiblePassage("Jean 3:18-16").error.contains("invalide"));
+        QVERIFY(parseBiblePassage("Jean 4-3").error.contains("invalide"));
+        QVERIFY(parseBiblePassage("Jean 4:2-3:1").error.contains("invalide"));
+        QVERIFY(!parseBiblePassage("Jean 0:1").error.isEmpty());
+        QVERIFY(!parseBiblePassage("Jean 3:0").error.isEmpty());
+        for (const char *text : { "Jean 3:", "Jean 3:16-", "Jean 3;;4", "Jean 3:16;", "Jean 3:a", "Jean 3:16 et 17", "Jean 12345:1", "Jean -3" })
+            QVERIFY2(!parseBiblePassage(text).error.isEmpty(), text);
+        // Un refus ne laisse aucun morceau de passage derrière lui.
+        QVERIFY(!parseBiblePassage("Jean 3:16, x").passage.isValid());
+
+        // « Phi » : Philippiens ou Philémon ? « Jud » : Juges (Judges) ou Jude ? On demande de préciser.
+        QVERIFY2(parseBiblePassage("Phi 2:5").error.contains("plusieurs"), qPrintable(parseBiblePassage("Phi 2:5").error));
+        QVERIFY2(parseBiblePassage("Jud 1:3").error.contains("plusieurs"), qPrintable(parseBiblePassage("Jud 1:3").error));
+    }
+
+    void bookNamesNeverDesignateTwoBooks()
+    {
+        // Français, anglais, abréviations, OSIS : aucune écriture ne peut désigner deux livres.
+        QVERIFY2(bookNameConflicts().isEmpty(), qPrintable(bookNameConflicts().join("; ")));
+        for (int number = 1; number <= 66; ++number) {
+            QVERIFY(!englishBookName(number).isEmpty());
+            // Le nom anglais comme le nom français désignent bien ce livre.
+            QCOMPARE(parseBiblePassage(englishBookName(number)).passage.book, number);
+            QCOMPARE(parseBiblePassage(canonBook(number)->name).passage.book, number);
+            QCOMPARE(parseBiblePassage(canonBook(number)->osis + " 1").passage.book, number);
+        }
+        QVERIFY(englishBookName(0).isEmpty());
+        QVERIFY(englishBookName(67).isEmpty());
+    }
+
+    void formatsRangesOfVersesActuallyFound()
+    {
+        QCOMPARE(formatVerseRange({ 43, 3, 16, {} }, { 43, 3, 16, {} }), QString("Jean 3:16"));
+        QCOMPARE(formatVerseRange({ 43, 3, 16, {} }, { 43, 3, 18, {} }), QString("Jean 3:16-18"));
+        QCOMPARE(formatVerseRange({ 43, 3, 36, {} }, { 43, 4, 2, {} }), QString("Jean 3:36-4:2"));
+        QCOMPARE(formatVerseRange({}, {}), QString());
+        BibleTranslation translation;
+        translation.books = { { 19, "Ps", "Psaume", 150 } };
+        QCOMPARE(formatVerseRange({ 19, 23, 1, {} }, { 19, 23, 3, {} }, &translation), QString("Psaume 23:1-3"));
+        QCOMPARE(bibleBookName(19, &translation), QString("Psaume"));
+        QCOMPARE(bibleBookName(43, &translation), QString("Jean"));
+        QCOMPARE(bibleBookName(99), QString());
+    }
+
     void canonHasSixtySixBooksWithUniqueNames()
     {
         QCOMPARE(canonBooks().size(), 66);

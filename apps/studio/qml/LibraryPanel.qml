@@ -16,6 +16,8 @@ Panel {
     signal editSongRequested(string songId)
     signal deleteSongRequested(string songId, string title)
     signal devicesRequested()
+    signal bibleRequested(string query)
+    signal deleteTranslationRequested(string translationId, string name)
 
     ColumnLayout {
         anchors.fill: parent
@@ -63,7 +65,10 @@ Panel {
                 onDeleteSongRequested: (songId, title) => root.deleteSongRequested(songId, title)
             }
 
-            LibBible { }
+            LibBible {
+                onBibleRequested: (query) => root.bibleRequested(query)
+                onDeleteTranslationRequested: (translationId, name) => root.deleteTranslationRequested(translationId, name)
+            }
             LibMedia { }
             LibQuick { }
             LibThemes { }

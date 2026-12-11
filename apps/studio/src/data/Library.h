@@ -64,6 +64,12 @@ public:
     QList<BibleVerse> verses(const QString &translationId, int book, int chapter, int fromVerse, int toVerse) const;
     int verseCount(const QString &translationId, int book, int chapter) const;
     QList<BibleVerse> searchVerses(const QString &translationId, const QString &text, int limit = 50) const;
+    // Versets de (chapterFrom, verseFrom) à (chapterTo, verseTo) compris, dans l'ordre ; verseFrom 0 :
+    // depuis le début du chapitre ; verseTo 0 : jusqu'à sa fin.
+    QList<BibleVerse> versesBetween(const QString &translationId, int book, int chapterFrom, int verseFrom, int chapterTo,
+                                    int verseTo) const;
+    // Nombre de versets de chaque chapitre du livre dans cette traduction (indice 0 : chapitre 1).
+    QList<int> chapterVerseCounts(const QString &translationId, int book) const;
 
     // --- Services -----------------------------------------------------------
     QList<ServiceSummary> services() const;
