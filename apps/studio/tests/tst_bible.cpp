@@ -6,6 +6,7 @@
 #include "app/BibleDesk.h"
 #include "app/StudioController.h"
 #include "content/Bible.h"
+#include "content/BuiltinThemes.h"
 #include "content/BibleSearch.h"
 #include "content/SlideBuilder.h"
 #include "data/Library.h"
@@ -501,6 +502,132 @@ private slots:
         QCOMPARE(m_desk->history().size(), 2);
         QCOMPARE(m_desk->history().at(0).toMap().value("reference").toString(), QString("Jean 3:16-17"));
         QCOMPARE(m_desk->history().at(1).toMap().value("reference").toString(), QString("Psaumes 23:1-2"));
+    }
+
+    void aPassageKeepsItsTranslationReferenceAndLayoutAndCanBeTakenUpAgain()
+    {
+        QVERIFY(m_studio->newService("Culte d'essai"));
+        m_desk->setOption("verseNumbers", false);
+        m_desk->setOption("themeId", themes::kLight);
+        m_desk->setQuery("Jean 3:16-17");
+        QVERIFY(m_desk->addToRundown().value("ok").toBool());
+        const ServiceItem added = m_document->service().items.at(0);
+        QCOMPARE(added.themeId, themes::kLight);                                 // le thème choisi pour ce passage
+        QCOMPARE(added.payload.value("translationId").toString(), m_french);
+        QCOMPARE(added.payload.value("layout").toObject().value("verseNumbers").toBool(), false);
+        QCOMPARE(added.payload.value("layout").toObject().value("themeId").toString(), themes::kLight);
+        QVariantMap info = m_studio->itemInfo(0);
+        QCOMPARE(info.value("reference").toString(), QString("Jean 3:16-17"));
+        QCOMPARE(info.value("abbreviation").toString(), QString("ESF"));
+        QCOMPARE(info.value("translationName").toString(), QString("Essai français"));
+        QCOMPARE(info.value("source").toString(), QString("Texte inventé pour les essais"));
+        QCOMPARE(info.value("rightsLabel").toString(), rightsStatusLabel("owned"));
+        QVERIFY(info.value("intact").toBool());
+        QCOMPARE(info.value("overflowing").toInt(), 0);
+
+        // Les réglages du poste changent ensuite : le passage du déroulé garde les siens.
+        m_desk->setOption("verseNumbers", true);
+        m_desk->setOption("themeId", QString());
+        QCOMPARE(m_document->service().items.at(0).payload.value("layout").toObject().value("verseNumbers").toBool(), false);
+
+        // Reprise : traduction, référence et options du passage reviennent dans l'espace Bible.
+        m_desk->setTranslationId(m_english);
+        m_desk->setQuery("ps 23");
+        const QVariantMap taken = m_desk->editItem(0);
+        QVERIFY2(taken.value("ok").toBool(), qPrintable(taken.value("message").toString()));
+        QCOMPARE(m_desk->translationId(), m_french);
+        QCOMPARE(m_desk->passage().value("reference").toString(), QString("Jean 3:16-17"));
+        QCOMPARE(m_desk->options().value("verseNumbers").toBool(), false);
+        QCOMPARE(m_desk->options().value("themeId").toString(), themes::kLight);
+        QCOMPARE(m_desk->editing().value("itemId").toString(), added.id);
+
+        // On allonge le passage et on change son thème, pour lui seul, puis on met à jour : une étape à annuler.
+        m_desk->extend(1);
+        m_desk->setOption("themeId", themes::kNight);
+        const QVariantMap applied = m_desk->applyEdit();
+        QVERIFY2(applied.value("ok").toBool(), qPrintable(applied.value("message").toString()));
+        QCOMPARE(applied.value("index").toInt(), 0);
+        QCOMPARE(m_document->service().items.size(), 1);
+        const ServiceItem updated = m_document->service().items.at(0);
+        QCOMPARE(updated.id, added.id);                                          // même élément, même place
+        QCOMPARE(updated.title, QString("Jean 3:16-18"));
+        QCOMPARE(updated.themeId, themes::kNight);
+        QVERIFY(m_desk->editing().isEmpty());
+        // Les réglages du poste reviennent : la reprise ne les a pas changés.
+        QCOMPARE(m_desk->options().value("verseNumbers").toBool(), true);
+        QCOMPARE(SlideBuilder::Options::fromJson(m_library->settingObject("bible.layout")).verseNumbers, true);
+        QVERIFY(m_studio->undo());
+        QCOMPARE(m_document->service().items.at(0).title, QString("Jean 3:16-17"));
+        QCOMPARE(m_document->service().items.at(0).themeId, themes::kLight);
+
+        // Un titre retouché à la main est gardé par la mise à jour.
+        QVERIFY(m_studio->setItemField(0, "title", "Lecture du jour"));
+        QVERIFY(m_desk->editItem(0).value("ok").toBool());
+        m_desk->extend(1);
+        QVERIFY(m_desk->applyEdit().value("ok").toBool());
+        QCOMPARE(m_document->service().items.at(0).title, QString("Lecture du jour"));
+        QCOMPARE(m_document->service().items.at(0).payload.value("reference").toString(), QString("Jean 3:16-18"));
+
+        // Un passage retiré du déroulé pendant sa reprise : c'est dit, et rien n'est ajouté en douce.
+        QVERIFY(m_desk->editItem(0).value("ok").toBool());
+        QVERIFY(m_studio->removeItem(0));
+        QVERIFY(!m_desk->applyEdit().value("ok").toBool());
+        QVERIFY(m_document->service().items.isEmpty());
+        QVERIFY(m_desk->editing().isEmpty());
+
+        // Seul un passage biblique se reprend.
+        QCOMPARE(m_studio->addAnnouncement("Accueil", "Bienvenue"), 0);
+        QVERIFY(!m_desk->editItem(0).value("ok").toBool());
+    }
+
+    void aNewThemeRelaysThePassageUnlessItWasRetouchedByHand()
+    {
+        QVERIFY(m_studio->newService("Culte d'essai"));
+        m_desk->setQuery("Jean 3:1-20");
+        QVERIFY(m_desk->addToRundown().value("ok").toBool());
+        const qsizetype before = m_document->service().items.at(0).slides.size();
+        const QString big = m_studio->duplicateTheme(themes::kNight, "Très gros");
+        QVERIFY(!big.isEmpty());
+        QVERIFY(m_studio->setThemeValue(big, "text.body.size", 150));
+
+        // Changer le thème d'un passage le redécoupe pour sa taille de texte, dans la même étape.
+        QVERIFY(m_studio->setItemField(0, "themeId", big));
+        QVERIFY(m_document->service().items.at(0).slides.size() > before);
+        QCOMPARE(m_studio->itemInfo(0).value("overflowing").toInt(), 0);
+        QVERIFY(m_studio->itemInfo(0).value("intact").toBool());
+        QVERIFY(m_studio->undo());
+        QCOMPARE(m_document->service().items.at(0).slides.size(), before);
+        QVERIFY(m_document->service().items.at(0).themeId.isEmpty());
+
+        // Retouché à la main : gardé tel quel ; l'inspecteur dit qu'il déborde, la remise en page est refusée.
+        Slide slide = m_document->service().items.at(0).slides.at(0);
+        QJsonArray objects = slide.content.value("objects").toArray();
+        QJsonObject body = objects.at(0).toObject();
+        body.insert("text", body.value("text").toString() + " (retouché)");
+        objects.replace(0, body);
+        slide.content.insert("objects", objects);
+        QVERIFY(m_document->updateSlide(0, 0, slide));
+        QVERIFY(!m_studio->itemInfo(0).value("intact").toBool());
+        QVERIFY(m_studio->setItemField(0, "themeId", big));
+        QCOMPARE(m_document->service().items.at(0).slides.size(), before);
+        QCOMPARE(m_document->service().items.at(0).themeId, big);
+        QVERIFY(m_studio->itemInfo(0).value("overflowing").toInt() > 0);
+        QVERIFY(!m_studio->reflowItem(0));
+    }
+
+    void theDeskSaysHowBigTheTextWillBeOnTheAudienceScreen()
+    {
+        m_desk->setQuery("Jean 3:16-18");
+        QVariantMap seen = m_desk->readability();
+        QCOMPARE(seen.value("size").toInt(), 78);
+        QVERIFY(seen.value("text").toString().contains("aucun écran"));
+        QCOMPARE(seen.value("overflowing").toInt(), 0);
+        m_desk->setOutputProbe([] { return BibleDesk::OutputScreen { "Projecteur d'essai", QSize(1280, 720) }; });
+        seen = m_desk->readability();
+        QCOMPARE(seen.value("sizeOnScreen").toInt(), 52);                       // 78 × 720 / 1080
+        QVERIFY(seen.value("text").toString().contains("Projecteur d'essai"));
+        m_desk->setQuery("");
+        QVERIFY(m_desk->readability().isEmpty());
     }
 
     void favoritesHistoryAndSettingsSurviveARestart()

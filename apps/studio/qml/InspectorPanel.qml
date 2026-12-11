@@ -11,6 +11,8 @@ Panel {
 
     title: qsTr("Inspecteur")
 
+    signal workspaceRequested(string name)
+
     readonly property int item: Live.selectedItem
     readonly property int slide: Live.selectedSlide
     // Live.revision figure dans les liaisons pour suivre chaque modification.
@@ -180,6 +182,75 @@ Panel {
                     text: qsTr("Lire en boucle")
                     checked: root.itemInfo.loop === true
                     onToggled: Studio.setItemField(root.item, "loop", checked)
+                }
+
+                // Un passage biblique : ce qu'il garde (traduction, référence, provenance) et s'il tient dans son thème.
+                ColumnLayout {
+                    objectName: "inspectorScripture"
+                    visible: root.itemInfo.kind === "bible"
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Caption { text: qsTr("Passage") }
+                    FullText {
+                        Layout.fillWidth: true
+                        text: (root.itemInfo.reference || "") + " · " + (root.itemInfo.translationName || root.itemInfo.abbreviation || "")
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBase
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    FullText {
+                        Layout.fillWidth: true
+                        text: qsTr("Source : %1 · conditions : %2")
+                                  .arg((root.itemInfo.source || "").length > 0 ? root.itemInfo.source : qsTr("non renseignée"))
+                                  .arg((root.itemInfo.license || "").length > 0 ? root.itemInfo.license : qsTr("non renseignées"))
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSmall
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "inspectorScriptureFit"
+                        Layout.fillWidth: true
+                        text: (root.itemInfo.overflowing || 0) > 0
+                              ? qsTr("%n diapositive(s) trop pleine(s) pour ce thème : le texte y serait réduit.", "", root.itemInfo.overflowing)
+                              : qsTr("Chaque diapositive tient à la taille du texte du thème.")
+                        color: (root.itemInfo.overflowing || 0) > 0 ? Theme.warn : Theme.textDim
+                        font.pixelSize: Theme.fontSmall
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        LButton {
+                            objectName: "inspectorBibleEditButton"
+                            Layout.fillWidth: true
+                            text: qsTr("Reprendre…")
+                            hint: qsTr("Rouvre ce passage dans l'espace Bible avec sa traduction, sa référence et sa mise en page")
+                            enabled: root.itemInfo.translationInstalled === true
+                            disabledReason: qsTr("La traduction de ce passage n'est plus installée sur ce poste")
+                            onClicked: {
+                                const result = Bible.editItem(root.item)
+                                if (result.ok)
+                                    root.workspaceRequested("bible")
+                            }
+                        }
+                        LButton {
+                            objectName: "inspectorReflowButton"
+                            Layout.fillWidth: true
+                            text: qsTr("Remettre en page")
+                            hint: qsTr("Redécoupe le passage pour la taille de texte de son thème ; une étape à annuler")
+                            enabled: root.itemInfo.intact === true && root.itemInfo.translationInstalled === true
+                            disabledReason: root.itemInfo.intact !== true
+                                            ? qsTr("Diapositives retouchées à la main : reprenez le passage dans l'espace Bible pour le refaire")
+                                            : qsTr("La traduction de ce passage n'est plus installée sur ce poste")
+                            onClicked: Studio.reflowItem(root.item)
+                        }
+                    }
                 }
 
                 Caption { visible: root.itemInfo.kind === "countdown"; text: qsTr("Durée du compte à rebours (secondes)") }

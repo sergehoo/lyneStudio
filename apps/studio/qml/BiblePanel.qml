@@ -98,7 +98,7 @@ Panel {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 8
+        spacing: 6
 
         // --- La demande ------------------------------------------------------------------
         RowLayout {
@@ -160,6 +160,7 @@ Panel {
 
         // --- Vues ----------------------------------------------------------------------------
         Flow {
+            id: viewsFlow
             Layout.fillWidth: true
             spacing: 6
 
@@ -299,9 +300,41 @@ Panel {
                             }
                         }
 
+                        Row {
+                            spacing: 6
+
+                            Text {
+                                height: 28
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Thème")
+                                color: Theme.text
+                                font.pixelSize: Theme.fontBase
+                            }
+                            LComboBox {
+                                objectName: "bibleThemeBox"
+                                width: 210
+                                textRole: "name"
+                                valueRole: "themeId"
+                                model: {
+                                    const rows = [{ themeId: "", name: qsTr("Thème du service") }]
+                                    for (let i = 0; i < Studio.themes.count; ++i) {
+                                        const theme = Studio.themes.get(i)
+                                        rows.push({ themeId: theme.themeId, name: theme.name })
+                                    }
+                                    return rows
+                                }
+                                readonly property string wanted: Bible.options.themeId || ""
+                                onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                                onModelChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                                onActivated: Bible.setOption("themeId", currentValue)
+                            }
+                        }
+
                         Text {
                             width: 280
-                            text: qsTr("Un verset trop long pour une diapositive est découpé en fin de phrase. Ces réglages valent pour les prochains passages ajoutés.")
+                            text: (Bible.editing.itemId ? qsTr("Ces réglages valent pour le passage repris seulement. ")
+                                                        : qsTr("Ces réglages valent pour les prochains passages ajoutés. "))
+                                  + qsTr("Chaque diapositive est remplie à la taille du texte du thème, sans jamais le réduire ; un verset trop long est découpé en fin de phrase.")
                             color: Theme.textDim
                             font.pixelSize: Theme.fontSmall
                             wrapMode: Text.WordWrap
@@ -311,6 +344,7 @@ Panel {
             }
 
             LCheck {
+                id: everywhereBox
                 objectName: "bibleEverywhereBox"
                 visible: Studio.translations.count > 1
                 height: 26
@@ -318,6 +352,25 @@ Panel {
                 font.pixelSize: Theme.fontSmall
                 checked: Bible.searchEverywhere
                 onToggled: Bible.searchEverywhere = checked
+            }
+
+            // La traduction lue : ses droits, sa source et ses conditions d'usage, telles que déclarées à l'import.
+            // Elle prend la place qui reste au bout de la rangée, ou une rangée à elle si cette place est trop étroite.
+            FullText {
+                objectName: "bibleProvenance"
+                readonly property Item lastCommand: everywhereBox.visible ? everywhereBox : layoutButton
+                readonly property real room: viewsFlow.width - lastCommand.x - lastCommand.width - viewsFlow.spacing
+                width: room >= 220 ? room : viewsFlow.width
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+                visible: root.hasTranslation && (Bible.translation.name || "").length > 0
+                text: qsTr("Droits : %1 · source : %2 · conditions : %3")
+                          .arg(Bible.translation.rightsLabel || "")
+                          .arg((Bible.translation.source || "").length > 0 ? Bible.translation.source : qsTr("non renseignée"))
+                          .arg((Bible.translation.license || "").length > 0 ? Bible.translation.license : qsTr("non renseignées"))
+                color: Bible.translation.rightsStatus === "unknown" ? Theme.warn : Theme.textDim
+                font.pixelSize: Theme.fontSmall
+                elide: Text.ElideRight
             }
         }
 
@@ -568,6 +621,17 @@ Panel {
                                 text: qsTr("%n verset(s)", "", root.passage.verseCount || 0) + " · " + qsTr("%n diapositive(s)", "", Bible.previewSlides.length)
                                 color: Theme.textDim
                                 font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+
+                            FullText {
+                                objectName: "bibleReadability"
+                                Layout.fillWidth: true
+                                text: Bible.readability.text || ""
+                                color: (Bible.readability.overflowing || 0) > 0 ? Theme.warn : Theme.textDim
+                                font.pixelSize: 10
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 4
                                 elide: Text.ElideRight
                             }
 
@@ -882,6 +946,51 @@ Panel {
             wrapMode: Text.WordWrap
         }
 
+        // --- Reprise d'un passage du déroulé ----------------------------------------------------------
+        Rectangle {
+            objectName: "bibleEditBanner"
+            Layout.fillWidth: true
+            visible: (Bible.editing.itemId || "").length > 0
+            implicitHeight: editRow.implicitHeight + 12
+            radius: Theme.radius
+            color: Qt.rgba(Theme.preview.r, Theme.preview.g, Theme.preview.b, 0.14)
+            border.width: 1
+            border.color: Theme.preview
+
+            RowLayout {
+                id: editRow
+                anchors.fill: parent
+                anchors.margins: 6
+                spacing: 6
+
+                FullText {
+                    Layout.fillWidth: true
+                    text: qsTr("Reprise de « %1 » : modifiez la référence, la traduction ou la mise en page, puis mettez à jour l'élément du déroulé.").arg(Bible.editing.title || "")
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSmall
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                LButton {
+                    objectName: "bibleApplyEditButton"
+                    text: qsTr("Mettre à jour l'élément")
+                    hint: qsTr("Remplace le passage repris dans le déroulé, à la même place ; une étape à annuler")
+                    primary: enabled
+                    accent: Theme.preview
+                    enabled: root.isPassage
+                    disabledReason: root.noPassageReason
+                    onClicked: root.tell(Bible.applyEdit())
+                }
+                LButton {
+                    objectName: "bibleCancelEditButton"
+                    text: qsTr("Abandonner")
+                    hint: qsTr("Laisse l'élément du déroulé tel qu'il était et rend les réglages habituels")
+                    onClicked: Bible.cancelEdit()
+                }
+            }
+        }
+
         // --- Navigation et envoi --------------------------------------------------------------------
         Flow {
             Layout.fillWidth: true
@@ -930,7 +1039,7 @@ Panel {
             LButton {
                 objectName: "bibleAddButton"
                 text: qsTr("Ajouter au déroulé")
-                hint: qsTr("Place le passage après l'élément sélectionné du déroulé (Entrée)")
+                hint: qsTr("Place le passage après l'élément sélectionné du déroulé et le montre dans l'aperçu, hors antenne (Entrée)")
                 primary: enabled
                 accent: Theme.preview
                 enabled: root.isPassage && Live.serviceOpen

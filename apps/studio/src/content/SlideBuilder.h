@@ -3,6 +3,8 @@
 #include "content/Bible.h"
 #include "data/Model.h"
 
+#include <functional>
+
 namespace lyne {
 
 // Fabrique les éléments de déroulé et leurs diapositives à partir des
@@ -26,6 +28,12 @@ struct Options {
     bool verseLineBreaks = false;  // chaque verset commence sur une nouvelle ligne
     bool showReference = true;     // référence en légende
     bool showAbbreviation = true;  // sigle de la traduction après la référence
+    QString themeId;               // thème du passage ; vide : celui du service
+
+    // Mesure facultative (TextFit::scriptureFitter) : « ce corps tient-il sur une diapositive à la taille du
+    // thème ? ». Fournie, elle remplace la limite en caractères : chaque diapositive est remplie autant que le
+    // thème le permet, sans que le rendu ait à réduire le texte. Jamais enregistrée.
+    std::function<bool(const QString &)> fits;
 
     QJsonObject toJson() const;
     static Options fromJson(const QJsonObject &object);
@@ -34,6 +42,11 @@ struct Options {
 // Découpe un texte trop long pour une diapositive, de préférence après une fin de phrase, sinon après
 // une virgule, sinon entre deux mots. Un texte qui tient est rendu tel quel.
 QStringList splitLongText(const QString &text, int maxChars);
+
+// Découpe un texte en morceaux qui tiennent chacun selon `fits` (le premier précédé de `firstPrefix`),
+// coupés de préférence en fin de phrase, sinon après une virgule, sinon entre deux mots, et de longueurs
+// voisines : pas de dernier morceau de trois mots.
+QStringList splitToFit(const QString &text, const QString &firstPrefix, const std::function<bool(const QString &)> &fits);
 
 // --- Diapositives ----------------------------------------------------------
 QList<Slide> songSlides(const Song &song, const Options &options = {});

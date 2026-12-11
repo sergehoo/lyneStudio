@@ -5,6 +5,9 @@
 #include "content/SlideBuilder.h"
 
 #include <QObject>
+#include <QSize>
+
+#include <functional>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -52,6 +55,10 @@ class BibleDesk : public QObject
     Q_PROPERTY(QVariantList history READ history NOTIFY shelvesChanged)
     Q_PROPERTY(QVariantList favorites READ favorites NOTIFY shelvesChanged)
     Q_PROPERTY(bool favorite READ isFavorite NOTIFY shelvesChanged)
+    // Lisibilité du passage affiché : taille du texte sur la scène et sur l'écran de l'Assemblée.
+    Q_PROPERTY(QVariantMap readability READ readability NOTIFY resultChanged)
+    // Passage du déroulé repris pour être modifié : { itemId, title } ; vide sinon.
+    Q_PROPERTY(QVariantMap editing READ editing NOTIFY editingChanged)
 
 public:
     BibleDesk(Library *library, StudioController *studio, LiveSession *live, QObject *parent = nullptr);
@@ -102,6 +109,23 @@ public:
     // Ajoute le passage juste après l'élément à l'antenne et l'y envoie : un seul geste.
     Q_INVOKABLE QVariantMap sendLive();
 
+    // --- Reprendre un passage du déroulé ---------------------------------------------------------
+    // Rouvre ici le passage d'un élément avec sa traduction, sa référence et ses options (thème compris).
+    // Les réglages faits pendant la reprise ne valent que pour lui. { ok, message }
+    Q_INVOKABLE QVariantMap editItem(int index);
+    // Remplace l'élément repris par le passage affiché, en une étape à annuler ; fin de la reprise.
+    Q_INVOKABLE QVariantMap applyEdit();
+    Q_INVOKABLE void cancelEdit();
+    QVariantMap editing() const;
+
+    // L'écran où passe l'Assemblée, pour dire à quelle taille réelle le texte sera vu.
+    struct OutputScreen {
+        QString name;
+        QSize pixels;
+    };
+    void setOutputProbe(std::function<OutputScreen()> probe) { m_outputProbe = std::move(probe); }
+    QVariantMap readability() const;
+
     // --- Historique et favoris ------------------------------------------------------------------
     QVariantList history() const { return m_history; }
     QVariantList favorites() const { return m_favorites; }
@@ -123,6 +147,7 @@ signals:
     void searchChanged();
     void optionsChanged();
     void shelvesChanged();
+    void editingChanged();
 
 private:
     void refresh();
@@ -165,6 +190,10 @@ private:
     bool m_searchEverywhere = false;
 
     QVariantMap m_options;
+    QString m_editingId;              // élément repris
+    QString m_editingTitle;
+    QVariantMap m_savedOptions;       // réglages d'avant la reprise, rendus à la fin
+    std::function<OutputScreen()> m_outputProbe;
     QVariantList m_history;
     QVariantList m_favorites;
 };

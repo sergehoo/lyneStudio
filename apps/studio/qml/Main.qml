@@ -599,6 +599,7 @@ ApplicationWindow {
                 collapseGlyph: "›"
                 collapseHint: qsTr("Replier l'inspecteur")
                 onCollapseRequested: window.inspectorChoice = 2
+                onWorkspaceRequested: (name) => window.workspace = name
             }
         }
 

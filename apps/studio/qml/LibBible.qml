@@ -90,6 +90,8 @@ Item {
                 required property int bookCount
                 required property string rights
                 required property string rightsLabel
+                required property string source
+                required property string license
 
                 readonly property bool current: Bible.translationId === translationId
 
@@ -138,6 +140,25 @@ Item {
                             color: row.rights === "unknown" ? Theme.warn : Theme.textDim
                             font.pixelSize: Theme.fontSmall
                             wrapMode: Text.Wrap
+                        }
+                        // Source et conditions d'usage, telles que déclarées dans le fichier importé.
+                        FullText {
+                            Layout.fillWidth: true
+                            text: qsTr("Source : %1").arg(row.source.length > 0 ? row.source : qsTr("non renseignée"))
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                        FullText {
+                            Layout.fillWidth: true
+                            text: qsTr("Conditions : %1").arg(row.license.length > 0 ? row.license : qsTr("non renseignées"))
+                            color: row.license.length > 0 ? Theme.textDim : Theme.warn
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
                         }
                     }
 

@@ -12,7 +12,9 @@
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
 #include "presentation/SlideResolver.h"
+#include "presentation/TextFit.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
@@ -75,7 +77,7 @@ StudioController::StudioController(Library *library, ServiceDocument *document, 
                QStringLiteral("themeId"), this)
     , m_translations({ QStringLiteral("translationId"), QStringLiteral("name"), QStringLiteral("abbreviation"),
                        QStringLiteral("language"), QStringLiteral("verseCount"), QStringLiteral("bookCount"),
-                       QStringLiteral("rights"), QStringLiteral("rightsLabel") },
+                       QStringLiteral("rights"), QStringLiteral("rightsLabel"), QStringLiteral("source"), QStringLiteral("license") },
                      QStringLiteral("translationId"), this)
     , m_importer(library, this)
 {
@@ -287,6 +289,8 @@ void StudioController::refreshTranslations()
         row.insert(QStringLiteral("bookCount"), int(translation.books.size()));
         row.insert(QStringLiteral("rights"), translation.provenance.rightsStatus);
         row.insert(QStringLiteral("rightsLabel"), rightsStatusLabel(translation.provenance.rightsStatus));
+        row.insert(QStringLiteral("source"), translation.provenance.source);
+        row.insert(QStringLiteral("license"), translation.provenance.license);
         rows.append(row);
     }
     m_translations.sync(rows);
@@ -588,7 +592,105 @@ int StudioController::addScripture(const QString &translationId, const QString &
         return -1;
     }
     const SlideBuilder::Options layout = SlideBuilder::Options::fromJson(m_library->settingObject(QStringLiteral("bible.layout")));
-    return addItemAndSelect(SlideBuilder::scriptureItem(translation, parsed.passage, verses, layout));
+    return addItemAndSelect(buildScripture(translation, parsed.passage, verses, layout));
+}
+
+namespace {
+
+// Empreinte du texte des diapositives : différente dès qu'on en a retouché une à la main.
+QString slidesDigest(const QList<Slide> &slides)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    for (const Slide &slide : slides) {
+        for (const QJsonValue &value : slide.content.value(QStringLiteral("objects")).toArray()) {
+            const QJsonObject object = value.toObject();
+            hash.addData(object.value(QStringLiteral("role")).toString().toUtf8());
+            hash.addData(QByteArrayView("\x1f"));
+            hash.addData(object.value(QStringLiteral("text")).toString().toUtf8());
+            hash.addData(QByteArrayView("\x1e"));
+        }
+        hash.addData(QByteArrayView("\x1d"));
+    }
+    return QString::fromLatin1(hash.result().toHex().left(16));
+}
+
+}  // namespace
+
+ServiceItem StudioController::buildScripture(const BibleTranslation &translation, const BiblePassage &passage,
+                                             const QList<BibleVerse> &verses, const SlideBuilder::Options &options) const
+{
+    ServiceItem probe;
+    probe.kind = QStringLiteral("bible");
+    probe.themeId = options.themeId;
+    SlideBuilder::Options measured = options;
+    measured.fits = TextFit::scriptureFitter(m_live->themeStyleFor(probe), options);
+    ServiceItem item = SlideBuilder::scriptureItem(translation, passage, verses, measured);
+    item.themeId = options.themeId;
+    item.payload.insert(QStringLiteral("translationName"), translation.name);
+    item.payload.insert(QStringLiteral("source"), translation.provenance.source);
+    item.payload.insert(QStringLiteral("license"), translation.provenance.license);
+    item.payload.insert(QStringLiteral("slidesDigest"), slidesDigest(item.slides));
+    item.payload.insert(QStringLiteral("generatedTitle"), item.title);
+    return item;
+}
+
+bool StudioController::reflowScripture(ServiceItem *item, QString *error) const
+{
+    const auto fail = [error](const QString &text) {
+        if (error)
+            *error = text;
+        return false;
+    };
+    if (item->kind != QLatin1String("bible"))
+        return fail(tr("Cet élément n'est pas un passage biblique."));
+    const QJsonObject payload = item->payload;
+    if (payload.value(QStringLiteral("slidesDigest")).toString() != slidesDigest(item->slides))
+        return fail(tr("Les diapositives de ce passage ont été retouchées à la main : elles ne sont pas remises en page. "
+                       "Reprenez le passage dans l'espace Bible pour le refaire."));
+    const BibleTranslation translation = m_library->translation(payload.value(QStringLiteral("translationId")).toString());
+    if (translation.id.isEmpty())
+        return fail(tr("La traduction de ce passage n'est plus installée sur ce poste."));
+    const BiblePassageParse parsed = parseBiblePassage(payload.value(QStringLiteral("reference")).toString());
+    const QList<BibleVerse> verses = parsed.error.isEmpty() ? BibleDesk::versesOf(m_library, translation.id, parsed.passage)
+                                                            : QList<BibleVerse>();
+    if (verses.isEmpty())
+        return fail(tr("Le passage « %1 » est introuvable dans la traduction %2.")
+                        .arg(payload.value(QStringLiteral("reference")).toString(), translation.abbreviation));
+    SlideBuilder::Options options = SlideBuilder::Options::fromJson(payload.value(QStringLiteral("layout")).toObject());
+    options.themeId = item->themeId;
+    const ServiceItem rebuilt = buildScripture(translation, parsed.passage, verses, options);
+    // Le titre, les notes et le reste de l'élément sont gardés ; seules les diapositives et leur empreinte changent.
+    item->slides = rebuilt.slides;
+    QJsonObject layout = payload.value(QStringLiteral("layout")).toObject();
+    layout.insert(QStringLiteral("themeId"), item->themeId);
+    item->payload.insert(QStringLiteral("layout"), layout);
+    item->payload.insert(QStringLiteral("slidesDigest"), rebuilt.payload.value(QStringLiteral("slidesDigest")));
+    return true;
+}
+
+bool StudioController::replaceItem(int index, const ServiceItem &item, const QString &description)
+{
+    return m_document->updateItem(index, item, description);
+}
+
+QString StudioController::lastDocumentError() const
+{
+    return m_document->lastError();
+}
+
+bool StudioController::reflowItem(int index)
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size())
+        return report(false, tr("Élément introuvable dans le déroulé."));
+    ServiceItem item = items.at(index);
+    QString error;
+    if (!reflowScripture(&item, &error))
+        return report(false, error);
+    if (!m_document->updateItem(index, item, tr("Remettre en page « %1 »").arg(item.title)))
+        return report(false, m_document->lastError());
+    emit notice(QStringLiteral("info"), tr("« %1 » remis en page pour son thème : %n diapositive(s).", "", int(item.slides.size())).arg(item.title));
+    return true;
 }
 
 // --- Titres animés ------------------------------------------------------------------------------------
@@ -730,6 +832,10 @@ bool StudioController::setItemField(int index, const QString &field, const QVari
         item.notes = value.toString();
     } else if (field == QLatin1String("themeId")) {
         item.themeId = value.toString();
+        // Un passage biblique se redécoupe pour la taille de texte de son nouveau thème, dans la même étape ;
+        // s'il a été retouché à la main, il garde ses diapositives et l'inspecteur dit s'il déborde.
+        if (item.kind == QLatin1String("bible"))
+            reflowScripture(&item);
     } else if (field == QLatin1String("durationSec")) {
         item.durationSec = qMax(0, value.toInt());
     } else if (field == QLatin1String("autoplay") || field == QLatin1String("loop")) {
@@ -779,6 +885,16 @@ QVariantMap StudioController::itemInfo(int index) const
     info.insert(QStringLiteral("mediaKind"), item.payload.value(QStringLiteral("mediaKind")).toString());
     const QString rights = item.payload.value(QStringLiteral("rightsStatus")).toString();
     info.insert(QStringLiteral("rightsLabel"), rights.isEmpty() ? QString() : rightsStatusLabel(rights));
+    if (item.kind == QLatin1String("bible")) {
+        // Ce que le passage garde : traduction, référence, provenance ; et s'il tient dans son thème actuel.
+        const QJsonObject &payload = item.payload;
+        for (const char *key : { "translationId", "translationName", "abbreviation", "reference", "source", "license" })
+            info.insert(QLatin1String(key), payload.value(QLatin1String(key)).toString());
+        info.insert(QStringLiteral("rights"), rights);
+        info.insert(QStringLiteral("translationInstalled"), !m_library->translation(payload.value(QStringLiteral("translationId")).toString()).id.isEmpty());
+        info.insert(QStringLiteral("intact"), payload.value(QStringLiteral("slidesDigest")).toString() == slidesDigest(item.slides));
+        info.insert(QStringLiteral("overflowing"), TextFit::overflowingSlides(item.slides, m_live->themeStyleFor(item)));
+    }
     return info;
 }
 

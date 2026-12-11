@@ -51,13 +51,13 @@ Un verset vide est accepté et ignoré à l'affichage. Une traduction partielle 
 ## Ce que fait l'import
 
 - Le fichier est validé en entier avant toute écriture : une erreur n'importe rien et dit où elle se trouve (« Jean, chapitre 3 : une liste de versets est attendue »).
-- Les versets sont enregistrés dans la base locale. La recherche par mots parcourt le texte de la traduction choisie.
-- À l'ajout au déroulé, un passage est découpé à raison de deux versets par diapositive (moins si le texte est long).
-- Une référence se saisit librement : `Jean 3:16-18`, `Jn 3.16`, `1 Co 13`, `Ps 23` (chapitre entier). Un passage hors de la traduction importée est refusé avec le motif.
+- Les versets sont enregistrés dans la base locale. La recherche par mots parcourt le texte de la traduction choisie (ou de toutes), sans Internet ; sa rapidité est [mesurée sur un corpus de référence](../performance/bible-recherche.md).
+- `name`, `source`, `license` et `rightsStatus` sont affichés dans l'onglet Bible de la bibliothèque, dans l'espace Bible et, pour chaque passage du déroulé, dans l'inspecteur.
+- À l'ajout au déroulé, un passage est découpé selon les réglages choisis (versets par diapositive au plus, un verset par ligne…) et la taille du texte de son thème : chaque diapositive tient sans réduction du texte ; un verset trop long est coupé en fin de phrase.
+- Une référence se saisit librement : `Jean 3:16-18`, `Jn 3.16`, `John 3:16-4:2`, `1 Co 13:4-7, 13`, `Ps 23` (chapitre entier). Un passage hors de la traduction importée est refusé avec le motif.
 
 ## Limites
 
-- Une référence couvre un seul chapitre ; pas encore de passage à cheval sur deux chapitres.
 - Pas de mise en forme dans les versets (italique, notes, titres de section).
 - Seul le canon de 66 livres est reconnu ; les livres deutérocanoniques ne sont pas pris en charge.
 - Aucun convertisseur depuis d'autres formats (OSIS XML, USFM, Zefania) n'est fourni.

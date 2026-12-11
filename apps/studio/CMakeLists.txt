@@ -76,7 +76,9 @@ set(LYNE_CORE_SOURCES
     src/presentation/MotionGuard.h
     src/presentation/MotionGuard.cpp
     src/presentation/SlideResolver.h
+    src/presentation/TextFit.h
     src/presentation/SlideResolver.cpp
+    src/presentation/TextFit.cpp
     src/presentation/ServiceDocument.h
     src/presentation/ServiceDocument.cpp
     src/presentation/LiveSession.h

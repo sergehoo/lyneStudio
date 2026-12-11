@@ -31,6 +31,7 @@ if(LYNE_BUILD_SIMULATORS)
 endif()
 
 add_subdirectory(apps/studio)
+add_subdirectory(apps/studio/bench)
 
 if(LYNE_BUILD_TESTS)
     enable_testing()

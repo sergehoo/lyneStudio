@@ -123,6 +123,7 @@ QJsonObject Options::toJson() const
         { QStringLiteral("verseLineBreaks"), verseLineBreaks },
         { QStringLiteral("showReference"), showReference },
         { QStringLiteral("showAbbreviation"), showAbbreviation },
+        { QStringLiteral("themeId"), themeId },
     };
 }
 
@@ -135,6 +136,7 @@ Options Options::fromJson(const QJsonObject &object)
     options.verseLineBreaks = object.value(QStringLiteral("verseLineBreaks")).toBool(options.verseLineBreaks);
     options.showReference = object.value(QStringLiteral("showReference")).toBool(options.showReference);
     options.showAbbreviation = object.value(QStringLiteral("showAbbreviation")).toBool(options.showAbbreviation);
+    options.themeId = object.value(QStringLiteral("themeId")).toString();
     return options;
 }
 
@@ -175,6 +177,118 @@ QStringList splitLongText(const QString &text, int maxChars)
     return parts;
 }
 
+namespace {
+
+// Où couper avant `limit` (exclu), en partant de `start` : fin de phrase, sinon virgule, sinon espace ;
+// jamais avant `earliest`. -1 s'il n'y a aucun espace.
+qsizetype bestCut(const QString &whole, qsizetype start, qsizetype earliest, qsizetype limit)
+{
+    qsizetype sentence = -1;
+    qsizetype clause = -1;
+    qsizetype space = -1;
+    for (qsizetype i = qMax(start + 1, earliest); i < limit && i < whole.size(); ++i) {
+        if (!whole.at(i).isSpace())
+            continue;
+        space = i;
+        const QChar before = whole.at(i - 1);
+        if (before == QLatin1Char('.') || before == QLatin1Char('!') || before == QLatin1Char('?') || before == QLatin1Char(';')
+            || before == QLatin1Char(':') || before == QChar(0x00BB))
+            sentence = i;
+        else if (before == QLatin1Char(','))
+            clause = i;
+    }
+    return sentence >= 0 ? sentence : (clause >= 0 ? clause : space);
+}
+
+// Le plus long début de whole[start…] qui tient, coupé entre deux mots : position de fin (exclue).
+qsizetype longestFitting(const QString &whole, qsizetype start, const QString &prefix,
+                         const std::function<bool(const QString &)> &fits)
+{
+    QList<qsizetype> ends;   // fins de mots candidates
+    for (qsizetype i = start + 1; i < whole.size(); ++i) {
+        if (whole.at(i).isSpace() && !whole.at(i - 1).isSpace())
+            ends << i;
+    }
+    ends << whole.size();
+    // Recherche dichotomique : la mesure est monotone en longueur.
+    qsizetype low = 0;
+    qsizetype high = ends.size() - 1;
+    qsizetype best = -1;
+    while (low <= high) {
+        const qsizetype middle = (low + high) / 2;
+        if (fits(prefix + whole.mid(start, ends.at(middle) - start))) {
+            best = middle;
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return best >= 0 ? ends.at(best) : ends.constFirst();   // un seul mot démesuré : il part seul
+}
+
+void skipSpaces(const QString &whole, qsizetype *start)
+{
+    while (*start < whole.size() && whole.at(*start).isSpace())
+        ++*start;
+}
+
+}  // namespace
+
+QStringList splitToFit(const QString &text, const QString &firstPrefix, const std::function<bool(const QString &)> &fits)
+{
+    const QString whole = text.simplified();
+    if (!fits || fits(firstPrefix + whole))
+        return { whole };
+
+    // 1. Au plus serré : combien de morceaux faut-il ?
+    QStringList greedy;
+    qsizetype start = 0;
+    while (start < whole.size()) {
+        const QString prefix = greedy.isEmpty() ? firstPrefix : QString();
+        if (fits(prefix + whole.mid(start))) {
+            greedy << whole.mid(start).trimmed();
+            break;
+        }
+        const qsizetype limit = longestFitting(whole, start, prefix, fits);
+        qsizetype cut = bestCut(whole, start, start + (limit - start) / 2, limit + 1);
+        if (cut < 0 || cut <= start)
+            cut = limit;
+        greedy << whole.mid(start, cut - start).trimmed();
+        start = cut;
+        skipSpaces(whole, &start);
+    }
+    if (greedy.size() < 2)
+        return greedy;
+
+    // 2. Même nombre de morceaux, de longueurs voisines : chaque coupe vise une part égale du reste,
+    //    à la meilleure ponctuation proche. Si un morceau ne tient pas, on garde le découpage serré.
+    QStringList balanced;
+    start = 0;
+    for (qsizetype remaining = greedy.size(); remaining > 0; --remaining) {
+        const QString prefix = balanced.isEmpty() ? firstPrefix : QString();
+        if (remaining == 1) {
+            balanced << whole.mid(start).trimmed();
+            break;
+        }
+        const qsizetype target = start + (whole.size() - start) / remaining;
+        const qsizetype limit = qMin(longestFitting(whole, start, prefix, fits), whole.size());
+        const qsizetype reach = qMin(limit + 1, target + (target - start) / 4);
+        qsizetype cut = bestCut(whole, start, target - (target - start) / 4, reach);
+        if (cut < 0 || cut <= start)
+            cut = bestCut(whole, start, start + 1, qMin(limit + 1, target + 1));
+        if (cut < 0 || cut <= start)
+            return greedy;
+        balanced << whole.mid(start, cut - start).trimmed();
+        start = cut;
+        skipSpaces(whole, &start);
+    }
+    for (qsizetype i = 0; i < balanced.size(); ++i) {
+        if (!fits((i == 0 ? firstPrefix : QString()) + balanced.at(i)))
+            return greedy;
+    }
+    return balanced;
+}
+
 QList<Slide> scriptureSlides(const BibleTranslation &translation, const QList<BibleVerse> &verses, const Options &options)
 {
     QList<Slide> slides;
@@ -193,7 +307,40 @@ QList<Slide> scriptureSlides(const BibleTranslation &translation, const QList<Bi
         slides.append(makeSlide(QStringLiteral("scripture"), formatVerseRange(first, last, &translation) + suffix, objects));
     };
 
+    const auto numbered = [&](const BibleVerse &verse) {
+        return options.verseNumbers ? QStringLiteral("%1 %2").arg(verse.verse).arg(verse.text) : verse.text;
+    };
+
     int index = 0;
+    if (options.fits) {
+        // Mesuré : chaque diapositive prend autant de versets que le thème en loge à sa taille, sans dépasser
+        // le nombre choisi ; un verset qui ne tient pas seul est découpé en morceaux équilibrés.
+        while (index < verses.size()) {
+            const BibleVerse &head = verses.at(index);
+            if (!options.fits(numbered(head))) {
+                const QString prefix = options.verseNumbers ? QStringLiteral("%1 ").arg(head.verse) : QString();
+                const QStringList pieces = splitToFit(head.text, prefix, options.fits);
+                for (qsizetype piece = 0; piece < pieces.size(); ++piece)
+                    append((piece == 0 ? prefix : QString()) + pieces.at(piece), head, head,
+                           pieces.size() > 1 ? QStringLiteral(" (%1/%2)").arg(piece + 1).arg(pieces.size()) : QString());
+                ++index;
+                continue;
+            }
+            QStringList parts { numbered(head) };
+            const int firstIndex = index++;
+            while (index < verses.size() && parts.size() < perSlide) {
+                QStringList candidate = parts;
+                candidate << numbered(verses.at(index));
+                if (!options.fits(candidate.join(joint)))
+                    break;
+                parts = candidate;
+                ++index;
+            }
+            append(parts.join(joint), verses.at(firstIndex), verses.at(index - 1), {});
+        }
+        return slides;
+    }
+
     while (index < verses.size()) {
         const BibleVerse &head = verses.at(index);
         // Un verset trop long pour une diapositive est découpé, de préférence en fin de phrase.

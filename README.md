@@ -12,6 +12,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | --- | --- |
 | Services, déroulé, annulation, enregistrement automatique, reprise après redémarrage | Fait, vérifié |
 | Chants (import texte), Bible (import d'une traduction autorisée), annonces, comptes à rebours | Fait, vérifié avec des contenus d'exemple originaux |
+| Bible de régie : passage découpé à la taille réelle du texte du thème (jamais réduit), thème par passage, reprise et mise à jour d'un passage du déroulé, droits, source et conditions affichés ; recherche mesurée sur un corpus de référence publié — [mesures](docs/performance/bible-recherche.md) | Fait ; mesure faite sur ce Mac (M4) avec un corpus généré, aucune traduction réelle mesurée |
 | Médias : import avec test de décodage, média manquant signalé, conversion hors direct si `ffmpeg` est présent ; vignettes, fiche détaillée, dossiers, aperçu hors antenne, listes de lecture enchaînées ; Ajuster / Remplir / Étirer / Remplir avec flou avec cadrage et zoom ; point d'entrée, timeline, reprise, boucle, fin de clip (noir, image gardée, suivant) | Fait, vérifié sur ce poste avec les échantillons synthétiques — lecture jugée sur l'image réelle de la sortie (écran virtuel) |
 | Éditeur de diapositive : inspecteur, scène où les objets (texte, forme, image, vidéo) se déplacent, se redimensionnent, se dupliquent et se retirent à la souris et au clavier ; retouches de la diapositive au programme gardées hors antenne jusqu'à « Appliquer au direct » ; aperçu comparé à l'image réelle de la sortie ; reprise après arrêt brutal ; fonds (couleur, dégradé, image, vidéo en boucle, cadrage, opacité, assombrissement), thèmes, raccourcis personnalisables | Fait, vérifié par les tests et par un parcours de clics **simulés** dans la vraie fenêtre — aucune main humaine n'a encore fait ces gestes |
 | Régie : zones nommées ; « EN DIRECT » seulement quand la sortie de l'Assemblée affiche réellement (confirmation du moteur), sinon « AU PROGRAMME » avec la raison, partout le même état (déroulé, moniteurs, barre d'état, journal, télécommande) ; salle et streaming distincts ; textes coupés lisibles au survol ; commandes désactivées qui disent pourquoi, espace Bible, titres animés avec repli statique, onglet Contenus (favoris, mots-clés, provenance) | Fait, vérifié de la même façon, avec des contenus d'exemple originaux ; le repli statique des animations n'a jamais eu à se déclencher sur ce Mac |
@@ -61,7 +62,7 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (29 suites, 371 cas, environ une minute) :
+Tests de Lyne Studio (30 suites, 377 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -107,7 +108,7 @@ services/
   ai/              transcription et suggestions — Phase 3
 tools/
   simulators/      simulateur OBS, écran virtuel macOS
-  selftest-macos.sh, sync-e2e.sh, admin-e2e.sh, dev-admin.sh, dev-postgres.sh, check-source.sh, make-samples.sh, make-bible-sample.py, make-remote-icons.py
+  selftest-macos.sh, sync-e2e.sh, admin-e2e.sh, dev-admin.sh, dev-postgres.sh, check-source.sh, make-samples.sh, make-bible-sample.py, make-bible-corpus.py, bible-bench.sh, make-pptx-sample.py, make-remote-icons.py
 samples/           chant, « traduction » fictive et médias d'essai, sans contenu protégé
 docs/              guides, architecture, formats, protocole, contrat de l'API, décisions, compatibilité, comptes rendus
 ```
@@ -123,6 +124,7 @@ docs/              guides, architecture, formats, protocole, contrat de l'API, d
 - [Protocole de contrôle local](docs/protocole-controle-local.md) · [Lyne Remote](apps/remote/README.md)
 - [API Lyne Admin](services/api/README.md) · [contrat OpenAPI](docs/api/openapi.yaml) · [interface Lyne Admin](apps/admin/README.md) · [synchronisation de Lyne Studio](docs/synchronisation.md)
 - [Matrice de compatibilité](docs/compatibilite/matrice.md)
+- Mesures : [recherche biblique sur le corpus de référence](docs/performance/bible-recherche.md)
 
 ## Principes non négociables
 

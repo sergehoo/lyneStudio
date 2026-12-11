@@ -106,19 +106,29 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 
 **Comparer.** Avec au moins deux traductions installées, « Comparer » affiche le même passage côte à côte.
 
-**Mise en page.** Numéros de versets, référence en légende, sigle de la traduction, un verset par ligne, nombre de versets par diapositive. Un verset trop long pour une diapositive est découpé en fin de phrase.
+**Mise en page.** Numéros de versets, référence en légende, sigle de la traduction, un verset par ligne, nombre de versets par diapositive au plus, et **thème du passage** (celui du service par défaut). Chaque diapositive est remplie **à la taille du texte du thème, sans jamais la réduire** : Lyne mesure le texte comme la sortie le dessinera. Un verset trop long pour une diapositive est découpé en morceaux de longueurs voisines, de préférence en fin de phrase, numérotés « (1/2) », « (2/2) ». Sous les diapositives, l'espace Bible dit la taille réelle du texte sur l'écran de l'Assemblée (« Texte à 52 px sur l'écran de l'Assemblée « Projecteur » (1280 × 720). Aucune diapositive réduite. »).
+
+**Droits.** La traduction lue affiche ses droits, sa source et ses conditions d'usage telles que déclarées dans le fichier importé ; « non renseigné » est signalé.
 
 **Envoyer.**
 
 | Geste | Effet |
 | --- | --- |
-| **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné ; rien ne part au programme |
+| **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné et le montre dans l'aperçu ; rien ne part au programme |
 | **Envoyer en direct** (Maj+Entrée) | Place le passage juste après ce qui est au programme et l'y envoie, en un geste |
 | **☆ Favori** | Garde la référence dans les favoris |
 
 L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
 
-Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste les traductions installées avec **les droits déclarés à l'import** ; « non renseigné » y est signalé.
+**Un passage du déroulé garde sa traduction, sa référence, sa mise en page et son thème** : changer ensuite les réglages de l'espace Bible ne le touche pas. Sélectionné, il montre dans l'inspecteur sa référence, sa traduction, sa source, ses conditions d'usage, et dit si chaque diapositive tient dans son thème.
+
+- **Reprendre…** rouvre le passage dans l'espace Bible avec tout cela ; on change la référence, la traduction ou la mise en page (pour lui seul), puis **Mettre à jour l'élément** le remplace à sa place, en une étape à annuler. Un titre changé à la main est gardé. **Abandonner** laisse l'élément tel qu'il était.
+- Changer le **thème** d'un passage dans l'inspecteur le redécoupe pour la taille de texte du nouveau thème, dans la même étape. **Remettre en page** fait de même après une modification du thème lui-même.
+- Un passage dont on a retouché les diapositives à la main n'est jamais redécoupé en silence : l'inspecteur dit s'il déborde, et invite à le reprendre.
+
+Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste les traductions installées avec **les droits, la source et les conditions d'usage déclarés à l'import** ; « non renseigné » y est signalé.
+
+La rapidité de la recherche est mesurée sur un corpus de référence publié : voir [les mesures](performance/bible-recherche.md).
 
 ## Composer une diapositive : la scène et les fonds
 

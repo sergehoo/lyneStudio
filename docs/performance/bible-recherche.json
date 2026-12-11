@@ -1,0 +1,309 @@
+{
+    "accentAndCaseFolding": true,
+    "build": "publication (optimisée)",
+    "corpus": [
+        {
+            "bytes": 5289184,
+            "file": "corpus-a.lyne-bible.json",
+            "importMs": 87.219542,
+            "language": "fr",
+            "sha256": "e694d87c75a81b1340486206b0353a3ab389f6ffe55202992501fd17063d26ea",
+            "translationId": "lyne-corpus-a",
+            "verses": 31102,
+            "words": 737119
+        },
+        {
+            "bytes": 5258897,
+            "file": "corpus-b.lyne-bible.json",
+            "importMs": 90.119292,
+            "language": "fr",
+            "sha256": "ef6df21b1a66577d158d7dc46d4a63908f38c4e928d4214e7720b24f1c7f6d99",
+            "translationId": "lyne-corpus-b",
+            "verses": 31102,
+            "words": 734169
+        },
+        {
+            "bytes": 5278664,
+            "file": "corpus-c.lyne-bible.json",
+            "importMs": 82.474541,
+            "language": "en",
+            "sha256": "ed1452c896822b665f5a28aeab35172ed8e4d90992004948091cecb57e2aec9c",
+            "translationId": "lyne-corpus-c",
+            "verses": 31102,
+            "words": 735807
+        }
+    ],
+    "generatedAt": "2026-12-11 12:39",
+    "goals": {
+        "referenceP95Ms": 20,
+        "searchP95Ms": 100,
+        "stallMs": 50,
+        "typingP95Ms": 150
+    },
+    "goalsMet": true,
+    "indexLoadMs": {
+        "lyne-corpus-a": 71.346125,
+        "lyne-corpus-b": 121.819167,
+        "lyne-corpus-c": 104.43325
+    },
+    "indexLoadTotalMs": 297.616457,
+    "longPassage": {
+        "layoutMs": 106.942458,
+        "overflowing": 0,
+        "reference": "Psaumes 119",
+        "slides": 155,
+        "verses": 176
+    },
+    "machine": "Mac16,12, Apple M4, 16 Go de mémoire",
+    "qt": "6.12.1",
+    "references": {
+        "complete": 2000,
+        "lookups": 2000,
+        "stats": {
+            "maxMs": 0.656583,
+            "medianMs": 0.050458,
+            "p95Ms": 0.178416,
+            "runs": 2000
+        }
+    },
+    "search": [
+        {
+            "label": "mot très fréquent (rang 1)",
+            "one": {
+                "stats": {
+                    "maxMs": 3.681458,
+                    "medianMs": 3.34625,
+                    "p95Ms": 3.539834,
+                    "runs": 30
+                },
+                "verses": 6124
+            },
+            "query": "dans",
+            "three": {
+                "stats": {
+                    "maxMs": 10.6975,
+                    "medianMs": 10.456959,
+                    "p95Ms": 10.605833,
+                    "runs": 30
+                },
+                "verses": 12100
+            }
+        },
+        {
+            "label": "mot fréquent (rang 30)",
+            "one": {
+                "stats": {
+                    "maxMs": 3.551083,
+                    "medianMs": 3.444083,
+                    "p95Ms": 3.5355,
+                    "runs": 30
+                },
+                "verses": 1314
+            },
+            "query": "cherche",
+            "three": {
+                "stats": {
+                    "maxMs": 12.460791,
+                    "medianMs": 10.612875,
+                    "p95Ms": 12.086042,
+                    "runs": 30
+                },
+                "verses": 2734
+            }
+        },
+        {
+            "label": "mot moyen (rang 300)",
+            "one": {
+                "stats": {
+                    "maxMs": 3.481792,
+                    "medianMs": 3.409,
+                    "p95Ms": 3.474959,
+                    "runs": 30
+                },
+                "verses": 258
+            },
+            "query": "cuttrindonm",
+            "three": {
+                "stats": {
+                    "maxMs": 10.666792,
+                    "medianMs": 10.360375,
+                    "p95Ms": 10.568208,
+                    "runs": 30
+                },
+                "verses": 258
+            }
+        },
+        {
+            "label": "mot rare (rang 3 000)",
+            "one": {
+                "stats": {
+                    "maxMs": 3.657791,
+                    "medianMs": 3.510792,
+                    "p95Ms": 3.601292,
+                    "runs": 30
+                },
+                "verses": 29
+            },
+            "query": "mesbranm",
+            "three": {
+                "stats": {
+                    "maxMs": 10.666833,
+                    "medianMs": 10.540666,
+                    "p95Ms": 10.658542,
+                    "runs": 30
+                },
+                "verses": 29
+            }
+        },
+        {
+            "label": "deux mots",
+            "one": {
+                "stats": {
+                    "maxMs": 3.676542,
+                    "medianMs": 3.618125,
+                    "p95Ms": 3.673833,
+                    "runs": 30
+                },
+                "verses": 22
+            },
+            "query": "cherche cuttrindonm",
+            "three": {
+                "stats": {
+                    "maxMs": 11.331542,
+                    "medianMs": 10.939208,
+                    "p95Ms": 11.211584,
+                    "runs": 30
+                },
+                "verses": 22
+            }
+        },
+        {
+            "label": "trois mots",
+            "one": {
+                "stats": {
+                    "maxMs": 4.292875,
+                    "medianMs": 4.2,
+                    "p95Ms": 4.239167,
+                    "runs": 30
+                },
+                "verses": 1
+            },
+            "query": "elle lampe grallaubral",
+            "three": {
+                "stats": {
+                    "maxMs": 12.614291,
+                    "medianMs": 12.181291,
+                    "p95Ms": 12.439417,
+                    "runs": 30
+                },
+                "verses": 1
+            }
+        },
+        {
+            "label": "accents et capitales indifférents",
+            "one": {
+                "stats": {
+                    "maxMs": 3.552917,
+                    "medianMs": 3.444292,
+                    "p95Ms": 3.522167,
+                    "runs": 30
+                },
+                "verses": 1087
+            },
+            "query": "LUMIERE",
+            "three": {
+                "stats": {
+                    "maxMs": 10.8745,
+                    "medianMs": 10.515,
+                    "p95Ms": 10.610459,
+                    "runs": 30
+                },
+                "verses": 2162
+            }
+        },
+        {
+            "label": "expression entre guillemets",
+            "one": {
+                "stats": {
+                    "maxMs": 3.376166,
+                    "medianMs": 3.281459,
+                    "p95Ms": 3.337583,
+                    "runs": 30
+                },
+                "verses": 1
+            },
+            "query": "\"il vairporgronl pèmpro\"",
+            "three": {
+                "stats": {
+                    "maxMs": 10.105625,
+                    "medianMs": 9.995292,
+                    "p95Ms": 10.092625,
+                    "runs": 30
+                },
+                "verses": 1
+            }
+        },
+        {
+            "label": "deux lettres (début de frappe)",
+            "one": {
+                "stats": {
+                    "maxMs": 2.820875,
+                    "medianMs": 2.795125,
+                    "p95Ms": 2.820167,
+                    "runs": 30
+                },
+                "verses": 14048
+            },
+            "query": "ch",
+            "three": {
+                "stats": {
+                    "maxMs": 9.044875,
+                    "medianMs": 8.810792,
+                    "p95Ms": 8.950833,
+                    "runs": 30
+                },
+                "verses": 38628
+            }
+        },
+        {
+            "label": "absent du corpus",
+            "one": {
+                "stats": {
+                    "maxMs": 3.684834,
+                    "medianMs": 3.607792,
+                    "p95Ms": 3.668959,
+                    "runs": 30
+                },
+                "verses": 0
+            },
+            "query": "zzqxw",
+            "three": {
+                "stats": {
+                    "maxMs": 11.11875,
+                    "medianMs": 10.92125,
+                    "p95Ms": 11.090958,
+                    "runs": 30
+                },
+                "verses": 0
+            }
+        }
+    ],
+    "searchWorstP95Ms": {
+        "one": 4.239167,
+        "three": 12.439417
+    },
+    "system": "macOS Golden Gate (27.2.1)",
+    "typing": {
+        "afterLastKeystroke": {
+            "maxMs": 23.572709,
+            "medianMs": 21.462666,
+            "p95Ms": 23.227,
+            "runs": 30
+        },
+        "firstRequestWithIndexLoadMs": 228.462792,
+        "keystrokeIntervalMs": 80,
+        "unanswered": 0,
+        "words": 30,
+        "worstInterfaceStallMs": 3.625375
+    }
+}

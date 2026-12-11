@@ -39,7 +39,7 @@ Un service est un document JSON enregistré dans la base locale à chaque modifi
 | --- | --- | --- |
 | `section` | Intertitre du déroulé, sans diapositive | — |
 | `song` | Chant | `songId`, `author`, `copyright`, `rightsStatus` |
-| `bible` | Passage biblique | `translationId`, `abbreviation`, `book`, `reference` (le passage tel qu'il a été demandé, par exemple « Jean 3:16-4:2 »), `chapter`, `verseFrom`, `verseTo` (première plage), `layout` (numéros, référence, sigle, versets par diapositive), `rightsStatus` |
+| `bible` | Passage biblique | `translationId`, `translationName`, `abbreviation`, `book`, `reference` (le passage tel qu'il a été demandé, par exemple « Jean 3:16-4:2 »), `chapter`, `verseFrom`, `verseTo` (première plage), `layout` (numéros, référence, sigle, un verset par ligne, versets par diapositive, `themeId`), `rightsStatus`, `source`, `license`, `generatedTitle` (titre donné par Lyne : un titre différent a été changé à la main), `slidesDigest` (empreinte du texte des diapositives : différente si on les a retouchées, et le passage n'est alors plus redécoupé automatiquement) |
 | `announcement` | Annonce | — |
 | `media` | Image, vidéo ou son | `mediaId`, `mediaKind`, `autoplay`, `loop` |
 | `countdown` | Compte à rebours | `seconds` |

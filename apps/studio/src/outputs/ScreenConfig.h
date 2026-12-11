@@ -54,6 +54,9 @@ public:
     Q_INVOKABLE void stopTest();
     Q_INVOKABLE void identify();
 
+    // L'écran que la configuration appliquée donne à un rôle ("audience", "stage") ; vide s'il n'y en a pas.
+    QString appliedScreenFor(const QString &role) const { return screenFor(m_applied, role); }
+
     // Au démarrage : rétablit la configuration enregistrée pour les écrans
     // présents, sans jamais recouvrir l'écran de la régie.
     void restoreAtStartup();

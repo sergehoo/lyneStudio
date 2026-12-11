@@ -4,6 +4,7 @@
 #include "core/Journal.h"
 #include "data/Library.h"
 #include "presentation/LiveSession.h"
+#include "presentation/TextFit.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -406,7 +407,9 @@ void BibleDesk::setOption(const QString &key, const QVariant &value)
     changed.insert(key, value);
     // Les valeurs passent par les bornes de la mise en page : rien d'aberrant n'est gardé.
     m_options = SlideBuilder::Options::fromJson(QJsonObject::fromVariantMap(changed)).toJson().toVariantMap();
-    m_library->setSettingObject(QStringLiteral("bible.layout"), QJsonObject::fromVariantMap(m_options));
+    // Pendant une reprise, les réglages ne valent que pour le passage repris.
+    if (m_editingId.isEmpty())
+        m_library->setSettingObject(QStringLiteral("bible.layout"), QJsonObject::fromVariantMap(m_options));
     m_previewReady = false;
     emit optionsChanged();
     emit resultChanged();
@@ -416,7 +419,38 @@ ServiceItem BibleDesk::currentItem() const
 {
     if (m_mode != QLatin1String("passage") || m_verses.isEmpty())
         return {};
-    return SlideBuilder::scriptureItem(m_translation, m_passage, m_verses, layout());
+    return m_studio->buildScripture(m_translation, m_passage, m_verses, layout());
+}
+
+QVariantMap BibleDesk::readability() const
+{
+    const ServiceItem item = currentItem();
+    if (item.slides.isEmpty())
+        return {};
+    const QJsonObject style = m_live->themeStyleFor(item);
+    const TextFit::Frame frame = TextFit::scriptureFrame(style, layout());
+    const int overflowing = TextFit::overflowingSlides(item.slides, style);
+    const OutputScreen screen = m_outputProbe ? m_outputProbe() : OutputScreen();
+    // La scène de 1920 × 1080 est mise à l'échelle de l'écran, sans déformation.
+    const double scale = screen.pixels.isEmpty() ? 1.0 : qMin(screen.pixels.width() / 1920.0, screen.pixels.height() / 1080.0);
+    const int onScreen = qRound(frame.size * scale);
+
+    QString text = screen.pixels.isEmpty()
+        ? tr("Texte à %1 px sur la scène de 1920 × 1080 ; aucun écran n'est attribué à l'Assemblée.").arg(frame.size)
+        : tr("Texte à %1 px sur l'écran de l'Assemblée « %2 » (%3 × %4).").arg(onScreen).arg(screen.name)
+              .arg(screen.pixels.width()).arg(screen.pixels.height());
+    text += QLatin1Char(' ') + (overflowing == 0 ? tr("Aucune diapositive réduite.")
+                                                 : tr("%n diapositive(s) réduite(s) : un mot ne tient pas dans la largeur.", "", overflowing));
+    return {
+        { QStringLiteral("size"), frame.size },
+        { QStringLiteral("screenName"), screen.name },
+        { QStringLiteral("screenWidth"), screen.pixels.width() },
+        { QStringLiteral("screenHeight"), screen.pixels.height() },
+        { QStringLiteral("sizeOnScreen"), onScreen },
+        { QStringLiteral("slideCount"), int(item.slides.size()) },
+        { QStringLiteral("overflowing"), overflowing },
+        { QStringLiteral("text"), text },
+    };
 }
 
 QVariantList BibleDesk::previewSlides() const
@@ -564,6 +598,98 @@ QVariantMap BibleDesk::sendLive()
     return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index },
              { QStringLiteral("message"), live ? tr("« %1 » est à l'antenne.").arg(item.title)
                                                : tr("« %1 » est au déroulé, mais n'a pas pu passer à l'antenne.").arg(item.title) } };
+}
+
+// --- Reprendre un passage du déroulé ------------------------------------------------------------------------------
+
+QVariantMap BibleDesk::editing() const
+{
+    if (m_editingId.isEmpty())
+        return {};
+    return { { QStringLiteral("itemId"), m_editingId }, { QStringLiteral("title"), m_editingTitle } };
+}
+
+QVariantMap BibleDesk::editItem(int index)
+{
+    const auto fail = [](const QString &message) { return QVariantMap { { QStringLiteral("ok"), false }, { QStringLiteral("message"), message } }; };
+    const auto &items = m_live->serviceItems();
+    if (index < 0 || index >= items.size())
+        return fail(tr("Élément introuvable dans le déroulé."));
+    const ServiceItem &item = items.at(index);
+    if (item.kind != QLatin1String("bible"))
+        return fail(tr("Cet élément n'est pas un passage biblique."));
+    const QString translationId = item.payload.value(QStringLiteral("translationId")).toString();
+    if (m_library->translation(translationId).id.isEmpty())
+        return fail(tr("La traduction de ce passage (%1) n'est plus installée sur ce poste.")
+                        .arg(item.payload.value(QStringLiteral("abbreviation")).toString()));
+
+    if (m_editingId.isEmpty())
+        m_savedOptions = m_options;
+    m_editingId = item.id;
+    m_editingTitle = item.title;
+    SlideBuilder::Options options = SlideBuilder::Options::fromJson(item.payload.value(QStringLiteral("layout")).toObject());
+    options.themeId = item.themeId;
+    m_options = options.toJson().toVariantMap();
+    m_previewReady = false;
+    emit optionsChanged();
+    emit editingChanged();
+    setTranslationId(translationId);
+    setQuery(item.payload.value(QStringLiteral("reference")).toString());
+    emit resultChanged();
+    logInfo(kCategory, tr("Passage repris depuis le déroulé : %1.").arg(item.title));
+    return { { QStringLiteral("ok"), true }, { QStringLiteral("message"), tr("« %1 » repris : modifiez-le, puis « Mettre à jour l'élément ».").arg(item.title) } };
+}
+
+QVariantMap BibleDesk::applyEdit()
+{
+    const auto fail = [](const QString &message) { return QVariantMap { { QStringLiteral("ok"), false }, { QStringLiteral("message"), message } }; };
+    if (m_editingId.isEmpty())
+        return fail(tr("Aucun passage repris."));
+    const auto &items = m_live->serviceItems();
+    int index = -1;
+    for (int i = 0; i < items.size(); ++i) {
+        if (items.at(i).id == m_editingId)
+            index = i;
+    }
+    if (index < 0) {
+        cancelEdit();
+        return fail(tr("Le passage repris n'est plus dans le déroulé : ajoutez-le de nouveau."));
+    }
+    const ServiceItem built = currentItem();
+    if (built.slides.isEmpty())
+        return fail(tr("Aucun passage affiché : saisissez une référence."));
+
+    // L'élément garde sa place, ses notes et son état ; un titre que l'on avait changé à la main est gardé.
+    ServiceItem item = items.at(index);
+    const bool generatedTitle = item.title == item.payload.value(QStringLiteral("generatedTitle")).toString(item.title);
+    if (generatedTitle)
+        item.title = built.title;
+    item.slides = built.slides;
+    item.payload = built.payload;
+    item.themeId = built.themeId;
+    if (!m_studio->replaceItem(index, item, tr("Mettre à jour le passage « %1 »").arg(item.title)))
+        return fail(tr("La mise à jour a échoué : %1").arg(m_studio->lastDocumentError()));
+    cancelEdit();
+    remember(item.title);
+    logInfo(kCategory, tr("Passage mis à jour dans le déroulé : %1 (%2).").arg(item.title, m_translation.abbreviation));
+    const bool onAir = m_live->isOnAir() && m_live->liveItem() == index;
+    return { { QStringLiteral("ok"), true }, { QStringLiteral("index"), index },
+             { QStringLiteral("message"), onAir ? tr("« %1 » mis à jour ; il est à l'antenne : « Envoyer en direct » applique la modification.").arg(item.title)
+                                                : tr("« %1 » mis à jour dans le déroulé.").arg(item.title) } };
+}
+
+void BibleDesk::cancelEdit()
+{
+    if (m_editingId.isEmpty())
+        return;
+    m_editingId.clear();
+    m_editingTitle.clear();
+    m_options = m_savedOptions;
+    m_savedOptions.clear();
+    m_previewReady = false;
+    emit optionsChanged();
+    emit editingChanged();
+    emit resultChanged();
 }
 
 // --- Historique et favoris ------------------------------------------------------------------------------------------

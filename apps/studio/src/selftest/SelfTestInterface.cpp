@@ -27,6 +27,7 @@
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QJSValue>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
@@ -1085,6 +1086,58 @@ void SelfTest::stepInterface()
                                                                              && service.items.value(live->selectedItem()).title.startsWith(longReference));
             settle(250);
             capture(window, QStringLiteral("i25-bible-passage-long.png"), &scratch);
+        }
+        // Lisibilité et provenance : la traduction dit sa source et ses conditions ; le texte des diapositives
+        // garde la taille du thème (le Text de la sortie ne le réduit pas), et l'espace Bible dit laquelle.
+        {
+            const QQuickItem *provenance = uiItem(QStringLiteral("bibleProvenance"));
+            const QString provenanceText = provenance ? provenance->property("text").toString() : QString();
+            details.insert(QStringLiteral("bibleProvenance"), provenanceText);
+            check(QStringLiteral("la traduction affiche ses droits, sa source et ses conditions"),
+                  provenance && onScreen(provenance, window) && provenanceText.contains(QStringLiteral("Droits"))
+                      && provenanceText.contains(QStringLiteral("source")) && provenanceText.contains(QStringLiteral("conditions")));
+            const QQuickItem *readability = uiItem(QStringLiteral("bibleReadability"));
+            const QString readabilityText = readability ? readability->property("text").toString() : QString();
+            details.insert(QStringLiteral("bibleReadability"), readabilityText);
+            check(QStringLiteral("l'espace Bible dit la taille réelle du texte"),
+                  readabilityText.contains(QStringLiteral(" px ")) && readabilityText.contains(QStringLiteral("Aucune diapositive réduite")));
+            QList<QQuickItem *> texts;
+            collect(uiItem(QStringLiteral("biblePreview")), &texts);
+            int measured = 0;
+            int shrunk = 0;
+            for (QQuickItem *text : std::as_const(texts)) {
+                if (!text->property("plain").isValid() || text->property("plain").toString().isEmpty() || !text->isVisible())
+                    continue;
+                const QVariant info = text->property("fontInfo");
+                const int used = info.canConvert<QJSValue>() ? info.value<QJSValue>().property(QStringLiteral("pixelSize")).toInt()
+                                                             : info.toMap().value(QStringLiteral("pixelSize")).toInt();
+                const int wanted = text->property("font").value<QFont>().pixelSize();
+                ++measured;
+                if (used < wanted)
+                    ++shrunk;
+            }
+            details.insert(QStringLiteral("biblePreviewTexts"), QStringLiteral("%1 textes mesurés, %2 réduits").arg(measured).arg(shrunk));
+            check(QStringLiteral("les diapositives du passage gardent la taille de texte du thème"), measured >= 2 && shrunk == 0);
+        }
+        // Reprise : l'inspecteur rouvre le passage sélectionné dans l'espace Bible, et la mise à jour le remplace
+        // à sa place, sans ajouter d'élément.
+        {
+            const int count = int(service.items.size());
+            const int selected = live->selectedItem();
+            const QQuickItem *scripture = uiItem(QStringLiteral("inspectorScripture"));
+            check(QStringLiteral("l'inspecteur montre la fiche du passage"), scripture && scripture->isVisible());
+            check(QStringLiteral("« Reprendre… » depuis l'inspecteur"), uiClick(uiItem(QStringLiteral("inspectorBibleEditButton")))
+                                                                           && uiItem(QStringLiteral("bibleEditBanner"))
+                                                                           && uiItem(QStringLiteral("bibleEditBanner"))->isVisible());
+            check(QStringLiteral("effacer la demande (reprise)"), uiClick(uiButton(QStringLiteral("✕"), QStringLiteral("biblePanel"))));
+            uiType(QStringLiteral("Romains 1:1-4"));
+            settle(300);
+            capture(window, QStringLiteral("i35-bible-reprise.png"), &scratch);
+            check(QStringLiteral("« Mettre à jour l'élément »"), uiClick(uiItem(QStringLiteral("bibleApplyEditButton")))
+                                                                  && service.items.size() == count
+                                                                  && service.items.value(selected).title == QLatin1String("Romains 1:1-4")
+                                                                  && !uiItem(QStringLiteral("bibleEditBanner"))->isVisible());
+            check(QStringLiteral("la mise à jour est confirmée à l'écran"), uiShowsText(QStringLiteral("mis à jour"), QStringLiteral("biblePanel")));
         }
         clean(QStringLiteral("espace Bible"), uiAudit());
         check(QStringLiteral("retour à la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-edition")))

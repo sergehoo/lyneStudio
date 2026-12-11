@@ -158,6 +158,11 @@ public:
     // Photographie de l'état, diffusée aux télécommandes jumelées.
     QJsonObject snapshot() const;
 
+    // Le style du thème d'un élément : le sien, sinon celui du service, sinon celui par défaut.
+    QJsonObject themeStyleFor(const ServiceItem &item) const;
+    // Les éléments du déroulé ouvert.
+    const QList<ServiceItem> &serviceItems() const { return service().items; }
+
 signals:
     void changed();
 
@@ -181,7 +186,6 @@ private:
     void rebuildModels();
     void updateMedia();
     void persistSession();
-    QJsonObject themeStyleFor(const ServiceItem &item) const;
     QVariantMap resolveAt(const Position &position) const;
     MediaAsset lookupMedia(const QString &mediaId) const;
     void notify();

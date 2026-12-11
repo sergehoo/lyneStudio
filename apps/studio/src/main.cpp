@@ -284,6 +284,13 @@ int main(int argc, char *argv[])
     OutputController testOutput(&engine, &screens, QStringLiteral("test"), QStringLiteral("TestView"),
                                 QObject::tr("Écran de test"));
     ScreenConfig screenConfig(&screens, &audienceOutput, &stageOutput, &testOutput, &library);
+    // L'espace Bible dit à quelle taille le texte sera vu : sur l'écran où l'Assemblée est ouverte, sinon sur
+    // celui que la configuration lui attribue.
+    bible.setOutputProbe([&screens, &audienceOutput, &screenConfig] {
+        const QString id = audienceOutput.isActive() ? audienceOutput.targetScreenId() : screenConfig.appliedScreenFor(QStringLiteral("audience"));
+        const ScreenInfo info = id.isEmpty() ? ScreenInfo() : screens.infoById(id);
+        return info.id.isEmpty() ? BibleDesk::OutputScreen() : BibleDesk::OutputScreen { info.name, info.pixelSize };
+    });
 
     // L'état d'antenne : une seule lecture du programme, des sorties et de l'encodeur. Les étiquettes du
     // déroulé, les moniteurs, les puces, la barre d'état, le journal et la télécommande disent tous ce qu'il dit.

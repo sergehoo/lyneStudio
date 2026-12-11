@@ -71,10 +71,16 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 29 suites, 371 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 30 suites, 377 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
+```
+
+Mesure de la recherche biblique sur le corpus de référence (environ une demi-minute, après `cmake --build --preset macos-release`) ; le corpus est régénéré à l'identique, puis le rapport [docs/performance/bible-recherche.md](performance/bible-recherche.md) est réécrit :
+
+```bash
+tools/bible-bench.sh
 ```
 
 Tests de Lyne Remote (36 cas, exécutés directement par Node) :

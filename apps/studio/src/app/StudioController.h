@@ -1,5 +1,7 @@
 #pragma once
 
+#include "content/Bible.h"
+#include "content/SlideBuilder.h"
 #include "core/VariantListModel.h"
 #include "media/MediaImporter.h"
 
@@ -105,6 +107,21 @@ public:
 
     // Ajoute au déroulé, après l'élément sélectionné, un élément déjà fabriqué, et le sélectionne.
     int addBuiltItem(const ServiceItem &item) { return addItemAndSelect(item); }
+
+    // --- Passages bibliques -------------------------------------------------------------------
+    // Un passage mis en page pour son thème (celui des options, sinon celui du service) : chaque diapositive
+    // tient à la taille du texte du thème, sans réduction au rendu. L'élément garde traduction, référence,
+    // options et provenance, et l'empreinte de ses diapositives pour savoir si on les a retouchées.
+    ServiceItem buildScripture(const BibleTranslation &translation, const BiblePassage &passage,
+                               const QList<BibleVerse> &verses, const SlideBuilder::Options &options) const;
+    // Remet en page un passage du déroulé pour son thème actuel, à partir de sa référence et de ses options.
+    // Refusé (faux, avec le motif) si ses diapositives ont été retouchées à la main ou si la traduction manque.
+    bool reflowScripture(ServiceItem *item, QString *error = nullptr) const;
+    // « Remettre en page » depuis l'inspecteur : une seule étape à annuler.
+    Q_INVOKABLE bool reflowItem(int index);
+    // Remplace un élément du déroulé, en une étape à annuler (reprise d'un passage dans l'espace Bible).
+    bool replaceItem(int index, const ServiceItem &item, const QString &description);
+    QString lastDocumentError() const;
     Q_INVOKABLE int addAnnouncement(const QString &title, const QString &body);
     Q_INVOKABLE int addMedia(const QString &mediaId);
     Q_INVOKABLE int addCountdown(int seconds, const QString &caption);
