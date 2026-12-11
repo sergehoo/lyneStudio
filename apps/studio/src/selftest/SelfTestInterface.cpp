@@ -228,6 +228,26 @@ void SelfTest::uiHover(QQuickItem *item)
     settle(160);
 }
 
+bool SelfTest::uiDrag(QQuickItem *item, double dx, double dy)
+{
+    if (!onScreen(item, m_ctx.mainWindow))
+        return false;
+    const QPointF from = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    const auto send = [&](QEvent::Type type, const QPointF &scene, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, scene, m_ctx.mainWindow->mapToGlobal(scene), button, buttons, Qt::NoModifier);
+        event.setTimestamp(now());
+        QCoreApplication::sendEvent(m_ctx.mainWindow, &event);
+        settle(30);
+    };
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    // Comme une main : en plusieurs pas, pas d'un bond.
+    for (int step = 1; step <= 5; ++step)
+        send(QEvent::MouseMove, from + QPointF(dx * step / 5.0, dy * step / 5.0), Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, from + QPointF(dx, dy), Qt::LeftButton, Qt::NoButton);
+    settle(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 80);
+    return true;
+}
+
 void SelfTest::uiType(const QString &text)
 {
     for (const QChar character : text) {
@@ -852,6 +872,87 @@ void SelfTest::stepInterface()
         check(QStringLiteral("retour à l'onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
     }
     end(QStringLiteral("Interface : contenus — recherche unifiée, favoris, mots-clés, élément gardé puis réutilisé"));
+
+    // --- Scène et fonds : déplacer et redimensionner un objet à la souris, changer le fond, annuler ----------
+    begin();
+    {
+        const int title = indexOfKind(QStringLiteral("title"));
+        check(QStringLiteral("le bandeau est sélectionné"), title >= 0 && uiClick(uiDelegate(QStringLiteral("rundownList"), title)));
+        check(QStringLiteral("sa diapositive est sélectionnée"), uiClick(uiDelegate(QStringLiteral("slideGrid"), 0)) && live->selectedSlide() == 0);
+        const auto stored = [&](int object) {
+            return service.items.value(title).slides.value(0).content.value(QStringLiteral("objects")).toArray().at(object).toObject();
+        };
+        const auto background = [&] {
+            return service.items.value(title).slides.value(0).content.value(QStringLiteral("background")).toObject();
+        };
+        const int objects = int(service.items.value(title).slides.value(0).content.value(QStringLiteral("objects")).toArray().size());
+
+        check(QStringLiteral("« Scène »"), uiClick(uiItem(QStringLiteral("sceneButton"))) && uiItem(QStringLiteral("sceneEditor"))->isVisible());
+        const QQuickItem *canvas = uiItem(QStringLiteral("sceneCanvas"));
+        check(QStringLiteral("la scène montre la diapositive en grand"), canvas && canvas->width() > 300);
+        // Le nom (dernier objet) : glissé vers le haut et la droite.
+        const int name = objects - 1;
+        const QJsonObject before = stored(name);
+        QQuickItem *frame = uiItem(QStringLiteral("sceneObject-%1").arg(name));
+        check(QStringLiteral("l'objet se saisit et se déplace à la souris"), uiDrag(frame, 90, -70));
+        const QJsonObject moved = stored(name);
+        details.insert(QStringLiteral("moved"), QStringLiteral("x %1 → %2 ; y %3 → %4").arg(before.value("x").toDouble()).arg(moved.value("x").toDouble())
+                                                    .arg(before.value("y").toDouble()).arg(moved.value("y").toDouble()));
+        check(QStringLiteral("son nouvel emplacement est enregistré"),
+              moved.value("x").toDouble() > before.value("x").toDouble() + 0.02 && moved.value("y").toDouble() < before.value("y").toDouble() - 0.02
+                  && qAbs(moved.value("w").toDouble() - before.value("w").toDouble()) < 0.0001);
+        // Sa poignée : l'objet s'agrandit.
+        check(QStringLiteral("l'objet saisi dans la scène est celui que retouche l'inspecteur"),
+              uiItem(QStringLiteral("inspectorPanel"))->property("selectedObjectId").toString() == before.value(QStringLiteral("id")).toString());
+        QQuickItem *handle = uiItem(QStringLiteral("sceneHandle-%1").arg(name));
+        check(QStringLiteral("la poignée redimensionne l'objet"), uiDrag(handle, 60, 30)
+                                                                      && stored(name).value("w").toDouble() > moved.value("w").toDouble() + 0.01
+                                                                      && stored(name).value("h").toDouble() > moved.value("h").toDouble() + 0.01);
+        capture(window, QStringLiteral("i17-scene.png"), &scratch);
+        // Annuler deux fois : l'objet retrouve sa place et sa taille.
+        check(QStringLiteral("les deux retouches s'annulent"), m_ctx.studio->undo() && m_ctx.studio->undo()
+                                                                   && qAbs(stored(name).value("x").toDouble() - before.value("x").toDouble()) < 0.0001
+                                                                   && qAbs(stored(name).value("w").toDouble() - before.value("w").toDouble()) < 0.0001);
+        check(QStringLiteral("« + Forme » ajoute un objet à la scène"),
+              uiClick(uiItem(QStringLiteral("addShapeObjectButton")))
+                  && service.items.value(title).slides.value(0).content.value(QStringLiteral("objects")).toArray().size() == objects + 1);
+
+        // Le fond : un dégradé propre à la diapositive, puis assombri.
+        check(QStringLiteral("fond « Dégradé »"), uiClick(uiItem(QStringLiteral("backgroundGradientButton")))
+                                                      && background().value(QStringLiteral("type")).toString() == QLatin1String("gradient"));
+        // Le champ est plus bas dans l'inspecteur : on fait défiler jusqu'à lui, comme à la molette.
+        if (QQuickItem *dim = uiItem(QStringLiteral("backgroundDimField"))) {
+            for (QQuickItem *parent = dim->parentItem(); parent; parent = parent->parentItem()) {
+                if (!parent->inherits("QQuickFlickable"))
+                    continue;
+                QQuickItem *content = parent->property("contentItem").value<QQuickItem *>();
+                if (content)
+                    parent->setProperty("contentY", qMax(0.0, dim->mapToItem(content, QPointF(0, 0)).y() - parent->height() / 2));
+                break;
+            }
+            settle(200);
+        }
+        check(QStringLiteral("champ « Assombrir »"), uiClick(uiItem(QStringLiteral("backgroundDimField"))));
+        uiType(QStringLiteral("4"));
+        {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+        }
+        settle(200);
+        details.insert(QStringLiteral("dim"), background().value(QStringLiteral("dim")).toDouble());
+        check(QStringLiteral("le fond est assombri"), background().value(QStringLiteral("dim")).toDouble() > 0.0);
+        const QQuickItem *media = uiItem(QStringLiteral("backgroundMediaButton"));
+        check(QStringLiteral("« Média » grisé dit comment choisir le média"),
+              media && !media->isEnabled() && media->property("disabledReason").toString().contains(QStringLiteral("onglet Médias")));
+        capture(window, QStringLiteral("i18-fond-degrade.png"), &scratch);
+        check(QStringLiteral("retour au fond du thème"), uiClick(uiItem(QStringLiteral("backgroundThemeButton")))
+                                                             && background().value(QStringLiteral("type")).toString() == QLatin1String("theme"));
+        clean(QStringLiteral("scène"), uiAudit());
+        check(QStringLiteral("retour aux vignettes"), uiClick(uiItem(QStringLiteral("sceneButton"))) && uiItem(QStringLiteral("slideGrid"))->isVisible());
+    }
+    end(QStringLiteral("Interface : scène — objet déplacé et redimensionné à la souris, annulation, fond dégradé et assombri"));
 
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();

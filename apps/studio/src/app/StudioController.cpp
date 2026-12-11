@@ -917,20 +917,55 @@ bool StudioController::setSlideBackground(int item, int slide, const QVariantMap
         return report(false, tr("Diapositive introuvable."));
     const QString type = background.value(QStringLiteral("type")).toString();
     QJsonObject stored { { QStringLiteral("type"), type } };
+    const auto colour = [&](const char *key, const QString &fallback) {
+        const QString value = background.value(QLatin1String(key)).toString();
+        return value.isEmpty() ? fallback : value;
+    };
     if (type == QLatin1String("color")) {
-        const QString color = background.value(QStringLiteral("color")).toString();
-        stored.insert(QStringLiteral("color"), color.isEmpty() ? QStringLiteral("#000000") : color);
+        stored.insert(QStringLiteral("color"), colour("color", QStringLiteral("#000000")));
+    } else if (type == QLatin1String("gradient")) {
+        stored.insert(QStringLiteral("from"), colour("from", QStringLiteral("#0b1c33")));
+        stored.insert(QStringLiteral("to"), colour("to", QStringLiteral("#050a14")));
+        stored.insert(QStringLiteral("direction"), background.value(QStringLiteral("direction")).toString() == QLatin1String("horizontal")
+                                                      ? QStringLiteral("horizontal") : QStringLiteral("vertical"));
     } else if (type == QLatin1String("media")) {
         const QString mediaId = background.value(QStringLiteral("mediaId")).toString();
         if (m_library->mediaAsset(mediaId).id.isEmpty())
             return report(false, tr("Média introuvable dans la bibliothèque."));
         stored.insert(QStringLiteral("mediaId"), mediaId);
+        // Cadrage, opacité, boucle : gardés seulement s'ils sont demandés ; sinon le rendu applique ses habitudes.
+        const QString fit = background.value(QStringLiteral("fit")).toString();
+        if (fit == QLatin1String("cover") || fit == QLatin1String("contain"))
+            stored.insert(QStringLiteral("fit"), fit);
+        if (background.contains(QStringLiteral("opacity")))
+            stored.insert(QStringLiteral("opacity"), qBound(0.05, background.value(QStringLiteral("opacity")).toDouble(), 1.0));
+        if (background.contains(QStringLiteral("loop")))
+            stored.insert(QStringLiteral("loop"), background.value(QStringLiteral("loop")).toBool());
     } else if (type != QLatin1String("theme")) {
         return report(false, tr("Type de fond inconnu : %1").arg(type));
     }
+    if (type != QLatin1String("theme") && background.value(QStringLiteral("dim")).toDouble() > 0.0)
+        stored.insert(QStringLiteral("dim"), qBound(0.0, background.value(QStringLiteral("dim")).toDouble(), 0.95));
     Slide updated = m_document->service().items.at(item).slides.at(slide);
     updated.content.insert(QStringLiteral("background"), stored);
     return report(m_document->updateSlide(item, slide, updated, tr("changer le fond")), m_document->lastError());
+}
+
+bool StudioController::setBackgroundOption(int item, int slide, const QString &key, const QVariant &value)
+{
+    if (!validSlide(item, slide))
+        return report(false, tr("Diapositive introuvable."));
+    // Une retouche du fond en place : le reste de sa description est gardé.
+    QVariantMap background = m_document->service().items.at(item).slides.at(slide).content.value(QStringLiteral("background")).toObject().toVariantMap();
+    const QString type = background.value(QStringLiteral("type")).toString();
+    if (type.isEmpty() || type == QLatin1String("theme"))
+        return report(false, tr("Le fond du thème se règle dans le thème : choisissez d'abord un fond propre à cette diapositive."));
+    static const QStringList known { QStringLiteral("color"), QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("direction"),
+                                     QStringLiteral("fit"), QStringLiteral("opacity"), QStringLiteral("dim"), QStringLiteral("loop") };
+    if (!known.contains(key))
+        return report(false, tr("Réglage de fond inconnu : %1").arg(key));
+    background.insert(key, value);
+    return setSlideBackground(item, slide, background);
 }
 
 // --- Chants -----------------------------------------------------------------------------------

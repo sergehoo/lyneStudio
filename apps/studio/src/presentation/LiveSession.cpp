@@ -557,8 +557,13 @@ void LiveSession::updateMedia()
     if (!m_mediaCleared && !background.value(QStringLiteral("missing")).toBool())
         mediaId = SlideResolver::playableMediaId(m_programResolved);
 
-    if (mediaId == m_loadedMediaId)
+    if (mediaId == m_loadedMediaId) {
+        // Même média : rien n'est rechargé, la lecture continue pendant qu'on retouche la diapositive.
+        // Seule la boucle d'un fond vidéo, si elle vient d'être réglée, s'applique tout de suite.
+        if (!mediaId.isEmpty() && background.contains(QStringLiteral("loop")))
+            m_media->setLooping(background.value(QStringLiteral("loop")).toBool());
         return;
+    }
     m_loadedMediaId = mediaId;
     m_autoplayPending = false;
 
@@ -573,7 +578,9 @@ void LiveSession::updateMedia()
     if (item >= 0)
         payload = service().items.at(item).payload;
 
-    m_media->setLooping(payload.value(QStringLiteral("loop")).toBool(false));
+    // Un fond vidéo dit lui-même s'il tourne en boucle ; le média d'un élément « média » suit le réglage de l'élément.
+    m_media->setLooping(background.contains(QStringLiteral("loop")) ? background.value(QStringLiteral("loop")).toBool()
+                                                                    : payload.value(QStringLiteral("loop")).toBool(false));
     m_autoplayPending = payload.value(QStringLiteral("autoplay")).toBool(true);
     m_media->load(QUrl::fromLocalFile(asset.path));
 }

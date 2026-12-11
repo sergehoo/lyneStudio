@@ -46,7 +46,7 @@ Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le dire
    - **Annonces** — annonce, compte à rebours ;
    - **Section** et **Libre** dans le déroulé, pour structurer et pour des diapositives à la main.
 3. Glissez un élément de la bibliothèque dans le déroulé pour le placer, ou utilisez les flèches ▲ ▼. Dupliquer, masquer (« Suivant » saute l'élément), supprimer (avec confirmation, et annulable).
-4. **Inspecteur** (panneau de droite) : titre, thème, notes de régie de l'élément ; repère, notes de scène et fond de la diapositive (thème ou couleur) ; objets texte et forme (taille, couleur, alignement, position par valeurs). « Revenir au thème » retire les réglages propres à un objet.
+4. **Inspecteur** (panneau de droite) : titre, thème, notes de régie de l'élément ; repère, notes de scène et fond de la diapositive (thème, couleur, dégradé, image ou vidéo) ; objets texte, forme et image (taille, couleur, alignement, position par valeurs — ou à la souris, dans la scène : voir « Composer une diapositive »). « Revenir au thème » retire les réglages propres à un objet.
 5. **Thèmes** : cinq thèmes intégrés ; dupliquez-en un pour créer le vôtre. Changer le thème du service rhabille toutes les diapositives.
 
 Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dernières modifications du service.
@@ -92,6 +92,30 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
 
 Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste les traductions installées avec **les droits déclarés à l'import** ; « non renseigné » y est signalé.
+
+## Composer une diapositive : la scène et les fonds
+
+**La scène.** Dans la zone Édition, sélectionnez une diapositive puis **Scène** : elle s'affiche en grand, et chaque objet (texte, forme, image) se saisit à la souris.
+
+- **Glisser** un objet le déplace ; **glisser sa poignée** (coin bas-droit) le redimensionne. La retouche est enregistrée au relâchement.
+- L'objet saisi est celui que détaille l'inspecteur : texte, police, taille, couleur, alignement, opacité, mouvement, lisibilité, et l'ordre des calques (▲ ▼).
+- « + Texte » et « + Forme » ajoutent un objet ; une **image** se pose depuis l'onglet Médias (« Poser sur la diapositive »).
+- « Zones » affiche les zones de sécurité ; « Vignettes » revient à la vue d'ensemble.
+- Tout se rattrape avec **Annuler** (cent dernières modifications), et dupliquer une diapositive garde ses objets.
+
+L'antenne n'est pas perturbée : une diapositive en cours de retouche ne change à l'écran que lorsqu'une retouche est enregistrée, et la lecture d'une vidéo continue pendant qu'on édite autre chose.
+
+**Les fonds.** Dans l'inspecteur, « Fond de la diapositive » :
+
+| Fond | Réglages |
+| --- | --- |
+| **Thème** | Le fond du thème du service ou de l'élément |
+| **Couleur** | Une couleur unie |
+| **Dégradé** | Deux couleurs, de haut en bas ou de gauche à droite |
+| **Média** | Une image ou une vidéo de la bibliothèque (onglet Médias, « Utiliser en fond de diapositive ») : cadrage (remplir l'écran ou montrer en entier), opacité, lecture en boucle pour une vidéo |
+| **Assombrir** | Pour tout fond propre à la diapositive : un voile noir qui garde le texte lisible |
+
+Un thème personnel se crée en dupliquant un thème intégré (onglet Thèmes). Les médias utilisés voyagent dans le paquet `.lyne-show` du service.
 
 ## Titres et sous-titres animés
 

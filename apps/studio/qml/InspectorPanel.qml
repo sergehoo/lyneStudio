@@ -17,7 +17,14 @@ Panel {
     readonly property var itemInfo: (Live.revision, item >= 0 ? Studio.itemInfo(item) : ({}))
     readonly property var slideInfo: (Live.revision, item >= 0 && slide >= 0 ? Studio.slideInfo(item, slide) : ({}))
     readonly property var objects: slideInfo.objects || []
+    // L'objet choisi est le même ici et dans la scène de la zone Édition.
     property string selectedObjectId: ""
+    onSelectedObjectIdChanged: RegieView.selectedObjectId = selectedObjectId
+    Connections {
+        target: RegieView
+        function onSelectedObjectIdChanged() { root.selectedObjectId = RegieView.selectedObjectId }
+    }
+    readonly property var bg: slideInfo.background || ({})
     readonly property var selectedObject: objects.find(object => object.id === selectedObjectId) || null
     readonly property var current: selectedObject || ({})
     readonly property bool currentTextual: current.type === "text" || current.type === "countdown"
@@ -223,37 +230,161 @@ Panel {
                     onCommit: (text) => Studio.setSlideField(root.item, root.slide, "notes", text)
                 }
 
-                Caption { text: qsTr("Fond") }
-                RowLayout {
+                Caption { text: qsTr("Fond de la diapositive") }
+                Flow {
                     Layout.fillWidth: true
                     spacing: 6
 
                     LButton {
-                        Layout.fillWidth: true
+                        objectName: "backgroundThemeButton"
                         text: qsTr("Thème")
+                        hint: qsTr("Le fond du thème du service (ou de l'élément)")
                         active: root.slideInfo.backgroundType === "theme"
                         onClicked: Studio.setSlideBackground(root.item, root.slide, { type: "theme" })
                     }
 
                     LButton {
-                        Layout.fillWidth: true
+                        objectName: "backgroundColorButton"
                         text: qsTr("Couleur")
                         active: root.slideInfo.backgroundType === "color"
                         onClicked: Studio.setSlideBackground(root.item, root.slide, { type: "color", color: "#000000" })
                     }
 
-                    BoundField {
-                        Layout.preferredWidth: 84
-                        visible: root.slideInfo.backgroundType === "color"
-                        value: (root.slideInfo.background || {}).color || "#000000"
-                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
-                        onCommit: (text) => Studio.setSlideBackground(root.item, root.slide, { type: "color", color: text })
+                    LButton {
+                        objectName: "backgroundGradientButton"
+                        text: qsTr("Dégradé")
+                        active: root.slideInfo.backgroundType === "gradient"
+                        onClicked: Studio.setSlideBackground(root.item, root.slide, { type: "gradient", from: "#16335c", to: "#050a14" })
+                    }
+
+                    LButton {
+                        objectName: "backgroundMediaButton"
+                        text: qsTr("Média")
+                        hint: qsTr("Une image ou une vidéo de la bibliothèque : choisissez-la dans l'onglet Médias, puis « Utiliser en fond de diapositive »")
+                        active: root.slideInfo.backgroundType === "media"
+                        enabled: root.slideInfo.backgroundType === "media"
+                        disabledReason: qsTr("Choisissez le média dans l'onglet Médias de la bibliothèque, puis « Utiliser en fond de diapositive »")
                     }
                 }
 
+                // Couleur unie.
+                RowLayout {
+                    visible: root.slideInfo.backgroundType === "color"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Caption { Layout.fillWidth: false; text: qsTr("Couleur") }
+                    BoundField {
+                        objectName: "backgroundColorField"
+                        Layout.preferredWidth: 96
+                        value: root.bg.color || "#000000"
+                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "color", text)
+                    }
+                    Rectangle { width: 28; height: 28; radius: 4; color: root.bg.color || "#000000"; border.width: 1; border.color: Theme.border }
+                }
+
+                // Dégradé : deux couleurs, de haut en bas ou de gauche à droite.
+                RowLayout {
+                    visible: root.slideInfo.backgroundType === "gradient"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    BoundField {
+                        objectName: "gradientFromField"
+                        Layout.preferredWidth: 88
+                        value: root.bg.from || "#000000"
+                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "from", text)
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 28
+                        radius: 4
+                        border.width: 1
+                        border.color: Theme.border
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: root.bg.from || "#000000" }
+                            GradientStop { position: 1; color: root.bg.to || "#000000" }
+                        }
+                    }
+                    BoundField {
+                        objectName: "gradientToField"
+                        Layout.preferredWidth: 88
+                        value: root.bg.to || "#000000"
+                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "to", text)
+                    }
+                }
+                LCheck {
+                    visible: root.slideInfo.backgroundType === "gradient"
+                    text: qsTr("De gauche à droite")
+                    checked: root.bg.horizontal === true
+                    onToggled: Studio.setBackgroundOption(root.item, root.slide, "direction", checked ? "horizontal" : "vertical")
+                }
+
+                // Image ou vidéo de la bibliothèque : cadrage, opacité, boucle.
                 Caption {
                     visible: root.slideInfo.backgroundType === "media"
-                    text: qsTr("Fond média : %1").arg((root.slideInfo.background || {}).mediaName || "")
+                    color: root.bg.missing === true ? Theme.error : Theme.textDim
+                    text: root.bg.missing === true ? qsTr("Fond média introuvable : %1").arg(root.bg.mediaName || "")
+                                                   : qsTr("Fond média : %1").arg(root.bg.mediaName || "")
+                }
+                RowLayout {
+                    visible: root.slideInfo.backgroundType === "media"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    LComboBox {
+                        objectName: "backgroundFitBox"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [{ key: "cover", label: qsTr("Remplir l'écran (rogné si besoin)") },
+                                { key: "contain", label: qsTr("Montrer en entier") }]
+                        readonly property string wanted: root.bg.fit || "cover"
+                        onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                        onActivated: Studio.setBackgroundOption(root.item, root.slide, "fit", currentValue)
+                    }
+                }
+                RowLayout {
+                    visible: root.slideInfo.backgroundType === "media"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Caption { Layout.fillWidth: false; text: qsTr("Opacité (%)") }
+                    BoundField {
+                        objectName: "backgroundOpacityField"
+                        Layout.preferredWidth: 60
+                        value: String(Math.round((root.bg.opacity === undefined ? 1 : root.bg.opacity) * 100))
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "opacity",
+                                                                       Math.max(5, Math.min(100, parseFloat(text) || 100)) / 100)
+                    }
+                    LCheck {
+                        visible: root.bg.kind === "video"
+                        text: qsTr("En boucle")
+                        checked: root.bg.loop === true
+                        onToggled: Studio.setBackgroundOption(root.item, root.slide, "loop", checked)
+                    }
+                }
+
+                // Assombrir : pour tout fond propre à la diapositive.
+                RowLayout {
+                    visible: root.slideInfo.backgroundType !== undefined && root.slideInfo.backgroundType !== "theme"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Caption { Layout.fillWidth: false; text: qsTr("Assombrir (%)") }
+                    BoundField {
+                        objectName: "backgroundDimField"
+                        Layout.preferredWidth: 60
+                        value: String(Math.round((root.bg.dim || 0) * 100))
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "dim",
+                                                                       Math.max(0, Math.min(95, parseFloat(text) || 0)) / 100)
+                    }
+                    Caption { text: qsTr("Un voile noir qui garde le texte lisible sur une image claire.") }
                 }
 
                 // --- Objets -----------------------------------------------------------------

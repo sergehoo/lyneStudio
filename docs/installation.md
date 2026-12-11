@@ -71,7 +71,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 23 suites, 333 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 24 suites, 338 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -101,7 +101,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest (44 essais, dont un « non essayé » sans API d'essai) dure environ quatre minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (45 essais, dont un « non essayé » sans API d'essai) dure environ quatre minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 
@@ -180,7 +180,9 @@ Tout lancer sur ce poste — base de développement, API et interface — avec d
 tools/dev-admin.sh --demo
 ```
 
-Puis ouvrir `http://127.0.0.1:5174`. Essais (17 cas, sans serveur), puis bout en bout contre la vraie API (10 parcours) :
+Puis ouvrir `http://127.0.0.1:5174`. `--demo` **recrée** la base à chaque lancement. Après un arrêt (fermeture de l'application, redémarrage du poste), `tools/dev-admin.sh --reprise` relance la démonstration telle qu'elle a été laissée : mêmes comptes, même mot de passe, mêmes postes reliés, mêmes médias.
+
+Essais (17 cas, sans serveur), puis bout en bout contre la vraie API (10 parcours) :
 
 ```bash
 cd apps/admin && pnpm test

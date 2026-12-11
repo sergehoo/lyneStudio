@@ -25,6 +25,9 @@ Panel {
     readonly property int slide: Live.selectedSlide
     readonly property bool editable: item >= 0 && Live.selectedItemKind !== "section"
 
+    // Deux vues : les vignettes de toutes les diapositives, ou la scène où l'on retouche celle qui est choisie.
+    property bool scene: false
+
     // Taille des vignettes : petites pour voir tout un chant d'un coup d'œil, grandes pour relire le texte.
     property int thumbnailSize: 1
     readonly property var thumbnailWidths: [150, 210, 300]
@@ -95,6 +98,33 @@ Panel {
             }
 
             LButton {
+                objectName: "sceneButton"
+                text: root.scene ? qsTr("Vignettes") : qsTr("Scène")
+                hint: root.scene ? qsTr("Revenir aux vignettes de toutes les diapositives")
+                                 : qsTr("Retoucher la diapositive choisie en grand : déplacer et redimensionner ses objets à la souris")
+                active: root.scene
+                enabled: root.editable && root.slide >= 0
+                disabledReason: qsTr("Sélectionnez une diapositive")
+                onClicked: root.scene = !root.scene
+            }
+
+            LButton {
+                objectName: "addTextObjectButton"
+                visible: root.scene
+                text: qsTr("+ Texte")
+                hint: qsTr("Ajouter un bloc de texte à la diapositive")
+                onClicked: RegieView.selectedObjectId = Studio.addObject(root.item, root.slide, "text")
+            }
+
+            LButton {
+                objectName: "addShapeObjectButton"
+                visible: root.scene
+                text: qsTr("+ Forme")
+                hint: qsTr("Ajouter un rectangle (bandeau, filet, aplat) à la diapositive")
+                onClicked: RegieView.selectedObjectId = Studio.addObject(root.item, root.slide, "shape")
+            }
+
+            LButton {
                 objectName: "safeZonesButton"
                 text: qsTr("Zones")
                 hint: qsTr("Zones de sécurité sur les aperçus : hors du cadre turquoise, un écran peut rogner l'image ; dans le cadre ambre, un titre reste lisible partout. Jamais affichées à l'antenne.")
@@ -135,11 +165,21 @@ Panel {
             }
         }
 
+        SceneEditor {
+            objectName: "sceneEditor"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.scene && root.editable && root.slide >= 0
+            item: root.item
+            slide: root.slide
+        }
+
         GridView {
             id: grid
             objectName: "slideGrid"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: !(root.scene && root.editable && root.slide >= 0)
             clip: true
             model: Live.slides
             boundsBehavior: Flickable.StopAtBounds

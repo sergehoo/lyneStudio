@@ -191,6 +191,7 @@ set(LYNE_QML_FILES
     qml/PromptDialog.qml
     qml/RegieView.qml
     qml/RundownPanel.qml
+    qml/SceneEditor.qml
     qml/ScreenConfigDialog.qml
     qml/ShortcutsDialog.qml
     qml/SlideLayer.qml

@@ -73,7 +73,9 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 - `background` :
   - `{ "type": "theme" }` — fond du thème ;
   - `{ "type": "color", "color": "#102030" }` — couleur unie ;
-  - `{ "type": "media", "mediaId": "…" }` — image, vidéo ou son de la bibliothèque.
+  - `{ "type": "gradient", "from": "#16335c", "to": "#050a14", "direction": "vertical" }` — dégradé, de haut en bas ou de gauche à droite (`horizontal`) ;
+  - `{ "type": "media", "mediaId": "…", "fit": "cover", "opacity": 1, "loop": true }` — image, vidéo ou son de la bibliothèque. `fit` : `cover` (remplit l'écran, rogné si besoin — par défaut pour un fond) ou `contain` (montré en entier — par défaut pour un élément média) ; `opacity` de 0,05 à 1 ; `loop` : une vidéo en fond tourne en boucle sauf demande contraire.
+  - `dim` (tout fond propre à la diapositive) : de 0 à 0,95, un voile noir sous le texte pour le garder lisible.
 
 ### Objets
 
@@ -84,7 +86,7 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 | `image` | `mediaId`, `fit` (`contain` par défaut, ou `cover`) |
 | `shape` | `color`, `radius` |
 
-L'inspecteur de Lyne Studio ajoute aujourd'hui des objets `text` et `shape`. Un objet `image` présent dans un service est affiché, mais ne peut pas encore être créé depuis l'interface ; pour une image derrière le texte, utiliser le fond `media`.
+Lyne Studio crée des objets `text` et `shape` (inspecteur ou scène), et des objets `image` depuis l'onglet Médias (« Poser sur la diapositive »). Une vidéo ne se pose pas comme objet : elle s'utilise en fond.
 
 Champs facultatifs communs :
 

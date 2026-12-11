@@ -13,7 +13,8 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Services, déroulé, annulation, enregistrement automatique, reprise après redémarrage | Fait, vérifié |
 | Chants (import texte), Bible (import d'une traduction autorisée), annonces, comptes à rebours | Fait, vérifié avec des contenus d'exemple originaux |
 | Médias : import avec test de décodage, média manquant signalé, conversion hors direct si `ffmpeg` est présent | Fait, vérifié |
-| Éditeur simple (inspecteur), thèmes, raccourcis personnalisables | Fait, vérifié par l'autotest ; les gestes à la souris n'ont pas été essayés à la main |
+| Éditeur de diapositive : inspecteur, scène où les objets se déplacent et se redimensionnent à la souris, fonds (couleur, dégradé, image, vidéo en boucle, cadrage, opacité, assombrissement), thèmes, raccourcis personnalisables | Fait, vérifié par les tests et par un parcours de clics **simulés** dans la vraie fenêtre — aucune main humaine n'a encore fait ces gestes |
+| Régie : zones nommées, salle et streaming distincts, commandes désactivées qui disent pourquoi, espace Bible, titres animés avec repli statique, onglet Contenus (favoris, mots-clés, provenance) | Fait, vérifié de la même façon, avec des contenus d'exemple originaux ; le repli statique des animations n'a jamais eu à se déclencher sur ce Mac |
 | Sortie Assemblée, retour scène distinct, noir, sécurité, mode répétition | Fait, vérifié sur écrans **virtuels** — à refaire sur écrans réels |
 | Débranchement / rebranchement d'un écran | Fait, vérifié avec un écran virtuel |
 | Écrans gardés allumés tant qu'une sortie est ouverte ou qu'un service est à l'antenne | Fait, mesuré sur l'écran intégré du Mac — écran externe réel et économiseur d'écran non essayés ; rien d'écrit pour Windows |
@@ -59,13 +60,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (23 suites, 333 cas, environ une minute) :
+Tests de Lyne Studio (24 suites, 338 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (44 essais, dont un parcours de la régie par de vrais clics ; environ quatre minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (45 essais, dont un parcours de la régie par de vrais clics ; environ quatre minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

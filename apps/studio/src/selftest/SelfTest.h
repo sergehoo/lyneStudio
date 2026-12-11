@@ -146,6 +146,8 @@ private:
     // Vrai clic : l'événement passe par la fenêtre, comme celui de la souris.
     bool uiClick(QQuickItem *item, int times = 1);
     void uiHover(QQuickItem *item);
+    // Glisser : appui au centre de l'élément, déplacement de (dx, dy) points, relâchement.
+    bool uiDrag(QQuickItem *item, double dx, double dy);
     void uiType(const QString &text);
     void uiResize(int width, int height);
     // Relevé de ce que voit l'opérateur : libellés coupés, commandes grisées sans explication.

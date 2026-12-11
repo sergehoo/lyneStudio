@@ -150,17 +150,22 @@ Item {
         anchors.fill: parent
         visible: root.kind === "gradient"
         gradient: Gradient {
+            orientation: root.background.horizontal === true ? Gradient.Horizontal : Gradient.Vertical
             GradientStop { position: 0.0; color: root.background.from || "#000000" }
             GradientStop { position: 1.0; color: root.background.to || "#000000" }
         }
     }
 
+    // Cadrage du média de fond : « cover » remplit l'écran (quitte à rogner), « contain » le montre en entier.
+    readonly property bool coverFit: (root.background.fit || (root.slide.layout === "media" ? "contain" : "cover")) === "cover"
+    readonly property real mediaOpacity: root.background.opacity === undefined ? 1 : root.background.opacity
+
     Image {
         anchors.fill: parent
         visible: root.kind === "image" && root.mediaVisible
         source: visible ? (root.background.source || "") : ""
-        // Un média présenté pour lui-même est montré en entier ; un fond habille tout l'écran.
-        fillMode: root.slide.layout === "media" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+        fillMode: root.coverFit ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        opacity: root.mediaOpacity
         asynchronous: true
         cache: true
     }
@@ -169,7 +174,8 @@ Item {
         id: video
         anchors.fill: parent
         visible: root.kind === "video" && root.showVideo && root.mediaVisible
-        fillMode: VideoOutput.PreserveAspectFit
+        fillMode: root.coverFit ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
+        opacity: root.mediaOpacity
     }
 
     // --- Média hors antenne, dans les aperçus de la régie -------------------------------
@@ -184,9 +190,18 @@ Item {
         readonly property bool wanted: root.offAirMedia && root.kind === "video" && (root.background.source || "").length > 0
         visible: wanted && status === Image.Ready
         source: wanted ? "image://poster/" + encodeURIComponent(root.background.source) : ""
-        fillMode: Image.PreserveAspectFit
+        fillMode: root.coverFit ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        opacity: root.mediaOpacity
         asynchronous: true
         cache: true
+    }
+
+    // Assombrissement du fond : un voile noir sous le texte, pour le garder lisible sur une image claire.
+    Rectangle {
+        anchors.fill: parent
+        visible: (root.background.dim || 0) > 0 && !root.missing
+        color: "black"
+        opacity: root.background.dim || 0
     }
 
     // Audio, ou vidéo dont le système n'a su tirer aucune image : le nom du média, sans image inventée.

@@ -125,6 +125,31 @@ private slots:
         QVERIFY(engine.error().isEmpty());
     }
 
+    void engineLoopsAVideoUntilToldOtherwise()
+    {
+        // Ce que fait un fond vidéo « en boucle » : arrivé à la fin, il repart du début sans s'arrêter.
+        const QString path = sample("lyne-mire-h264-aac.mp4");
+        if (!QFile::exists(path))
+            QSKIP("Échantillon absent : lancer tools/make-samples.sh");
+
+        MediaEngine engine;
+        engine.setMuted(true);
+        engine.setLooping(true);
+        engine.load(QUrl::fromLocalFile(path));
+        QTRY_VERIFY_WITH_TIMEOUT(engine.isLoaded(), 8000);
+        QVERIFY(engine.play());
+        QTRY_VERIFY_WITH_TIMEOUT(engine.duration() > 0, 8000);
+        const qint64 duration = engine.duration();
+        engine.seek(qMax<qint64>(0, duration - 1200));
+        QTRY_VERIFY_WITH_TIMEOUT(engine.position() > duration - 1100, 5000);
+        // La fin est franchie : la lecture est repartie du début, toujours en cours, et les images continuent d'arriver.
+        QTRY_VERIFY_WITH_TIMEOUT(engine.position() < duration / 2, 6000);
+        QVERIFY(engine.isPlaying());
+        const qint64 frames = engine.framesDelivered();
+        QTRY_VERIFY_WITH_TIMEOUT(engine.framesDelivered() >= frames + 5, 5000);
+        QVERIFY(engine.error().isEmpty());
+    }
+
     void enginePlaysStandardVideo()
     {
         const QString path = sample("lyne-mire-h264-aac.mp4");

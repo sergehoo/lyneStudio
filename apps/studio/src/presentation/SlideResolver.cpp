@@ -73,7 +73,7 @@ Placement autoPlacement(const QString &layout, const QString &role, const QJsonO
 }
 
 QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObject &themeStyle,
-                              const MediaLookup &lookup, QStringList *missing)
+                              const MediaLookup &lookup, QStringList *missing, const QString &layout)
 {
     QJsonObject source = slideBackground;
     const QString type = source.value(QStringLiteral("type")).toString(QStringLiteral("theme"));
@@ -89,6 +89,7 @@ QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObj
         background.insert(QStringLiteral("kind"), QStringLiteral("gradient"));
         background.insert(QStringLiteral("from"), source.value(QStringLiteral("from")).toString(QStringLiteral("#000000")));
         background.insert(QStringLiteral("to"), source.value(QStringLiteral("to")).toString(QStringLiteral("#000000")));
+        background.insert(QStringLiteral("horizontal"), source.value(QStringLiteral("direction")).toString() == QLatin1String("horizontal"));
     } else if (kind == QLatin1String("media")) {
         const QString mediaId = source.value(QStringLiteral("mediaId")).toString();
         const MediaAsset asset = lookup ? lookup(mediaId) : MediaAsset();
@@ -101,12 +102,24 @@ QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObj
         background.insert(QStringLiteral("durationMs"), asset.durationMs);
         background.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
         background.insert(QStringLiteral("missing"), !found);
+        // Cadrage : un fond remplit l'écran (quitte à être rogné) ; un média présenté pour lui-même est montré en entier.
+        const QString fit = source.value(QStringLiteral("fit")).toString();
+        background.insert(QStringLiteral("fit"), fit == QLatin1String("cover") || fit == QLatin1String("contain")
+                                                    ? fit : (layout == QLatin1String("media") ? QStringLiteral("contain") : QStringLiteral("cover")));
+        background.insert(QStringLiteral("opacity"), qBound(0.05, source.value(QStringLiteral("opacity")).toDouble(1.0), 1.0));
+        // Une vidéo en fond tourne en boucle, sauf demande contraire ; le média d'un élément « média » suit son propre réglage.
+        if (source.contains(QStringLiteral("loop")))
+            background.insert(QStringLiteral("loop"), source.value(QStringLiteral("loop")).toBool());
+        else if (layout != QLatin1String("media"))
+            background.insert(QStringLiteral("loop"), true);
         if (!found)
             missing->append(asset.name.isEmpty() ? mediaId : asset.name);
     } else {
         background.insert(QStringLiteral("kind"), QStringLiteral("color"));
         background.insert(QStringLiteral("color"), source.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
     }
+    // Assombrissement : un voile noir sur le fond, pour que le texte reste lisible sur une image claire.
+    background.insert(QStringLiteral("dim"), qBound(0.0, source.value(QStringLiteral("dim")).toDouble(0.0), 0.95));
     return background;
 }
 
@@ -276,7 +289,7 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
     result.insert(QStringLiteral("label"), slide.label);
     result.insert(QStringLiteral("layout"), layout);
     result.insert(QStringLiteral("background"),
-                  resolveBackground(content.value(QStringLiteral("background")).toObject(), themeStyle, lookup, &missing));
+                  resolveBackground(content.value(QStringLiteral("background")).toObject(), themeStyle, lookup, &missing, layout));
     result.insert(QStringLiteral("band"), bandMap);
     result.insert(QStringLiteral("objects"), resolvedObjects);
     result.insert(QStringLiteral("motionMs"), motionTotal);

@@ -174,6 +174,20 @@ Item {
             onClicked: Studio.setSlideBackground(Live.selectedItem, Live.selectedSlide, { type: "media", mediaId: root.selectedId })
         }
 
+        LButton {
+            objectName: "mediaAsObjectButton"
+            Layout.fillWidth: true
+            text: qsTr("Poser sur la diapositive")
+            hint: qsTr("Ajoute cette image comme objet de la diapositive sélectionnée : elle se déplace et se redimensionne dans la scène")
+            enabled: root.selectedId.length > 0 && root.selected.missing !== true && root.selected.kind === "image"
+                     && Live.selectedItem >= 0 && Live.selectedSlide >= 0
+            disabledReason: root.selectedId.length === 0 ? qsTr("Sélectionnez un média")
+                          : (root.selected.missing === true ? qsTr("Le fichier de ce média est introuvable")
+                          : (root.selected.kind !== "image" ? qsTr("Seule une image se pose comme objet ; une vidéo s'utilise en fond de diapositive")
+                                                            : qsTr("Sélectionnez une diapositive dans le déroulé")))
+            onClicked: RegieView.selectedObjectId = Studio.addObject(Live.selectedItem, Live.selectedSlide, "image", root.selectedId)
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 6

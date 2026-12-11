@@ -7,4 +7,6 @@ import QtQuick
 QtObject {
     // Zones de sécurité dessinées sur les aperçus : action (93 %) et titres (90 %).
     property bool safeZones: false
+    // Objet de la diapositive en cours de retouche : le même dans l'inspecteur et dans la scène.
+    property string selectedObjectId: ""
 }

@@ -122,7 +122,11 @@ public:
     Q_INVOKABLE bool removeObject(int item, int slide, const QString &objectId);
     Q_INVOKABLE bool updateObject(int item, int slide, const QString &objectId, const QVariantMap &changes);
     Q_INVOKABLE bool reorderObject(int item, int slide, const QString &objectId, int delta);
+    // Fond propre à une diapositive : { type: "theme" } | { type: "color", color } | { type: "gradient", from, to, direction }
+    // | { type: "media", mediaId, fit, opacity, loop } ; « dim » assombrit tout fond propre.
     Q_INVOKABLE bool setSlideBackground(int item, int slide, const QVariantMap &background);
+    // Change un seul réglage du fond en place (couleur, cadrage, opacité, assombrissement, boucle…).
+    Q_INVOKABLE bool setBackgroundOption(int item, int slide, const QString &key, const QVariant &value);
 
     // --- Chants ------------------------------------------------------------------------
     Q_INVOKABLE QVariantMap songDetails(const QString &songId) const;
