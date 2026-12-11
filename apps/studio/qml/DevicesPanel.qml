@@ -79,7 +79,7 @@ Item {
                     anchors.margins: 8
                     spacing: 2
 
-                    Text {
+                    FullText {
                         width: parent.width
                         text: row.portName
                         color: Theme.text
@@ -88,7 +88,7 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    Text {
+                    FullText {
                         width: parent.width
                         text: row.location
                         color: Theme.textDim
@@ -96,7 +96,7 @@ Item {
                         elide: Text.ElideMiddle
                     }
 
-                    Text {
+                    FullText {
                         width: parent.width
                         visible: text.length > 0
                         text: [row.description, row.manufacturer,

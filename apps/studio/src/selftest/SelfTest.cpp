@@ -1,5 +1,6 @@
 #include "selftest/SelfTest.h"
 
+#include "app/AirStatus.h"
 #include "app/StudioController.h"
 #include "cloud/CloudSync.h"
 #include "control/LocalControlServer.h"
@@ -22,6 +23,7 @@
 #include "presentation/MotionGuard.h"
 #include "presentation/ServiceDocument.h"
 
+#include <QQuickItem>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -538,6 +540,11 @@ void SelfTest::stepScreenConfiguration()
     }
     details.insert(QStringLiteral("stageActive"), m_ctx.stageOutput->isActive());
     details.insert(QStringLiteral("summary"), m_ctx.screenConfig->summary());
+    // L'état d'antenne ne dit « la salle voit » qu'après la confirmation du moteur (image présentée, placement contrôlé).
+    const bool confirmed = waitUntil([this] { return m_ctx.audienceOutput->isShowing(); }, 5000) && m_ctx.air->room() == QLatin1String("showing");
+    details.insert(QStringLiteral("roomConfirmedByEngine"), confirmed);
+    details.insert(QStringLiteral("roomText"), m_ctx.air->roomText());
+    ok = ok && confirmed;
 
     // Annuler : un changement préparé puis abandonné ne touche pas à la sortie.
     m_ctx.screenConfig->setRole(audienceId, QStringLiteral("none"));
@@ -552,7 +559,8 @@ void SelfTest::stepScreenConfiguration()
         m_ctx.screenConfig->setRole(stageId, QStringLiteral("none"));
     m_ctx.screenConfig->apply();
     pump(500);
-    const bool closedAll = !m_ctx.audienceOutput->isActive() && !m_ctx.stageOutput->isActive();
+    const bool closedAll = !m_ctx.audienceOutput->isActive() && !m_ctx.stageOutput->isActive()
+        && m_ctx.air->room() == QLatin1String("closed") && m_ctx.air->roomText().contains(QStringLiteral("sortie fermée"));
     const bool restored = m_ctx.screenConfig->hasPrevious() && m_ctx.screenConfig->restorePrevious()
         && waitUntil([this] { return audienceWindow() && audienceWindow()->isExposed(); }, 5000);
     pump(900);
@@ -578,6 +586,11 @@ void SelfTest::stepPreviewAndLive()
     m_ctx.live->selectSlide(song, 1);
     pump(300);
     const bool previewOnly = !m_ctx.live->isOnAir() && m_ctx.live->slides()->count() == 5;
+    // Sortie ouverte, rien d'envoyé : « EN ATTENTE », pas « EN DIRECT ».
+    waitUntil([this] { return m_ctx.audienceOutput->isShowing(); }, 5000);
+    const QQuickItem *monitor = uiItem(QStringLiteral("liveMonitor"));
+    const bool waiting = m_ctx.air->program() == QLatin1String("none") && monitor
+        && monitor->property("zone").toString() == QStringLiteral("EN ATTENTE");
     const QImage empty = capture(audienceWindow(), QStringLiteral("02-sortie-avant-direct.png"), &details);
     const bool outputStillEmpty = !empty.isNull() && brightest(empty) <= kBlackThreshold;
     QJsonObject desk;
@@ -588,6 +601,12 @@ void SelfTest::stepPreviewAndLive()
     pump(350);
     const QImage first = capture(audienceWindow(), QStringLiteral("04-sortie-en-direct.png"), &details);
     const bool shown = !first.isNull() && brightest(first) > kContentThreshold;
+    // La sortie affiche réellement : cette fois, et cette fois seulement, tout dit « EN DIRECT ».
+    const bool liveEverywhere = m_ctx.air->isLive() && monitor && monitor->property("zone").toString() == QStringLiteral("EN DIRECT")
+        && Journal::instance() && Journal::instance()->lastMessage().startsWith(QStringLiteral("En direct : "));
+    details.insert(QStringLiteral("waitingBeforeSend"), waiting);
+    details.insert(QStringLiteral("liveBecauseOutputShows"), liveEverywhere);
+    details.insert(QStringLiteral("journal"), Journal::instance() ? Journal::instance()->lastMessage() : QString());
 
     // Suivant, puis retour : la sortie change, puis revient exactement.
     const bool advanced = m_ctx.live->next() && m_ctx.live->liveSlide() == 2;
@@ -607,7 +626,7 @@ void SelfTest::stepPreviewAndLive()
     details.insert(QStringLiteral("serviceStatus"), m_ctx.live->serviceStatus());
 
     record(QStringLiteral("Prévisualiser, envoyer en direct, diapositive suivante, retour en arrière"),
-           previewOnly && outputStillEmpty && sent && shown && advanced && returned
+           previewOnly && outputStillEmpty && waiting && sent && shown && liveEverywhere && advanced && returned
                && difference(first, second) > kDifferentImage && difference(first, third) < kSameImage
                && m_ctx.live->serviceStatus() == QLatin1String("live"),
            details);
@@ -1657,6 +1676,9 @@ void SelfTest::stepHotplug()
     const QVariantMap programBefore = m_ctx.live->programSlide();
     const QJsonObject serviceBefore = m_ctx.document->service().toJson();
     const QString targetName = m_ctx.audienceOutput->targetScreenName();
+    // Avant la coupure : la sortie affiche, la diapositive est donc réellement en direct.
+    const bool liveBeforeLoss = m_ctx.air->isLive();
+    details.insert(QStringLiteral("liveBeforeLoss"), liveBeforeLoss);
 
     QElapsedTimer clock;
     clock.start();
@@ -1671,9 +1693,19 @@ void SelfTest::stepHotplug()
     bool navigatedWhileLost = false;
     QJsonObject captureDetails;
     QImage after;
+    bool badgeFellWhenLost = false;
+    bool liveAgainOnceConfirmed = false;
     if (lost) {
         pump(400);
         capture(m_ctx.mainWindow, QStringLiteral("20-regie-ecran-perdu.png"), &details);
+        // Écran perdu : plus rien ne dit « EN DIRECT » ; le moniteur, la barre d'état et l'état d'antenne s'accordent.
+        const QQuickItem *monitor = uiItem(QStringLiteral("liveMonitor"));
+        const QQuickItem *room = uiItem(QStringLiteral("roomSegment"));
+        badgeFellWhenLost = !m_ctx.air->isLive() && m_ctx.air->program() == QLatin1String("program")
+            && m_ctx.air->programNote() == QStringLiteral("écran déconnecté")
+            && monitor && monitor->property("zone").toString() == QStringLiteral("AU PROGRAMME")
+            && room && room->property("text").toString().contains(QStringLiteral("déconnecté"));
+        details.insert(QStringLiteral("roomTextWhenLost"), room ? room->property("text").toString() : QString());
         // La régie reste utilisable pendant la coupure.
         navigatedWhileLost = m_ctx.live->next() && m_ctx.live->previous();
 
@@ -1682,6 +1714,8 @@ void SelfTest::stepHotplug()
             return m_ctx.audienceOutput->isActive() && audienceWindow() && audienceWindow()->isExposed();
         }, qMax(1000, budget - int(clock.elapsed())));
         if (restored) {
+            // « En direct » ne revient qu'avec la confirmation du moteur sur l'écran retrouvé.
+            liveAgainOnceConfirmed = waitUntil([this] { return m_ctx.audienceOutput->isShowing() && m_ctx.air->isLive(); }, 6000);
             pump(900);
             after = capture(audienceWindow(), QStringLiteral("21-sortie-apres-reconnexion.png"), &captureDetails);
             details.insert(QStringLiteral("restoredOnScreen"), audienceWindow()->screen() ? audienceWindow()->screen()->name() : QString());
@@ -1693,7 +1727,10 @@ void SelfTest::stepHotplug()
     details.insert(QStringLiteral("restored"), restored);
     details.insert(QStringLiteral("navigationWorkedWhileLost"), navigatedWhileLost);
     details.insert(QStringLiteral("serviceAndProgramPreserved"), preserved);
-    record(name, lost && restored && navigatedWhileLost && preserved && brightest(after) > kContentThreshold, details);
+    details.insert(QStringLiteral("badgeFellWhenLost"), badgeFellWhenLost);
+    details.insert(QStringLiteral("liveAgainOnceConfirmed"), liveAgainOnceConfirmed);
+    record(name, lost && restored && navigatedWhileLost && preserved && liveBeforeLoss && badgeFellWhenLost && liveAgainOnceConfirmed
+                     && brightest(after) > kContentThreshold, details);
 }
 
 // --- Critère 1, de bout en bout : arrêt puis redémarrage du programme -------------------------------------

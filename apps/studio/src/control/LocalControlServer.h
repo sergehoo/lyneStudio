@@ -23,6 +23,7 @@ namespace lyne {
 class Library;
 class LiveSession;
 class MediaEngine;
+class AirStatus;
 class RemoteHttpServer;
 
 // Serveur de contrôle local des télécommandes Lyne Remote — protocole 2
@@ -91,6 +92,8 @@ public:
     ~LocalControlServer() override;
 
     void setMediaEngine(MediaEngine *media);
+    // État d'antenne : la télécommande n'annonce « en direct » que si la sortie de l'Assemblée affiche réellement.
+    void setAirStatus(AirStatus *air);
     // Serveur des fichiers de Lyne Remote (facultatif) : démarré et arrêté
     // avec le serveur de contrôle, sur le port suivant.
     void setHttpServer(RemoteHttpServer *http);
@@ -252,6 +255,7 @@ private:
     LiveSession *m_live = nullptr;
     Library *m_library = nullptr;
     MediaEngine *m_media = nullptr;
+    AirStatus *m_air = nullptr;
     RemoteHttpServer *m_http = nullptr;
     RemoteDeviceStore m_store;
     QWebSocketServer *m_server = nullptr;

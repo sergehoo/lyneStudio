@@ -39,16 +39,19 @@ Item {
 
         Line {
             label: qsTr("Sortie Assemblée")
-            value: AudienceOutput.active ? AudienceOutput.targetScreenName
-                                         : (AudienceOutput.targetLost ? qsTr("écran déconnecté") : qsTr("fermée"))
-            tone: AudienceOutput.active ? Theme.live : (AudienceOutput.targetLost ? Theme.warn : Theme.textDim)
+            // Le même état que partout ailleurs : « ouverte » ne se dit qu'une fois l'affichage confirmé.
+            value: Air.room === "showing" ? AudienceOutput.targetScreenName
+                 : (Air.room === "opening" ? qsTr("ouverture sur %1…").arg(AudienceOutput.targetScreenName)
+                 : (Air.room === "lost" ? qsTr("écran déconnecté") : qsTr("fermée")))
+            tone: Air.room === "showing" ? Theme.live : (Air.room === "closed" ? Theme.textDim : Theme.warn)
         }
 
         Line {
             label: qsTr("Retour scène")
-            value: StageOutput.active ? StageOutput.targetScreenName
-                                      : (StageOutput.targetLost ? qsTr("écran déconnecté") : qsTr("fermé"))
-            tone: StageOutput.active ? Theme.ok : (StageOutput.targetLost ? Theme.warn : Theme.textDim)
+            value: Air.stage === "showing" ? StageOutput.targetScreenName
+                 : (Air.stage === "opening" ? qsTr("ouverture sur %1…").arg(StageOutput.targetScreenName)
+                 : (Air.stage === "lost" ? qsTr("écran déconnecté") : qsTr("fermé")))
+            tone: Air.stage === "showing" ? Theme.ok : (Air.stage === "closed" ? Theme.textDim : Theme.warn)
         }
 
         Line {

@@ -64,7 +64,7 @@ Panel {
                     font.family: "Menlo"
                 }
 
-                Text {
+                FullText {
                     Layout.preferredWidth: 78
                     text: entry.category
                     color: entry.tone
@@ -86,7 +86,7 @@ Panel {
             Layout.fillWidth: true
             spacing: 8
 
-            Text {
+            FullText {
                 Layout.fillWidth: true
                 elide: Text.ElideMiddle
                 color: Theme.textDim

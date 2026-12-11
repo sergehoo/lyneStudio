@@ -46,7 +46,7 @@ LDialog {
                 width: list.width - 10
                 spacing: 10
 
-                Text {
+                FullText {
                     Layout.fillWidth: true
                     text: row.modelData.label
                     color: Theme.text

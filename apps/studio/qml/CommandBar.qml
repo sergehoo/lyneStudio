@@ -86,7 +86,7 @@ Rectangle {
                 LButton {
                     objectName: "sendLiveButton"
                     text: Live.rehearsal ? qsTr("Répéter la sélection") : qsTr("Envoyer en direct")
-                    hint: qsTr("Envoie la diapositive sélectionnée à l'antenne (%1)").arg(Shortcuts.labels.sendLive)
+                    hint: qsTr("Envoie la diapositive sélectionnée au programme : elle est en direct si la sortie de l'Assemblée est ouverte (%1)").arg(Shortcuts.labels.sendLive)
                     primary: enabled && !Live.rehearsal
                     accent: Theme.live
                     enabled: Live.selectedItem >= 0 && Live.selectedItemKind !== "section" && Live.slides.count > 0
@@ -111,16 +111,16 @@ Rectangle {
 
             // --- Média à l'antenne -----------------------------------------------------
             Group {
-                label: qsTr("Média à l'antenne")
+                label: qsTr("Média au programme")
 
                 LButton {
                     objectName: "playButton"
                     text: MediaEngine.state === "playing" ? qsTr("Pause") : qsTr("Lecture")
-                    hint: qsTr("Lecture ou pause du média à l'antenne (%1)").arg(Shortcuts.labels.playPause)
+                    hint: qsTr("Lecture ou pause du média au programme (%1)").arg(Shortcuts.labels.playPause)
                     active: MediaEngine.state === "playing"
                     accent: Theme.ok
                     enabled: MediaEngine.loaded
-                    disabledReason: qsTr("Aucun média à l'antenne : envoyez d'abord en direct un élément vidéo ou audio")
+                    disabledReason: qsTr("Aucun média au programme : envoyez d'abord un élément vidéo ou audio")
                     onClicked: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
                 }
 
@@ -129,7 +129,7 @@ Rectangle {
                     text: qsTr("Arrêt")
                     hint: qsTr("Arrête le média et revient à son début")
                     enabled: MediaEngine.loaded && MediaEngine.state !== "stopped"
-                    disabledReason: MediaEngine.loaded ? qsTr("Le média est déjà arrêté") : qsTr("Aucun média à l'antenne")
+                    disabledReason: MediaEngine.loaded ? qsTr("Le média est déjà arrêté") : qsTr("Aucun média au programme")
                     onClicked: MediaEngine.stop()
                 }
 
@@ -156,7 +156,7 @@ Rectangle {
                     ToolTip.text: qsTr("Volume du média (distinct du mixage de la console)")
                 }
 
-                Text {
+                FullText {
                     visible: MediaEngine.error.length > 0
                     width: Math.min(implicitWidth, 280)
                     height: 32
@@ -175,20 +175,20 @@ Rectangle {
                 LButton {
                     objectName: "clearTextButton"
                     text: qsTr("Texte")
-                    hint: qsTr("Masque le texte à l'antenne ; le fond et le média restent (%1)").arg(Shortcuts.labels.clearText)
+                    hint: qsTr("Masque le texte au programme ; le fond et le média restent (%1)").arg(Shortcuts.labels.clearText)
                     active: Live.textCleared
                     enabled: Live.onAir
-                    disabledReason: qsTr("Rien à l'antenne")
+                    disabledReason: qsTr("Rien au programme")
                     onClicked: Live.setTextCleared(!Live.textCleared)
                 }
 
                 LButton {
                     objectName: "clearMediaButton"
                     text: qsTr("Média")
-                    hint: qsTr("Masque l'image ou la vidéo à l'antenne ; le texte reste")
+                    hint: qsTr("Masque l'image ou la vidéo au programme ; le texte reste")
                     active: Live.mediaCleared
                     enabled: Live.onAir
-                    disabledReason: qsTr("Rien à l'antenne")
+                    disabledReason: qsTr("Rien au programme")
                     onClicked: Live.setMediaCleared(!Live.mediaCleared)
                 }
             }
@@ -218,7 +218,7 @@ Rectangle {
                     objectName: "muteProgramButton"
                     text: qsTr("Muet programme")
                     enabled: false
-                    disabledReason: qsTr("Non pris en charge : aucune console audio ni aucun encodeur n'est piloté par Lyne Studio. Le volume du média se règle dans « Média à l'antenne ».")
+                    disabledReason: qsTr("Non pris en charge : aucune console audio ni aucun encodeur n'est piloté par Lyne Studio. Le volume du média se règle dans « Média au programme ».")
                 }
 
                 LButton {
@@ -245,7 +245,7 @@ Rectangle {
             LButton {
                 objectName: "safetyButton"
                 text: qsTr("Sécurité  %1").arg(Shortcuts.labels.safety)
-                hint: qsTr("Recouvre l'antenne par la diapositive de sécurité ; un second appui la retire")
+                hint: qsTr("Recouvre le programme par la diapositive de sécurité ; un second appui la retire")
                 active: Live.safety
                 accent: Theme.warn
                 onClicked: Live.toggleSafety()
@@ -254,7 +254,7 @@ Rectangle {
             LButton {
                 objectName: "blackButton"
                 text: qsTr("Noir  %1").arg(Shortcuts.labels.black)
-                hint: qsTr("Écran noir à l'antenne ; un second appui rend l'image")
+                hint: qsTr("Écran noir sur les sorties ; un second appui rend l'image")
                 active: Live.black
                 accent: Theme.live
                 onClicked: Live.toggleBlack()

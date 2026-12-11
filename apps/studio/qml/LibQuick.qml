@@ -107,7 +107,7 @@ Item {
 
             Text {
                 Layout.fillWidth: true
-                text: qsTr("Le décompte démarre quand la diapositive passe à l'antenne.")
+                text: qsTr("Le décompte démarre quand la diapositive passe au programme.")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSmall
                 wrapMode: Text.WordWrap

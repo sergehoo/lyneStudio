@@ -379,6 +379,20 @@ input {
   color: var(--dim);
 }
 
+/* Au programme sans être projeté : en contour, jamais le rouge du direct. */
+.badge-hold {
+  background: transparent;
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--dim);
+}
+
+.room-note {
+  margin: 6px 0 0;
+  color: var(--warn);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .label {
   color: var(--dim);
   font-size: 0.72rem;

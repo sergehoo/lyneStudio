@@ -9,12 +9,14 @@
 
 #include "selftest/SelfTest.h"
 
+#include "app/AirStatus.h"
 #include "app/CommandHelp.h"
 #include "app/StudioController.h"
 #include "data/Library.h"
 #include "media/MediaEngine.h"
 #include "media/NativeMediaInspector.h"
 #include "outputs/OutputController.h"
+#include "outputs/ScreenManager.h"
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
 
@@ -25,6 +27,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQuickItem>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QStyleHints>
 #include <QThread>
@@ -270,7 +273,9 @@ QJsonObject SelfTest::uiAudit() const
 {
     QJsonArray cutCommands;      // libellé d'un bouton ou nom d'une zone coupé : à corriger
     QJsonArray cutContent;       // contenu saisi par l'opérateur, trop long pour sa place : relevé pour information
+    QJsonArray cutSilently;      // … et qui n'offre pas sa version entière au survol : à corriger
     QJsonArray muteCommands;     // commande grisée sans raison écrite
+    QJsonArray spilled;          // commande qui déborde de sa zone (passe sous un bord) sans pouvoir être atteinte en défilant
     int commands = 0;
     int disabled = 0;
     QList<QQuickItem *> items;
@@ -278,6 +283,26 @@ QJsonObject SelfTest::uiAudit() const
     for (const QQuickItem *item : std::as_const(items)) {
         if (!onScreen(item, m_ctx.mainWindow))
             continue;
+        if (isButton(item) || item->inherits("QQuickComboBox") || item->inherits("QQuickTextField")) {
+            // Une commande doit tenir dans sa zone, ou appartenir à une liste qui défile.
+            const QQuickItem *zone = nullptr;
+            for (const QQuickItem *parent = item->parentItem(); parent; parent = parent->parentItem()) {
+                if (parent->inherits("QQuickFlickable"))
+                    break;
+                if (parent->objectName().endsWith(QLatin1String("Panel"))) {
+                    zone = parent;
+                    break;
+                }
+            }
+            if (zone) {
+                const QRectF inside = zone->mapRectToScene(QRectF(0, 0, zone->width(), zone->height())).adjusted(-1, -1, 1, 1);
+                const QRectF own = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                if (!inside.contains(own)) {
+                    const QString label = item->property("text").toString().isEmpty() ? item->objectName() : item->property("text").toString();
+                    spilled.append(label.left(50) + QStringLiteral(" [") + zone->objectName() + QLatin1Char(']'));
+                }
+            }
+        }
         if (isButton(item) || item->inherits("QQuickComboBox")) {
             ++commands;
             if (!item->isEnabled()) {
@@ -291,10 +316,20 @@ QJsonObject SelfTest::uiAudit() const
             const QQuickItem *owner = item->parentItem();
             const bool command = owner && (isButton(owner) || (owner->parentItem() && isButton(owner->parentItem())));
             const bool zoneName = item->property("font").value<QFont>().capitalization() == QFont::AllUppercase;
-            if (command || zoneName)
+            if (command || zoneName) {
                 cutCommands.append(text);
-            else
+            } else {
                 cutContent.append(text);
+                // Le rendu d'une diapositive n'est pas un libellé de la régie : il se lit dans l'éditeur, pas au survol.
+                bool rendering = false;
+                for (const QQuickItem *parent = item->parentItem(); parent && !rendering; parent = parent->parentItem()) {
+                    const QByteArray type = parent->metaObject()->className();
+                    rendering = type.startsWith("SlideLayer") || type.startsWith("StageView");
+                }
+                const bool offers = item->property("offersFullText").toBool() || (owner && owner->property("offersFullText").toBool());
+                if (!rendering && !offers)
+                    cutSilently.append(text + QStringLiteral(" [") + QString::fromLatin1(item->metaObject()->className()) + QLatin1Char(']'));
+            }
         }
     }
     return {
@@ -304,6 +339,8 @@ QJsonObject SelfTest::uiAudit() const
         { QStringLiteral("disabledWithoutReason"), muteCommands },
         { QStringLiteral("cutCommandLabels"), cutCommands },
         { QStringLiteral("cutContentTexts"), cutContent },
+        { QStringLiteral("cutWithoutFullText"), cutSilently },
+        { QStringLiteral("commandsOutsideTheirZone"), spilled },
     };
 }
 
@@ -338,6 +375,29 @@ void SelfTest::stepInterface()
         details.insert(where, audit);
         check(where + QStringLiteral(" : aucune commande grisée sans raison"), audit.value(QStringLiteral("disabledWithoutReason")).toArray().isEmpty());
         check(where + QStringLiteral(" : aucun libellé de commande coupé"), audit.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty());
+        check(where + QStringLiteral(" : tout texte coupé offre sa version entière au survol"),
+              audit.value(QStringLiteral("cutWithoutFullText")).toArray().isEmpty());
+        check(where + QStringLiteral(" : aucune commande ne déborde de sa zone"),
+              audit.value(QStringLiteral("commandsOutsideTheirZone")).toArray().isEmpty());
+    };
+    // Ce que dit l'interface, lu dans la fenêtre elle-même.
+    const auto shownText = [&](const QString &objectName, const char *property = "text") {
+        const QQuickItem *item = uiItem(objectName);
+        return item && onScreen(item, window) ? item->property(property).toString() : QString();
+    };
+    const auto tooltipText = [&] {
+        QList<QQuickItem *> items;
+        collect(window->contentItem(), &items);
+        for (const QQuickItem *item : std::as_const(items)) {
+            if (!item->inherits("QQuickText") || !item->isVisible())
+                continue;
+            for (const QQuickItem *parent = item->parentItem(); parent; parent = parent->parentItem()) {
+                // Infobulle de Qt Quick Controls : un élément de fenêtre surgissante dont le contenu est ce texte.
+                if (parent->inherits("QQuickPopupItem") && parent->isVisible() && parent->opacity() > 0.5)
+                    return item->property("text").toString();
+            }
+        }
+        return QString();
     };
     const Service &service = m_ctx.document->service();
 
@@ -356,7 +416,9 @@ void SelfTest::stepInterface()
         details.insert(QStringLiteral("zones"), titles);
         const QQuickItem *liveMonitor = uiItem(QStringLiteral("liveMonitor"));
         const QQuickItem *nextMonitor = uiItem(QStringLiteral("nextMonitor"));
-        check(QStringLiteral("moniteur EN DIRECT"), liveMonitor && liveMonitor->property("zone").toString() == QLatin1String("EN DIRECT"));
+        // Rien n'a été envoyé et aucune sortie n'est ouverte : le moniteur ne prétend pas être « en direct ».
+        check(QStringLiteral("moniteur du programme : EN ATTENTE tant que rien n'est envoyé"),
+              liveMonitor && liveMonitor->property("zone").toString() == QStringLiteral("EN ATTENTE") && !uiShowsText(QStringLiteral("EN DIRECT")));
         check(QStringLiteral("moniteur SUIVANT"), nextMonitor && nextMonitor->property("zone").toString() == QLatin1String("SUIVANT"));
         check(QStringLiteral("barre supérieure sur une seule ligne"),
               uiItem(QStringLiteral("roomChip")) && uiItem(QStringLiteral("newServiceButton"))
@@ -505,7 +567,7 @@ void SelfTest::stepInterface()
         check(QStringLiteral("la zone Édition annonce l'élément choisi"), edition && edition->property("subtitle").toString() == service.items.value(song).title);
         check(QStringLiteral("clic sur la 2e vignette : sélection, rien à l'antenne"),
               uiClick(uiDelegate(QStringLiteral("slideGrid"), 1)) && live->selectedSlide() == 1 && !live->isOnAir());
-        check(QStringLiteral("moniteur EN DIRECT vide avant l'envoi"), uiShowsText(QStringLiteral("Rien à l'antenne"), QStringLiteral("liveMonitor")));
+        check(QStringLiteral("moniteur du programme vide avant l'envoi"), uiShowsText(QStringLiteral("Rien au programme"), QStringLiteral("liveMonitor")));
         check(QStringLiteral("« Envoyer en direct »"), uiClick(uiItem(QStringLiteral("sendLiveButton"))) && live->isOnAir()
                                                            && live->liveItem() == song && live->liveSlide() == 1);
         check(QStringLiteral("« Suivant »"), uiClick(uiItem(QStringLiteral("nextButton"))) && live->liveSlide() == 2);
@@ -554,6 +616,190 @@ void SelfTest::stepInterface()
         capture(window, QStringLiteral("i01-en-direct.png"), &scratch);
     }
     end(QStringLiteral("Interface : prévisualisation, envoi en direct, suivant, précédent, double-clic"));
+
+    // --- État d'antenne : sortie fermée, ouverte et confirmée, suivant, refermée ; streaming non relié ------------
+    begin();
+    {
+        AirStatus *air = m_ctx.air;
+        OutputController *output = m_ctx.audienceOutput;
+        const int item = live->liveItem();
+        const int slide = live->liveSlide();
+        const QString closedRoom = QStringLiteral("Salle : sortie fermée — rien n'est projeté");
+
+        // 1. Sortie fermée : la diapositive est au programme, rien ne dit « en direct ».
+        check(QStringLiteral("sortie fermée au départ"), output->stateKey() == QLatin1String("closed") && live->isOnAir() && !air->isLive());
+        check(QStringLiteral("fermée : moniteur « AU PROGRAMME »"), shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("AU PROGRAMME"));
+        check(QStringLiteral("fermée : la raison est écrite sur le moniteur"), uiShowsText(QStringLiteral("SORTIE FERMÉE"), QStringLiteral("liveMonitor"))
+                                                                               && uiShowsText(QStringLiteral("la salle ne voit rien"), QStringLiteral("liveMonitor")));
+        check(QStringLiteral("fermée : étiquette du déroulé « AU PROGRAMME »"),
+              shownText(QStringLiteral("rundownProgramBadge"), "fullText") == QStringLiteral("AU PROGRAMME"));
+        check(QStringLiteral("fermée : étiquette de la vignette « AU PROGRAMME »"),
+              shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("AU PROGRAMME"));
+        check(QStringLiteral("fermée : « EN DIRECT » n'apparaît nulle part"), !uiShowsText(QStringLiteral("EN DIRECT")));
+        check(QStringLiteral("fermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")) == closedRoom);
+        details.insert(QStringLiteral("journalClosed"), shownText(QStringLiteral("journalSegment")));
+        check(QStringLiteral("fermée : le journal ne dit pas « En direct »"),
+              shownText(QStringLiteral("journalSegment")).startsWith(QStringLiteral("Au programme (sortie fermée)")));
+        check(QStringLiteral("fermée : pastille Salle « sortie fermée », non pleine"),
+              shownText(QStringLiteral("roomChip"), "label") == QStringLiteral("sortie fermée") && !uiItem(QStringLiteral("roomChip"))->property("filled").toBool());
+        check(QStringLiteral("streaming non relié : pastille et barre d'état, à part de la salle"),
+              shownText(QStringLiteral("streamChip"), "label") == QStringLiteral("non relié")
+                  && shownText(QStringLiteral("streamSegment")) == QStringLiteral("Streaming : non relié"));
+        capture(window, QStringLiteral("i20-sortie-fermee.png"), &scratch);
+
+        // 2. Sortie ouverte (fenêtre de test) : « en direct » seulement quand le moteur a confirmé l'affichage.
+        const bool opened = output->open(m_ctx.screens->primaryId(), QStringLiteral("windowed"));
+        details.insert(QStringLiteral("stateRightAfterOpen"), output->stateKey());
+        check(QStringLiteral("sortie demandée"), opened);
+        check(QStringLiteral("pas « en direct » avant la confirmation du moteur"), air->isLive() == output->isShowing());
+        const bool confirmed = waitFor([&] { return output->isShowing(); }, 5000);
+        window->requestActivate();
+        settle(350);
+        details.insert(QStringLiteral("roomSegmentOpen"), shownText(QStringLiteral("roomSegment")));
+        check(QStringLiteral("affichage confirmé par le moteur"), confirmed && air->isLive());
+        check(QStringLiteral("ouverte : moniteur « EN DIRECT »"), shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("EN DIRECT")
+                                                                      && !uiShowsText(QStringLiteral("SORTIE FERMÉE"), QStringLiteral("liveMonitor")));
+        check(QStringLiteral("ouverte : étiquettes du déroulé et de la vignette « EN DIRECT »"),
+              shownText(QStringLiteral("rundownProgramBadge"), "fullText") == QStringLiteral("EN DIRECT")
+                  && shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("EN DIRECT"));
+        check(QStringLiteral("ouverte : pastille Salle « en direct », pleine"),
+              shownText(QStringLiteral("roomChip"), "label") == QStringLiteral("en direct") && uiItem(QStringLiteral("roomChip"))->property("filled").toBool());
+        check(QStringLiteral("ouverte : la barre d'état nomme l'écran"), shownText(QStringLiteral("roomSegment")).startsWith(QStringLiteral("Salle : projection sur «")));
+        check(QStringLiteral("ouverte : l'opérateur est prévenu"), uiShowsText(QStringLiteral("est en direct")));
+        check(QStringLiteral("ouverte : le streaming reste « non relié »"), shownText(QStringLiteral("streamChip"), "label") == QStringLiteral("non relié"));
+        capture(window, QStringLiteral("i21-sortie-ouverte.png"), &scratch);
+        if (output->view())
+            capture(output->view(), QStringLiteral("i21-sortie-ouverte-image.png"), &scratch);
+
+        // 3. Élément suivant pendant le direct : les étiquettes suivent, le moniteur SUIVANT annonce la suite.
+        check(QStringLiteral("« Précédent » en direct"), uiClick(uiItem(QStringLiteral("previousButton"))) && live->liveSlide() == slide - 1);
+        details.insert(QStringLiteral("journalLive"), shownText(QStringLiteral("journalSegment")));
+        check(QStringLiteral("le journal dit « En direct : … »"), shownText(QStringLiteral("journalSegment")).startsWith(QStringLiteral("En direct : ")));
+        check(QStringLiteral("moniteur SUIVANT : la diapositive qui vient"),
+              shownText(QStringLiteral("nextMonitor"), "zone") == QStringLiteral("SUIVANT") && live->hasNext()
+                  && shownText(QStringLiteral("nextMonitor"), "heading") == live->nextLabel());
+        check(QStringLiteral("« Suivant » en direct"), uiClick(uiItem(QStringLiteral("nextButton"))) && live->liveSlide() == slide && air->isLive()
+                                                           && shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("EN DIRECT"));
+        clean(QStringLiteral("sortie ouverte"), uiAudit());
+
+        // 4. Sortie refermée : l'étiquette tombe, l'opérateur est averti, le programme et le service restent.
+        output->close();
+        settle(350);
+        check(QStringLiteral("refermée : plus rien n'est « en direct »"), !air->isLive() && !uiShowsText(QStringLiteral("EN DIRECT"))
+                                                                              && shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("AU PROGRAMME"));
+        check(QStringLiteral("refermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")) == closedRoom);
+        check(QStringLiteral("refermée : l'opérateur est averti"), uiShowsText(QStringLiteral("la salle ne voit plus rien")));
+        check(QStringLiteral("refermée : le programme est conservé"), live->isOnAir() && live->liveItem() == item && live->liveSlide() == slide);
+        capture(window, QStringLiteral("i22-sortie-refermee.png"), &scratch);
+        clean(QStringLiteral("sortie refermée"), uiAudit());
+    }
+    end(QStringLiteral("Interface : état d'antenne — sortie fermée (AU PROGRAMME), ouverte et confirmée (EN DIRECT), suivant, refermée ; streaming non relié"));
+
+    // --- Libellés longs : titres, noms de médias, passages — lisibles, et entiers au survol ------------------------
+    begin();
+    {
+        const QString longTitle = QStringLiteral("Cantique d'ouverture de la célébration du dimanche matin — version longue avec reprise finale de l'assemblée");
+        const int song = indexOfKind(QStringLiteral("song"));
+        const QString original = service.items.value(song).title;
+        check(QStringLiteral("un titre très long est donné au chant"), song >= 0 && m_ctx.studio->setItemField(song, QStringLiteral("title"), longTitle));
+        // Un nom de média très long, dans la bibliothèque.
+        QList<MediaAsset> assets = m_ctx.library->media();
+        QString assetId;
+        QString assetName;
+        if (!assets.isEmpty()) {
+            MediaAsset asset = assets.first();
+            assetId = asset.id;
+            assetName = asset.name;
+            asset.name = QStringLiteral("Vidéo d'annonce de la rentrée — montage final validé par l'équipe communication, export 1080p");
+            m_ctx.library->saveMedia(asset);
+        }
+        settle(400);
+        check(QStringLiteral("onglet Médias"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        settle(300);
+        const QJsonObject audit = uiAudit();
+        details.insert(QStringLiteral("longLabels"), audit);
+        check(QStringLiteral("des textes sont réellement coupés dans cet état"), audit.value(QStringLiteral("cutContentTexts")).toArray().size() >= 2);
+        check(QStringLiteral("chaque texte coupé offre sa version entière au survol"), audit.value(QStringLiteral("cutWithoutFullText")).toArray().isEmpty());
+        check(QStringLiteral("aucun libellé de commande coupé"), audit.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty());
+        // Le titre du programme : sur sa propre ligne au-dessus du moniteur, entier au survol.
+        QQuickItem *heading = nullptr;
+        {
+            QList<QQuickItem *> items;
+            collect(uiItem(QStringLiteral("liveMonitor")), &items);
+            for (QQuickItem *candidate : std::as_const(items)) {
+                if (candidate->objectName() == QLatin1String("monitorHeading"))
+                    heading = candidate;
+            }
+        }
+        check(QStringLiteral("le moniteur porte le titre long"), heading && heading->property("text").toString().startsWith(longTitle));
+        if (heading && heading->property("truncated").toBool()) {
+            uiHover(heading);
+            const bool shown = waitFor([&] { return tooltipText().startsWith(longTitle); }, 2500);
+            details.insert(QStringLiteral("tooltip"), tooltipText().left(140));
+            check(QStringLiteral("au survol, le titre entier s'affiche"), shown);
+            uiHover(uiItem(QStringLiteral("statusBar")));
+            settle(200);
+        } else {
+            details.insert(QStringLiteral("tooltip"), QStringLiteral("titre non coupé à cette largeur"));
+        }
+        capture(window, QStringLiteral("i23-libelles-longs.png"), &scratch);
+
+        // Fenêtre étroite : mêmes exigences.
+        const QSize size = window->size();
+        uiResize(1180, 760);
+        const QJsonObject narrow = uiAudit();
+        details.insert(QStringLiteral("longLabelsNarrow"), narrow);
+        check(QStringLiteral("fenêtre étroite : chaque texte coupé offre sa version entière au survol"),
+              narrow.value(QStringLiteral("cutWithoutFullText")).toArray().isEmpty());
+        check(QStringLiteral("fenêtre étroite : aucun libellé de commande coupé"), narrow.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty());
+        check(QStringLiteral("fenêtre étroite : aucune commande ne déborde de sa zone"),
+              narrow.value(QStringLiteral("commandsOutsideTheirZone")).toArray().isEmpty());
+        // La liste des médias garde sa place : le média au nom long se lit, sur deux lignes.
+        {
+            const QQuickItem *list = uiItem(QStringLiteral("mediaList"));
+            details.insert(QStringLiteral("mediaListHeightNarrow"), list ? list->height() : -1);
+            check(QStringLiteral("fenêtre étroite : la liste des médias reste visible, un nom de média s'y lit"),
+                  list && list->height() >= 100 && uiShowsText(QStringLiteral("lyne-mire"), QStringLiteral("mediaList")));
+        }
+        capture(window, QStringLiteral("i24-libelles-longs-etroit.png"), &scratch);
+        // Tous les onglets de la bibliothèque, dans cette fenêtre étroite et basse.
+        {
+            QJsonObject tabs;
+            for (const QString &tab : { QStringLiteral("Services"), QStringLiteral("Contenus"), QStringLiteral("Chants"), QStringLiteral("Bible"),
+                                        QStringLiteral("Annonces"), QStringLiteral("Titres"), QStringLiteral("Thèmes"), QStringLiteral("Périphériques") }) {
+                if (!uiClick(uiButton(tab, QStringLiteral("libraryPanel")))) {
+                    check(QStringLiteral("onglet %1").arg(tab), false);
+                    continue;
+                }
+                settle(250);
+                const QJsonObject audit = uiAudit();
+                QJsonObject kept;
+                for (const char *key : { "cutCommandLabels", "cutWithoutFullText", "commandsOutsideTheirZone", "disabledWithoutReason" }) {
+                    const QJsonArray found = audit.value(QLatin1String(key)).toArray();
+                    if (!found.isEmpty())
+                        kept.insert(QLatin1String(key), found);
+                }
+                if (!kept.isEmpty())
+                    tabs.insert(tab, kept);
+                check(QStringLiteral("fenêtre étroite, onglet %1 : rien de coupé sans recours, rien qui déborde").arg(tab), kept.isEmpty());
+            }
+            details.insert(QStringLiteral("narrowTabs"), tabs);
+            uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel")));
+            settle(200);
+        }
+        uiResize(size.width(), size.height());
+
+        // L'essai rend les noms comme il les a trouvés.
+        m_ctx.studio->setItemField(song, QStringLiteral("title"), original);
+        if (!assetId.isEmpty()) {
+            MediaAsset asset = m_ctx.library->mediaAsset(assetId);
+            asset.name = assetName;
+            m_ctx.library->saveMedia(asset);
+        }
+        check(QStringLiteral("retour à l'onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+        settle(300);
+    }
+    end(QStringLiteral("Interface : libellés longs (titre, média) lisibles, entiers au survol, y compris fenêtre étroite"));
 
     // --- 6. Noir, Sécurité, effacements ---------------------------------------------------------------------
     begin();
@@ -708,6 +954,25 @@ void SelfTest::stepInterface()
             details.insert(QStringLiteral("browseVerse"), QStringLiteral("ligne trouvée=%1 visible=%2 clic=%3 affiché=« %4 »")
                 .arg(row != nullptr).arg(visible).arg(clicked).arg(shown()));
             check(QStringLiteral("un verset choisi s'ouvre"), clicked && shown().startsWith(QStringLiteral("Psaumes 3:1 ")));
+        }
+        // Un passage à la référence longue (plusieurs plages, plusieurs chapitres) : elle se lit en entier, sur deux
+        // lignes au besoin, et au survol si la place manque encore ; l'élément ajouté garde son titre lisible.
+        {
+            const QString longReference = QStringLiteral("Romains 1:1-3, 5-7 ; 2:1-4 ; 3:2-5");
+            check(QStringLiteral("effacer la demande (passage long)"), uiClick(uiButton(QStringLiteral("✕"), QStringLiteral("biblePanel"))));
+            uiType(longReference);
+            settle(300);
+            details.insert(QStringLiteral("longReference"), shown());
+            check(QStringLiteral("une référence longue est comprise"), shown().startsWith(longReference));
+            const QQuickItem *reference = uiItem(QStringLiteral("bibleReference"));
+            check(QStringLiteral("la référence longue se lit en entier, ou s'offre au survol"),
+                  reference && onScreen(reference, window) && (!reference->property("truncated").toBool() || reference->property("offersFullText").toBool()));
+            details.insert(QStringLiteral("longReferenceLines"), reference ? reference->property("lineCount").toInt() : 0);
+            const int count = int(service.items.size());
+            check(QStringLiteral("le passage long s'ajoute au déroulé"), uiClick(uiItem(QStringLiteral("bibleAddButton"))) && service.items.size() == count + 1
+                                                                             && service.items.value(live->selectedItem()).title.startsWith(longReference));
+            settle(250);
+            capture(window, QStringLiteral("i25-bible-passage-long.png"), &scratch);
         }
         clean(QStringLiteral("espace Bible"), uiAudit());
         check(QStringLiteral("retour à la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-edition")))

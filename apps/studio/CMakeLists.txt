@@ -94,6 +94,8 @@ set(LYNE_CORE_SOURCES
     src/app/BibleDesk.cpp
     src/app/ContentCatalog.h
     src/app/ContentCatalog.cpp
+    src/app/AirStatus.h
+    src/app/AirStatus.cpp
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
@@ -190,6 +192,8 @@ set(LYNE_QML_FILES
     qml/PreviewPanel.qml
     qml/PromptDialog.qml
     qml/RegieView.qml
+    qml/FullText.qml
+    qml/ProgramBadge.qml
     qml/RundownPanel.qml
     qml/SceneEditor.qml
     qml/ScreenConfigDialog.qml

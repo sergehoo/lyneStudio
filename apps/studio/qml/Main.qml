@@ -69,6 +69,16 @@ ApplicationWindow {
     }
 
     // Animations suspendues parce que la sortie ralentissait : l'opérateur le sait tout de suite.
+    // La salle vient de perdre, ou de retrouver, ce qui est au programme : l'opérateur le voit passer.
+    Connections {
+        target: Air
+        function onNotice(level, text) {
+            window.noticeLevel = level
+            window.noticeText = text
+            noticeTimer.restart()
+        }
+    }
+
     Connections {
         target: Motion
         function onNotice(level, text) {
@@ -98,10 +108,10 @@ ApplicationWindow {
     function requestRemoveItem(index, title) {
         if (index < 0)
             return
-        // Retirer l'élément à l'antenne mérite une confirmation ; le reste se rattrape avec Annuler.
+        // Retirer l'élément au programme mérite une confirmation ; le reste se rattrape avec Annuler.
         if (index === Live.liveItem && Live.onAir) {
-            confirmDialog.ask(qsTr("Retirer l'élément à l'antenne ?"),
-                              qsTr("« %1 » est en ce moment à l'antenne. Il restera affiché jusqu'au prochain envoi, mais disparaîtra du déroulé. Cette suppression peut être annulée (Édition > Annuler).").arg(title),
+            confirmDialog.ask(Air.live ? qsTr("Retirer l'élément en direct ?") : qsTr("Retirer l'élément au programme ?"),
+                              qsTr("« %1 » est en ce moment au programme. Il restera affiché jusqu'au prochain envoi, mais disparaîtra du déroulé. Cette suppression peut être annulée (Édition > Annuler).").arg(title),
                               qsTr("Retirer du déroulé"), () => Studio.removeItem(index))
         } else {
             Studio.removeItem(index)
@@ -383,7 +393,7 @@ ApplicationWindow {
             visible: AudienceOutput.targetLost || StageOutput.targetLost
             message: (AudienceOutput.targetLost ? qsTr("Écran de l'Assemblée « %1 » déconnecté. ").arg(AudienceOutput.targetScreenName) : "")
                      + (StageOutput.targetLost ? qsTr("Écran du retour scène « %1 » déconnecté. ").arg(StageOutput.targetScreenName) : "")
-                     + qsTr("Le direct et le déroulé sont conservés ; la sortie reprendra dès que l'écran sera rebranché.")
+                     + qsTr("Le programme et le déroulé sont conservés ; la sortie reprendra dès que l'écran sera rebranché.")
         }
 
         Banner {
@@ -401,7 +411,7 @@ ApplicationWindow {
         Banner {
             visible: Live.programWarnings.length > 0
             tone: Theme.error
-            message: qsTr("Média manquant à l'antenne : %1. La diapositive est affichée sans ce média.").arg(Live.programWarnings.join(", "))
+            message: qsTr("Média manquant au programme : %1. La diapositive est affichée sans ce média.").arg(Live.programWarnings.join(", "))
         }
 
         // Un appareil a présenté un secret de jumelage valide : la décision se prend ici, sur le poste.
@@ -444,7 +454,7 @@ ApplicationWindow {
             objectName: "resumeBanner"
             visible: Live.resumeAvailable
             tone: Theme.selection
-            message: qsTr("Ce service était à l'antenne lors de la dernière fermeture : %1.").arg(Live.resumeLabel)
+            message: qsTr("Ce service était au programme lors de la dernière fermeture : %1.").arg(Live.resumeLabel)
 
             LButton { text: qsTr("Reprendre ici"); primary: true; accent: Theme.live; onClicked: Live.resume() }
             LButton { text: qsTr("Ignorer"); onClicked: Live.dismissResume() }
@@ -631,13 +641,24 @@ ApplicationWindow {
                 opacity: CommandHelp.hint.length > 0 ? 0 : 1
 
                 Segment { text: qsTr("Écrans : %1%2").arg(ScreenManager.count).arg(DisplayAwake.active ? qsTr(" (veille empêchée)") : "") }
+                // Trois réalités, trois segments, lus dans l'état d'antenne comme le reste de la régie :
+                // ce que voit la salle, le retour scène, la diffusion en ligne.
                 Segment {
-                    text: AudienceOutput.statusText
-                    color: AudienceOutput.targetLost ? Theme.error : Theme.textDim
+                    objectName: "roomSegment"
+                    text: Air.roomText
+                    color: Air.roomTone === "error" ? Theme.error
+                         : (Air.roomTone === "warn" ? Theme.warn : (Air.roomShowing ? Theme.text : Theme.textDim))
+                    font.weight: Air.program === "program" ? Font.DemiBold : Font.Normal
                 }
                 Segment {
-                    text: StageOutput.statusText
-                    color: StageOutput.targetLost ? Theme.error : Theme.textDim
+                    objectName: "stageSegment"
+                    text: Air.stageText
+                    color: Theme.tone(Air.stageTone)
+                }
+                Segment {
+                    objectName: "streamSegment"
+                    text: Air.streamText
+                    color: Air.stream === "live" ? Theme.stream : (Air.stream === "failed" ? Theme.error : Theme.textDim)
                 }
                 Segment { text: qsTr("Média : %1").arg(MediaEngine.sourceName.length > 0 ? MediaEngine.sourceName : qsTr("aucun")) }
                 Segment {
@@ -665,7 +686,7 @@ ApplicationWindow {
                 }
             }
 
-            Text {
+            FullText {
                 objectName: "commandHint"
                 anchors.left: parent.left
                 anchors.right: parent.right

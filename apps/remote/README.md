@@ -44,7 +44,7 @@ pnpm build
 pnpm e2e
 ```
 
-- `pnpm test` : 33 essais du client du protocole, exécutés directement par Node (transport et horloge factices, vraies clés WebCrypto ; les signatures envoyées sont vérifiées).
+- `pnpm test` : 36 essais du client du protocole, exécutés directement par Node (transport et horloge factices, vraies clés WebCrypto ; les signatures envoyées sont vérifiées).
 - `pnpm build` : vérifie les types puis produit `dist/`. La compilation de Lyne Studio (`cmake --build`) recopie ensuite `dist/` dans l'application, qui le sert sur le port suivant celui du serveur de contrôle (48621 par défaut).
 - `pnpm e2e` : lance l'hôte d'essai `lyne-control-testhost` (cible CMake de Lyne Studio) et y fait passer le vrai client. Premier parcours sur ce poste : jumelage approuvé, capacités, commande appliquée une seule fois malgré une coupure, redémarrage du serveur, révocation. Second parcours en WSS avec une autorité de test créée par `openssl` : refus sans autorité reconnue, refus en clair, puis jumelage et commande avec vérification complète. Sans hôte compilé ou sans `openssl`, l'essai concerné est marqué « non essayé ».
 - `pnpm dev` : serveur de développement Vite ; la page vise alors le serveur de contrôle du poste sur le port 48620.

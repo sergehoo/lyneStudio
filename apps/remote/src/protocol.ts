@@ -96,11 +96,23 @@ export interface MediaState {
 // État publié par le poste. Selon les capacités de lecture de l'appareil, le
 // déroulé, le texte et l'état des sorties peuvent être absents : ils prennent
 // alors leur valeur neutre.
+// Ce que le poste dit du programme. « live » : la sortie de la salle affiche réellement la diapositive ;
+// « program » : elle est au programme mais la salle ne la voit pas (sortie fermée, en cours d'ouverture ou
+// écran déconnecté). La télécommande n'écrit « EN DIRECT » que sur « live ».
+export type ProgramState = 'none' | 'rehearsal' | 'program' | 'live';
+// État de la sortie de la salle ; « unknown » quand cet appareil n'a pas le droit de le lire.
+export type RoomState = 'closed' | 'opening' | 'showing' | 'lost' | 'unknown';
+
 export interface LiveState {
   serviceOpen: boolean;
   serviceName: string;
   serviceStatus: string;
+  // Une diapositive est au programme (envoyée par la régie) — ce qui ne dit pas que la salle la voit.
   onAir: boolean;
+  programState: ProgramState;
+  room: RoomState;
+  roomScreen: string;
+  stream: string;
   rehearsal: boolean;
   itemIndex: number;
   slideIndex: number;
@@ -174,6 +186,16 @@ function integer(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback;
 }
 
+// Un poste plus ancien, ou une valeur inconnue : on ne prétend jamais « en direct » sans que le poste l'ait dit.
+function parseProgramState(value: unknown, onAir: boolean, rehearsal: boolean): ProgramState {
+  if (value === 'none' || value === 'rehearsal' || value === 'program' || value === 'live') return value;
+  return rehearsal ? 'rehearsal' : onAir ? 'program' : 'none';
+}
+
+function parseRoomState(value: unknown): RoomState {
+  return value === 'closed' || value === 'opening' || value === 'showing' || value === 'lost' ? value : 'unknown';
+}
+
 function parseRole(value: unknown): Role | null {
   return value === 'operator' || value === 'assistant' || value === 'viewer' ? value : null;
 }
@@ -208,6 +230,10 @@ export function parseLiveState(value: unknown): LiveState | null {
     serviceName: text(value.service_name),
     serviceStatus: text(value.service_status),
     onAir: flag(value.on_air),
+    programState: parseProgramState(value.program_state, flag(value.on_air), flag(value.rehearsal)),
+    room: parseRoomState(value.room),
+    roomScreen: text(value.room_screen),
+    stream: text(value.stream, 'unknown'),
     rehearsal: flag(value.rehearsal),
     itemIndex: integer(value.item_index, -1),
     slideIndex: integer(value.slide_index, -1),

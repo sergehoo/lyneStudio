@@ -233,6 +233,10 @@ Après l'ouverture de session, le poste envoie `state.snapshot`, puis `state.cha
     "service_name": "Culte du 20 décembre",
     "service_status": "live",
     "on_air": true,
+    "program_state": "live",
+    "room": "showing",
+    "room_screen": "Projecteur",
+    "stream": "unlinked",
     "rehearsal": false,
     "item_index": 3,
     "slide_index": 1,
@@ -252,7 +256,18 @@ Après l'ouverture de session, le poste envoie `state.snapshot`, puis `state.cha
 }
 ```
 
-`item_index` et `slide_index` valent -1 quand rien n'est à l'antenne. Les changements de sélection de l'opérateur ne créent pas de révision.
+`item_index` et `slide_index` valent -1 quand rien n'est au programme. Les changements de sélection de l'opérateur ne créent pas de révision.
+
+**Au programme n'est pas en direct.** `on_air` dit seulement qu'une diapositive a été envoyée au programme. C'est `program_state` qui dit si la salle la voit :
+
+| `program_state` | Sens |
+| --- | --- |
+| `none` | Rien au programme |
+| `rehearsal` | Répétition : les sorties publiques ne bougent pas |
+| `program` | Au programme, mais la sortie de l'Assemblée ne l'affiche pas (voir `room`) |
+| `live` | Au programme **et** affiché : le moteur du poste a confirmé l'image sur l'écran demandé |
+
+`room` vaut `closed`, `opening` (sortie demandée, image pas encore confirmée), `showing` ou `lost` (écran déconnecté) ; `room_screen` nomme l'écran. `stream` est l'état de la diffusion en ligne lu auprès de l'encodeur (`unlinked`, `failed`, `unknown`, `idle`, `live`), sans rapport avec la projection. `room`, `room_screen` et `stream` ne sont envoyés qu'aux appareils qui ont la capacité `outputs.read`. Un client n'écrit « en direct » que sur `program_state: "live"` ; si le champ est absent ou inconnu, il s'en tient à « au programme ».
 
 ## Autres messages
 

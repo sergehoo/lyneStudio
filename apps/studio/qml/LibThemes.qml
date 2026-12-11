@@ -77,7 +77,7 @@ Item {
                         }
                     }
 
-                    Text {
+                    FullText {
                         width: parent.width
                         text: cell.name + (Studio.serviceThemeId === cell.themeId ? qsTr("  ·  service") : "")
                         color: Theme.text

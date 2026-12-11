@@ -93,16 +93,40 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
         </div>
       )}
 
-      {/* --- Ce qui est à l'antenne ------------------------------------------------ */}
+      {/* --- Ce qui est au programme ; « EN DIRECT » seulement si le poste confirme que la salle le voit --- */}
       <section className={`card live-card ${online ? '' : 'stale'}`} aria-live="polite">
         {state.serviceOpen ? (
           <>
             <div className="live-head">
               <span className="service-name">{state.serviceName}</span>
-              <span className={`badge ${state.rehearsal ? 'badge-warn' : state.onAir ? 'badge-live' : 'badge-dim'}`}>
-                {t(state.rehearsal ? 'live.rehearsal' : state.onAir ? 'live.onAir' : 'live.offAir')}
+              <span
+                className={`badge ${
+                  state.programState === 'rehearsal'
+                    ? 'badge-warn'
+                    : state.programState === 'live'
+                      ? 'badge-live'
+                      : state.programState === 'program'
+                        ? 'badge-hold'
+                        : 'badge-dim'
+                }`}
+                data-testid="program-badge"
+              >
+                {t(
+                  state.programState === 'rehearsal'
+                    ? 'live.rehearsal'
+                    : state.programState === 'live'
+                      ? 'live.onAir'
+                      : state.programState === 'program'
+                        ? 'live.program'
+                        : 'live.offAir',
+                )}
               </span>
             </div>
+            {state.programState === 'program' && (
+              <p className="room-note" data-testid="room-note">
+                {t(`live.room.${state.room}`)}
+              </p>
+            )}
             <p className="label">{t('live.current')}</p>
             {state.itemIndex >= 0 ? (
               <>
@@ -204,7 +228,7 @@ export function ControlScreen({ snapshot, connection }: ControlScreenProps) {
                     <span className="rundown-title">{entry.title}</span>
                     <span className="rundown-meta">
                       {live
-                        ? t('rundown.live')
+                        ? t(state.programState === 'live' ? 'rundown.live' : 'rundown.program')
                         : entry.hidden
                           ? t('rundown.hidden')
                           : entry.slideCount > 0

@@ -30,6 +30,9 @@ constexpr int kNativeFullscreenDelayMs = 300;
 // Délai avant de contrôler que la sortie est bien là où on l'a demandée.
 constexpr int kBorderlessCheckMs = 400;
 constexpr int kNativeCheckMs = 2200;  // laisse finir l'animation du système
+
+// Sans première image au bout de ce délai, la sortie reste « en cours d'ouverture » et on le signale.
+constexpr int kFirstFrameWarnMs = 4000;
 } // namespace
 
 OutputController::OutputController(QQmlEngine *engine, ScreenManager *screens, const QString &role,
@@ -102,12 +105,27 @@ QString OutputController::modeLabel() const
     return {};
 }
 
+QString OutputController::stateKey() const
+{
+    switch (m_routing.state()) {
+    case OutputRouting::State::Idle:
+        return QStringLiteral("closed");
+    case OutputRouting::State::TargetLost:
+        return QStringLiteral("lost");
+    case OutputRouting::State::Active:
+        break;
+    }
+    return isShowing() ? QStringLiteral("showing") : QStringLiteral("opening");
+}
+
 QString OutputController::statusText() const
 {
     switch (m_routing.state()) {
     case OutputRouting::State::Idle:
         return m_lastError.isEmpty() ? tr("%1 : fermée").arg(m_label) : m_lastError;
     case OutputRouting::State::Active:
+        if (!isShowing())
+            return tr("%1 : ouverture sur « %2 » (%3)…").arg(m_label, m_targetName, modeLabel());
         return tr("%1 sur « %2 » (%3)").arg(m_label, m_targetName, modeLabel());
     case OutputRouting::State::TargetLost:
         return tr("%1 : écran « %2 » déconnecté, en attente de reconnexion").arg(m_label, m_targetName);
@@ -196,8 +214,15 @@ void OutputController::verifyPlacement()
     const bool onTarget = m_view->screen() == screen;
     const bool covers = (m_mode == Mode::NativeFullscreen) ? m_view->visibility() == QWindow::FullScreen
                                                            : m_view->geometry().contains(screen->geometry());
-    if (onTarget && covers)
+    if (onTarget && covers) {
+        if (!m_placementOk) {
+            m_placementOk = true;
+            if (isShowing())
+                logInfo(kCategory, tr("%1 : affichage confirmé sur « %2 ».").arg(m_label, m_targetName));
+            emit stateChanged();
+        }
         return;
+    }
 
     // Sans bordure : une seconde tentative de placement avant de renoncer.
     if (m_mode == Mode::Borderless && !m_placementRetried) {
@@ -256,6 +281,26 @@ bool OutputController::showOnTarget()
     m_view = view;
     m_coversControl = (m_mode != Mode::Windowed && m_controlWindow && m_controlWindow->screen() == screen);
 
+    // La confirmation vient du moteur de rendu : tant que la fenêtre n'a pas présenté une première image, la
+    // sortie n'est qu'« en cours d'ouverture ». Le signal part du fil de rendu ; il est traité ici, sur le fil principal.
+    m_frameShown = false;
+    m_placementOk = (m_mode == Mode::Windowed);
+    const quint64 generation = ++m_viewGeneration;
+    disconnect(m_frameConnection);
+    m_frameConnection = connect(view, &QQuickWindow::frameSwapped, this, [this, generation] {
+        if (generation != m_viewGeneration || m_frameShown || !m_view)
+            return;
+        disconnect(m_frameConnection);
+        m_frameShown = true;
+        if (isShowing())
+            logInfo(kCategory, tr("%1 : affichage confirmé sur « %2 ».").arg(m_label, m_targetName));
+        emit stateChanged();
+    }, Qt::QueuedConnection);
+    QTimer::singleShot(kFirstFrameWarnMs, this, [this, generation] {
+        if (generation == m_viewGeneration && m_view && !m_frameShown)
+            logWarning(kCategory, tr("%1 : ouverte sur « %2 », mais aucune image n'a encore été affichée.").arg(m_label, m_targetName));
+    });
+
     // Une fermeture par l'opérateur (bouton de la fenêtre de test, Échap)
     // repasse par close() pour garder l'état cohérent.
     connect(view, &QQuickWindow::closing, this, [this] {
@@ -310,6 +355,10 @@ void OutputController::destroyView()
     QQuickView *view = m_view;
     m_view = nullptr;
     ++m_placementGeneration;  // annule tout contrôle de placement en attente
+    ++m_viewGeneration;       // et toute confirmation d'image en attente
+    disconnect(m_frameConnection);
+    m_frameShown = false;
+    m_placementOk = false;
     view->disconnect(this);
     view->hide();
     view->deleteLater();
@@ -326,7 +375,7 @@ void OutputController::onScreenDisconnected(const ScreenInfo &info)
     m_coversControl = false;
 
     logWarning(kCategory,
-               tr("%1 : écran « %2 » déconnecté. Le contenu en direct est conservé ; "
+               tr("%1 : écran « %2 » déconnecté. Le contenu au programme est conservé ; "
                   "la sortie sera rétablie dès que l'écran reviendra.")
                    .arg(m_label, m_targetName));
     emit stateChanged();

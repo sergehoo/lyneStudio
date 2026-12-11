@@ -168,7 +168,7 @@ Panel {
 
                 LCheck {
                     visible: root.itemInfo.kind === "media" && root.itemInfo.mediaKind !== "image"
-                    text: qsTr("Lecture automatique à la mise à l'antenne")
+                    text: qsTr("Lecture automatique à l'envoi au programme")
                     checked: root.itemInfo.autoplay === true
                     onToggled: Studio.setItemField(root.item, "autoplay", checked)
                 }
@@ -434,7 +434,7 @@ Panel {
                         border.width: 1
                         border.color: root.selectedObjectId === modelData.id ? Theme.selection : Theme.border
 
-                        Text {
+                        FullText {
                             anchors.fill: parent
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8

@@ -46,7 +46,7 @@ LDialog {
             ObsPanel { }
 
             Text {
-                text: qsTr("Console audio — non prise en charge\n\nAucun adaptateur de console n'existe : Lyne Studio ne commande ni ne lit aucune console. Un adaptateur ne sera annoncé qu'après avoir été écrit pour un modèle précis et essayé sur le matériel réel.\n\nLe volume des médias lus par Lyne se règle depuis la barre de commande (« Média à l'antenne ») ; il reste distinct du mixage de la console.")
+                text: qsTr("Console audio — non prise en charge\n\nAucun adaptateur de console n'existe : Lyne Studio ne commande ni ne lit aucune console. Un adaptateur ne sera annoncé qu'après avoir été écrit pour un modèle précis et essayé sur le matériel réel.\n\nLe volume des médias lus par Lyne se règle depuis la barre de commande (« Média au programme ») ; il reste distinct du mixage de la console.")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontBase
                 wrapMode: Text.WordWrap

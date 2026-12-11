@@ -31,8 +31,20 @@ Panel {
     // Taille des vignettes : petites pour voir tout un chant d'un coup d'œil, grandes pour relire le texte.
     property int thumbnailSize: 1
     readonly property var thumbnailWidths: [150, 210, 300]
+    // Changer la taille des vignettes redistribue la grille : la diapositive au programme (ou, à défaut, celle
+    // qui est choisie) est ramenée en vue, au lieu de laisser l'opérateur la chercher.
+    onThumbnailSizeChanged: refocus.restart()
+    Timer {
+        id: refocus
+        interval: 90    // la grille a fini de se redistribuer
+        onTriggered: {
+            const wanted = Live.liveItem === Live.selectedItem && Live.onAir ? Live.liveSlide : root.slide
+            if (wanted >= 0)
+                grid.positionViewAtIndex(wanted, GridView.Contain)
+        }
+    }
 
-    // La diapositive à l'antenne reste en vue quand on enchaîne avec « Suivant ». Un simple clic de
+    // La diapositive au programme reste en vue quand on enchaîne avec « Suivant ». Un simple clic de
     // sélection, lui, ne fait jamais défiler la grille : rien ne bouge sous la souris entre deux clics.
     property int shownLiveSlide: -1
     Connections {
@@ -127,7 +139,7 @@ Panel {
             LButton {
                 objectName: "safeZonesButton"
                 text: qsTr("Zones")
-                hint: qsTr("Zones de sécurité sur les aperçus : hors du cadre turquoise, un écran peut rogner l'image ; dans le cadre ambre, un titre reste lisible partout. Jamais affichées à l'antenne.")
+                hint: qsTr("Zones de sécurité sur les aperçus : hors du cadre turquoise, un écran peut rogner l'image ; dans le cadre ambre, un titre reste lisible partout. Jamais affichées sur les sorties.")
                 active: RegieView.safeZones
                 onClicked: RegieView.safeZones = !RegieView.safeZones
             }
@@ -215,7 +227,7 @@ Panel {
                         height: width * 9 / 16
                         color: "black"
                         border.width: cell.live || cell.next || cell.selected ? 3 : 1
-                        border.color: cell.live ? (Live.rehearsal ? Theme.preview : Theme.live)
+                        border.color: cell.live ? Theme.tone(Air.programTone)
                                                 : (cell.next ? Theme.preview : (cell.selected ? Theme.selection : Theme.border))
 
                         SlideView {
@@ -226,28 +238,37 @@ Panel {
                             guides: true
                         }
 
+                        ProgramBadge {
+                            objectName: "slideProgramBadge"
+                            visible: cell.live
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.margins: 6
+                            onPicture: true
+                        }
+
                         Rectangle {
-                            visible: cell.live || cell.next
+                            visible: cell.next && !cell.live
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.margins: 6
                             radius: 3
-                            color: cell.live ? (Live.rehearsal ? Theme.preview : Theme.live) : Theme.preview
+                            color: Theme.preview
                             width: flag.implicitWidth + 10
                             height: 16
 
                             Text {
                                 id: flag
                                 anchors.centerIn: parent
-                                text: cell.live ? (Live.rehearsal ? qsTr("RÉPÉTITION") : qsTr("EN DIRECT")) : qsTr("SUIVANT")
-                                color: cell.live && !Live.rehearsal ? "white" : "#1a1200"
+                                text: qsTr("SUIVANT")
+                                color: Theme.onBright
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
                             }
                         }
                     }
 
-                    Text {
+                    FullText {
                         width: parent.width
                         text: (cell.index + 1) + ". " + cell.label + (cell.notes.length > 0 ? "  ✎" : "")
                         color: cell.selected ? Theme.text : Theme.textDim

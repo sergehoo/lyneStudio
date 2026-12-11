@@ -372,7 +372,7 @@ Flickable {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
-                                Text {
+                                FullText {
                                     Layout.fillWidth: true
                                     text: row.modelData.open ? qsTr("%1 (ouvert)").arg(row.modelData.name) : row.modelData.name
                                     color: Theme.text
@@ -380,7 +380,7 @@ Flickable {
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                 }
-                                Text {
+                                FullText {
                                     Layout.fillWidth: true
                                     text: row.modelData.date.length > 0 ? qsTr("%1 · %2").arg(row.modelData.date).arg(row.modelData.stateLabel)
                                                                         : row.modelData.stateLabel

@@ -8,19 +8,24 @@ ComboBox {
     // Grisée, la liste dit pourquoi (infobulle, barre d'état au survol, message au clic).
     property string disabledReason: ""
 
+    // Coupé, le choix affiché se lit en entier au survol.
     HoverHandler {
         id: reasonHover
-        enabled: !control.enabled && control.disabledReason.length > 0
+        enabled: (!control.enabled && control.disabledReason.length > 0) || shown.truncated
     }
 
     ToolTip.visible: reasonHover.hovered
     ToolTip.delay: 400
-    ToolTip.text: control.disabledReason
+    ToolTip.text: !control.enabled && control.disabledReason.length > 0
+                  ? (shown.truncated ? control.displayText + " — " + control.disabledReason : control.disabledReason)
+                  : control.displayText
 
     implicitHeight: 32
     font.pixelSize: Theme.fontBase
 
     contentItem: Text {
+        id: shown
+        readonly property bool offersFullText: true
         leftPadding: 10
         rightPadding: control.indicator.width + 6
         text: control.displayText
@@ -55,7 +60,7 @@ ComboBox {
         height: 30
         highlighted: control.highlightedIndex === index
 
-        contentItem: Text {
+        contentItem: FullText {
             text: option.model[control.textRole]
             font: control.font
             color: Theme.text

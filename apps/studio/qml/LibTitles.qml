@@ -104,7 +104,7 @@ Item {
                     objectName: "titleReplayButton"
                     Layout.fillWidth: true
                     text: qsTr("▶ Rejouer l'animation")
-                    hint: qsTr("Rejoue l'entrée du titre dans l'aperçu, avant de l'envoyer à l'antenne")
+                    hint: qsTr("Rejoue l'entrée du titre dans l'aperçu, avant de l'envoyer au programme")
                     enabled: Motion.active
                     disabledReason: Motion.statusText
                     onClicked: root.replay += 1
@@ -112,7 +112,7 @@ Item {
 
                 LButton {
                     text: qsTr("Zones")
-                    hint: qsTr("Zones de sécurité sur les aperçus (jamais à l'antenne)")
+                    hint: qsTr("Zones de sécurité sur les aperçus (jamais sur les sorties)")
                     active: RegieView.safeZones
                     onClicked: RegieView.safeZones = !RegieView.safeZones
                 }

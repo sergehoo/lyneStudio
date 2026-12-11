@@ -20,6 +20,7 @@ add_test(NAME check_source COMMAND ${CMAKE_SOURCE_DIR}/tools/check-source.sh)
 
 lyne_add_test(tst_output_routing)
 lyne_add_test(tst_session)
+lyne_add_test(tst_air_status)
 lyne_add_test(tst_control_server)
 lyne_add_test(tst_remote_http)
 lyne_add_test(tst_library)

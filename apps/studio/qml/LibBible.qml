@@ -52,7 +52,7 @@ Item {
             LButton {
                 objectName: "openBibleButton"
                 text: qsTr("Ouvrir")
-                hint: qsTr("Ouvre l'espace Bible au centre de la régie : recherche, parcours, comparaison, envoi à l'antenne")
+                hint: qsTr("Ouvre l'espace Bible au centre de la régie : recherche, parcours, comparaison, envoi au programme")
                 primary: enabled
                 accent: "#8b6fd6"
                 enabled: Studio.translations.count > 0
@@ -113,7 +113,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 1
 
-                        Text {
+                        FullText {
                             Layout.fillWidth: true
                             text: row.name + (row.abbreviation.length > 0 ? " (" + row.abbreviation + ")" : "")
                             color: Theme.text

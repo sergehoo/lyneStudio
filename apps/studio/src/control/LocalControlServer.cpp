@@ -1,5 +1,6 @@
 #include "control/LocalControlServer.h"
 
+#include "app/AirStatus.h"
 #include "control/RemoteHttpServer.h"
 #include "core/EcdsaP256.h"
 #include "core/Journal.h"
@@ -166,6 +167,15 @@ void LocalControlServer::setMediaEngine(MediaEngine *media)
         return;
     connect(m_media, &MediaEngine::stateChanged, this, &LocalControlServer::refreshState);
     connect(m_media, &MediaEngine::loadedChanged, this, &LocalControlServer::refreshState);
+}
+
+void LocalControlServer::setAirStatus(AirStatus *air)
+{
+    if (m_air)
+        disconnect(m_air, nullptr, this, nullptr);
+    m_air = air;
+    if (m_air)
+        connect(m_air, &AirStatus::changed, this, &LocalControlServer::refreshState);
 }
 
 void LocalControlServer::setHttpServer(RemoteHttpServer *http)
@@ -1527,7 +1537,20 @@ QJsonObject LocalControlServer::fullState() const
             { QStringLiteral("hidden"), item.value(QStringLiteral("hidden")) },
         });
     }
+    // « on_air » dit seulement qu'une diapositive est au programme. « program_state » dit si la salle la voit :
+    // none | rehearsal | program (au programme, sortie fermée ou perdue) | live (la sortie l'affiche réellement).
+    // Sans état d'antenne branché, on n'annonce jamais « live ».
+    const QJsonObject air = m_air ? m_air->remoteState() : QJsonObject {};
+    const bool onAir = live.value(QStringLiteral("onAir")).toBool();
+    const QString programState = air.contains(QStringLiteral("program"))
+        ? air.value(QStringLiteral("program")).toString()
+        : (live.value(QStringLiteral("rehearsal")).toBool() ? QStringLiteral("rehearsal")
+                                                             : (onAir ? QStringLiteral("program") : QStringLiteral("none")));
     return {
+        { QStringLiteral("program_state"), programState },
+        { QStringLiteral("room"), air.value(QStringLiteral("room")).toString(QStringLiteral("closed")) },
+        { QStringLiteral("room_screen"), air.value(QStringLiteral("room_screen")).toString() },
+        { QStringLiteral("stream"), air.value(QStringLiteral("stream")).toString(QStringLiteral("unlinked")) },
         { QStringLiteral("service_open"), live.value(QStringLiteral("serviceOpen")) },
         { QStringLiteral("service_name"), live.value(QStringLiteral("serviceName")) },
         { QStringLiteral("service_status"), live.value(QStringLiteral("serviceStatus")) },
@@ -1563,7 +1586,7 @@ QJsonObject LocalControlServer::stateFor(const QStringList &scopes) const
             state.remove(QLatin1String(key));
     }
     if (!scopes.contains(QStringLiteral("outputs.read"))) {
-        for (const char *key : { "black", "safety", "text_cleared", "media_cleared", "media" })
+        for (const char *key : { "black", "safety", "text_cleared", "media_cleared", "media", "room", "room_screen", "stream" })
             state.remove(QLatin1String(key));
     }
     return state;

@@ -11,6 +11,7 @@ class QQuickWindow;
 
 namespace lyne {
 
+class AirStatus;
 class CloudSync;
 class DisplayAwake;
 class Library;
@@ -82,6 +83,7 @@ public:
         CloudSync *cloud = nullptr;
         DisplayAwake *displayAwake = nullptr;
         MotionGuard *motion = nullptr;
+        AirStatus *air = nullptr;
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);

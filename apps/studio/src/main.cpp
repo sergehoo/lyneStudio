@@ -15,6 +15,7 @@
 #include "core/ShortcutSettings.h"
 #include "core/SystemMonitor.h"
 #include "core/VariantListModel.h"
+#include "app/AirStatus.h"
 #include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
 #include "hardware/encoders/ObsWebSocketAdapter.h"
@@ -274,6 +275,40 @@ int main(int argc, char *argv[])
                                 QObject::tr("Écran de test"));
     ScreenConfig screenConfig(&screens, &audienceOutput, &stageOutput, &testOutput, &library);
 
+    // L'état d'antenne : une seule lecture du programme, des sorties et de l'encodeur. Les étiquettes du
+    // déroulé, les moniteurs, les puces, la barre d'état, le journal et la télécommande disent tous ce qu'il dit.
+    AirStatus air([&] {
+        AirInputs in;
+        in.programLoaded = live.isOnAir();
+        in.rehearsal = live.isRehearsal();
+        in.black = live.isBlack();
+        in.safety = live.isSafety();
+        in.programSince = live.programSince();
+        in.programTitle = live.liveSlideLabel().isEmpty() ? live.liveItemTitle()
+                                                          : live.liveItemTitle() + QStringLiteral(" — ") + live.liveSlideLabel();
+        in.room = audienceOutput.stateKey();
+        in.roomScreen = audienceOutput.targetScreenName();
+        in.roomDetail = audienceOutput.statusText();
+        in.stage = stageOutput.stateKey();
+        in.stageScreen = stageOutput.targetScreenName();
+        in.encoderLinked = obs.isConnected();
+        in.encoderFailed = obs.connectionName() == QLatin1String("failed");
+        in.streamKnown = obs.isStreamKnown();
+        in.streamActive = obs.isStreamActive();
+        in.simulator = obs.isSimulator();
+        in.streamTimecode = obs.streamTimecode();
+        in.encoderName = obs.displayName();
+        return in;
+    });
+    QObject::connect(&live, &LiveSession::changed, &air, &AirStatus::refresh);
+    QObject::connect(&audienceOutput, &OutputController::stateChanged, &air, &AirStatus::refresh);
+    QObject::connect(&stageOutput, &OutputController::stateChanged, &air, &AirStatus::refresh);
+    QObject::connect(&obs, &DeviceAdapter::connectionChanged, &air, &AirStatus::refresh);
+    QObject::connect(&obs, &DeviceAdapter::infoChanged, &air, &AirStatus::refresh);
+    QObject::connect(&obs, &ObsWebSocketAdapter::statusChanged, &air, &AirStatus::refresh);
+    air.refresh();
+    control.setAirStatus(&air);
+
     // Écrans gardés allumés tant qu'une sortie est ouverte ou qu'un service est à l'antenne ;
     // au repos, le poste retrouve sa mise en veille habituelle.
     DisplayAwake displayAwake;
@@ -297,6 +332,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "Journal", &journal);
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenManager", &screens);
     qmlRegisterSingletonInstance(uri, 1, 0, "Live", &live);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Air", &air);
     qmlRegisterSingletonInstance(uri, 1, 0, "Studio", &studio);
     qmlRegisterSingletonInstance(uri, 1, 0, "Bible", &bible);
     qmlRegisterSingletonInstance(uri, 1, 0, "Motion", &motion);
@@ -378,6 +414,7 @@ int main(int argc, char *argv[])
         context.cloud = &cloud;
         context.displayAwake = &displayAwake;
         context.motion = &motion;
+        context.air = &air;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

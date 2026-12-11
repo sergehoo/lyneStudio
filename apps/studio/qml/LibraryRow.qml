@@ -69,16 +69,20 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 1
 
-            Text {
+            // Un nom long (média, chant, service) tient sur deux lignes avant d'être coupé ; entier au survol.
+            FullText {
+                objectName: "libraryRowTitle"
                 Layout.fillWidth: true
                 text: root.title
                 color: Theme.text
                 font.pixelSize: Theme.fontBase
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
             }
 
-            Text {
+            FullText {
                 Layout.fillWidth: true
                 visible: root.subtitle.length > 0
                 text: root.subtitle
@@ -87,7 +91,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
 
-            Text {
+            FullText {
                 Layout.fillWidth: true
                 visible: root.badge.length > 0
                 text: root.badge

@@ -23,6 +23,9 @@ Button {
     readonly property bool filled: control.active || control.primary
 
     contentItem: Text {
+        id: label
+        // Coupé, le libellé entier passe dans l'infobulle du bouton (voir plus bas).
+        readonly property bool offersFullText: true
         text: control.text
         font: control.font
         color: !control.enabled ? Theme.textDim : (control.filled ? "white" : Theme.text)
@@ -48,7 +51,9 @@ Button {
     HoverHandler {
         id: hover
         enabled: tipText.length > 0
-        readonly property string tipText: !control.enabled ? control.disabledReason : control.hint
+        readonly property string reason: !control.enabled ? control.disabledReason : control.hint
+        // Un libellé coupé se lit en entier ici, suivi de ce que fait le bouton (ou de la raison de son blocage).
+        readonly property string tipText: label.truncated ? control.text + (reason.length > 0 ? " — " + reason : "") : reason
     }
 
     ToolTip.visible: hover.hovered && hover.tipText.length > 0

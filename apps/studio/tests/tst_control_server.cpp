@@ -3,6 +3,7 @@
 // appareils persistants et révocation, capacités, commandes idempotentes et
 // ordonnées, liaison chiffrée sans repli en clair.
 
+#include "app/AirStatus.h"
 #include "content/SlideBuilder.h"
 #include "control/LocalControlServer.h"
 #include "core/Journal.h"
@@ -794,6 +795,58 @@ private slots:
         QTest::qWait(150);
         QCOMPARE(observer.countOfType("state.changed"), broadcasts);
         QCOMPARE(m_server->stateRevision(), start + 2);
+    }
+
+    // La télécommande n'apprend « en direct » que si la sortie de la salle affiche réellement.
+    void remotesLearnWhetherTheRoomReallySeesTheProgram()
+    {
+        // La sortie de la salle, telle que la relèverait l'état d'antenne du poste.
+        QString room = QStringLiteral("closed");
+        AirStatus air([&] {
+            AirInputs in;
+            in.programLoaded = m_live->isOnAir();
+            in.rehearsal = m_live->isRehearsal();
+            in.programSince = m_live->programSince();
+            in.programTitle = m_live->liveItemTitle();
+            in.room = room;
+            in.roomScreen = room == QLatin1String("closed") ? QString() : QStringLiteral("Projecteur");
+            return in;
+        });
+        connect(m_live, &LiveSession::changed, &air, &AirStatus::refresh);
+        air.refresh();
+        m_server->setAirStatus(&air);
+
+        RemoteClient remote(m_server->address());
+        connectOperator(remote);
+        QVERIFY(m_live->isOnAir() || m_live->start());
+        QTRY_COMPARE(remote.state().value("on_air").toBool(), true);
+        // Au programme, sortie fermée : pas « live ».
+        QCOMPARE(remote.state().value("program_state").toString(), QString("program"));
+        QCOMPARE(remote.state().value("room").toString(), QString("closed"));
+        QCOMPARE(remote.state().value("stream").toString(), QString("unlinked"));
+
+        // La sortie s'ouvre, puis le moteur confirme : la télécommande suit chaque étape.
+        room = QStringLiteral("opening");
+        air.refresh();
+        QTRY_COMPARE(remote.state().value("room").toString(), QString("opening"));
+        QCOMPARE(remote.state().value("program_state").toString(), QString("program"));
+        room = QStringLiteral("showing");
+        air.refresh();
+        QTRY_COMPARE(remote.state().value("program_state").toString(), QString("live"));
+        QCOMPARE(remote.state().value("room_screen").toString(), QString("Projecteur"));
+
+        // Écran débranché : « live » tombe, le programme reste.
+        room = QStringLiteral("lost");
+        air.refresh();
+        QTRY_COMPARE(remote.state().value("program_state").toString(), QString("program"));
+        QCOMPARE(remote.state().value("room").toString(), QString("lost"));
+        QCOMPARE(remote.state().value("on_air").toBool(), true);
+
+        m_server->setAirStatus(nullptr);
+        // Sans état d'antenne branché, le poste n'annonce jamais « live ».
+        m_live->setBlack(true);
+        QTRY_COMPARE(remote.state().value("black").toBool(), true);
+        QCOMPARE(remote.state().value("program_state").toString(), QString("program"));
     }
 
     // --- Origines et noms -------------------------------------------------------------------------

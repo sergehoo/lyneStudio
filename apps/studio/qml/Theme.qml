@@ -24,6 +24,9 @@ QtObject {
     // Texte posé sur un aplat ambre ou turquoise : sombre, pour rester lisible.
     readonly property color onBright: "#1a1200"
 
+    // « Au programme » sans être projeté (sortie fermée, écran perdu) : un gris clair, jamais le rouge du direct.
+    readonly property color program: "#c6cedb"
+
     readonly property color ok: "#35c27a"
     readonly property color warn: "#f2a31b"
     readonly property color error: "#ff5d5d"
@@ -35,4 +38,18 @@ QtObject {
     readonly property int fontTitle: 15
     readonly property int fontZone: 12      // nom d'une zone de la régie, en capitales
     readonly property string mono: "Menlo"  // durées, compteurs, mesures
+
+    // Les tons que nomme l'état d'antenne (Air) : une seule table, pour que le rouge plein ne serve qu'au direct.
+    function tone(key) {
+        switch (key) {
+        case "live": return live
+        case "preview": return preview
+        case "hold": return program
+        case "stream": return stream
+        case "ok": return ok
+        case "warn": return warn
+        case "error": return error
+        }
+        return textDim
+    }
 }

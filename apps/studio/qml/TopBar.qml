@@ -18,42 +18,8 @@ RowLayout {
 
     spacing: 10
 
-    // --- Projection en salle : ce que montre l'écran de l'Assemblée ------------------
-    readonly property string roomLabel: AudienceOutput.targetLost ? qsTr("écran déconnecté")
-                                      : (!AudienceOutput.active ? qsTr("sortie fermée")
-                                      : (Live.black ? qsTr("noir")
-                                      : (Live.safety ? qsTr("sécurité")
-                                      : (Live.onAir ? qsTr("à l'antenne") : qsTr("rien à l'antenne")))))
-    readonly property color roomTone: AudienceOutput.targetLost ? Theme.error
-                                    : (!AudienceOutput.active ? (Live.onAir ? Theme.warn : Theme.textDim)
-                                    : (Live.black ? Theme.live
-                                    : (Live.safety ? Theme.warn
-                                    : (Live.onAir ? Theme.live : Theme.ok))))
-    readonly property bool roomFilled: AudienceOutput.active && !AudienceOutput.targetLost && !Live.black && (Live.safety || Live.onAir)
-    readonly property string roomHint: AudienceOutput.targetLost
-        ? qsTr("L'écran de l'Assemblée est déconnecté. Le direct et le déroulé sont conservés ; la sortie reprendra dès qu'il sera rebranché.")
-        : (!AudienceOutput.active
-           ? (Live.onAir ? qsTr("Une diapositive est à l'antenne, mais aucune sortie n'est ouverte : la salle ne voit rien. Ouvrez la sortie dans « Écrans ».")
-                         : qsTr("Aucune sortie n'est ouverte : la salle ne voit rien. Choisissez l'écran de l'Assemblée dans « Écrans »."))
-           : qsTr("%1. Cliquez pour régler les écrans.").arg(AudienceOutput.statusText))
-
-    // --- Diffusion en ligne : état lu auprès d'OBS, jamais commandé d'ici --------------
-    readonly property bool obsFailed: ObsAdapter.connection === "failed"
-    readonly property bool streaming: ObsAdapter.connected && ObsAdapter.streamKnown && ObsAdapter.streamActive
-    readonly property string streamLabel: (ObsAdapter.connected
-                                           ? (ObsAdapter.streamKnown
-                                              ? (ObsAdapter.streamActive ? qsTr("en diffusion %1").arg(String(ObsAdapter.streamTimecode).split(".")[0])
-                                                                         : qsTr("à l'arrêt"))
-                                              : qsTr("état inconnu"))
-                                           : (root.obsFailed ? qsTr("OBS injoignable") : qsTr("non relié")))
-                                          + (ObsAdapter.connected && ObsAdapter.simulator ? qsTr(" · simulateur") : "")
-    readonly property color streamTone: root.streaming ? Theme.stream
-                                      : (ObsAdapter.connected ? (ObsAdapter.streamKnown ? Theme.ok : Theme.warn)
-                                                              : (root.obsFailed ? Theme.error : Theme.textDim))
-    readonly property string streamHint: (ObsAdapter.connected
-        ? (ObsAdapter.simulator ? qsTr("État lu auprès d'un SIMULATEUR d'OBS : aucune diffusion réelle n'a lieu.") : qsTr("État lu auprès d'OBS (%1).").arg(ObsAdapter.displayName))
-        : (root.obsFailed ? qsTr("La connexion à OBS a échoué : voir « Régie AV ».") : qsTr("Aucun encodeur n'est relié : Lyne Studio ne sait rien de la diffusion en ligne.")))
-        + " " + qsTr("Lyne Studio lit cet état ; il ne démarre ni n'arrête la diffusion. Sans rapport avec la projection en salle.")
+    // La projection en salle et la diffusion en ligne viennent de l'état d'antenne (Air), comme les étiquettes
+    // du déroulé, les moniteurs et la barre d'état : une seule lecture, donc aucune contradiction possible.
 
     // --- Service ouvert ---------------------------------------------------------------
     Flow {
@@ -110,7 +76,7 @@ RowLayout {
             family: qsTr("Service")
             label: Live.serviceStatus === "live" ? qsTr("en cours") : (Live.serviceStatus === "done" ? qsTr("terminé") : qsTr("en préparation"))
             tone: Live.serviceStatus === "live" ? Theme.selection : Theme.textDim
-            hint: qsTr("Avancement du service. « En cours » : il a été mis à l'antenne au moins une fois. Se change dans le menu Présentation.")
+            hint: qsTr("Avancement du service, pas état de la projection. « En cours » : une diapositive a été envoyée au programme au moins une fois. Se change dans le menu Présentation.")
         }
     }
 
@@ -122,11 +88,11 @@ RowLayout {
         StateChip {
             objectName: "roomChip"
             family: qsTr("Salle")
-            label: root.roomLabel
-            tone: root.roomTone
-            filled: root.roomFilled
-            ink: Live.safety && !Live.black ? Theme.onBright : "white"
-            hint: root.roomHint
+            label: Air.roomLabel
+            tone: Theme.tone(Air.roomTone)
+            filled: Air.roomFilled
+            ink: Air.roomTone === "warn" ? Theme.onBright : "white"
+            hint: Air.roomHint
             clickable: true
             onClicked: root.screensRequested()
         }
@@ -134,11 +100,11 @@ RowLayout {
         StateChip {
             objectName: "streamChip"
             family: qsTr("Streaming")
-            label: root.streamLabel
-            tone: root.streamTone
-            filled: root.streaming
+            label: Air.streamLabel
+            tone: Theme.tone(Air.streamTone)
+            filled: Air.streamFilled
             ink: Theme.onBright
-            hint: root.streamHint
+            hint: Air.streamHint
             clickable: true
             onClicked: root.avRequested()
         }

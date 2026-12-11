@@ -338,7 +338,7 @@ Panel {
                     Note {
                         text: !root.hasTranslation
                               ? qsTr("Lyne ne fournit aucune traduction biblique. Importez, depuis l'onglet Bible de la bibliothèque, un fichier au format « lyne-bible » d'une traduction que votre organisation a le droit d'utiliser, en déclarant ce droit.")
-                              : qsTr("Tapez une référence — en français ou en anglais, abrégée ou non : « Jean 3:16-18 », « jn 3 16 », « John 3:16-4:2 », « Ps 23 », « 1 Co 13:4-7, 13 » — ou des mots à chercher dans le texte. Un nom de livre seul l'ouvre pour le parcourir. Entrée ajoute au déroulé, Maj+Entrée envoie à l'antenne.")
+                              : qsTr("Tapez une référence — en français ou en anglais, abrégée ou non : « Jean 3:16-18 », « jn 3 16 », « John 3:16-4:2 », « Ps 23 », « 1 Co 13:4-7, 13 » — ou des mots à chercher dans le texte. Un nom de livre seul l'ouvre pour le parcourir. Entrée ajoute au déroulé, Maj+Entrée envoie au programme.")
                     }
 
                     Note {
@@ -392,7 +392,7 @@ Panel {
                         Layout.fillWidth: true
                         spacing: 6
 
-                        Text {
+                        FullText {
                             objectName: "bibleReference"
                             Layout.fillWidth: true
                             text: (root.passage.reference || "") + (root.passage.abbreviation ? "  ·  " + root.passage.abbreviation : "")
@@ -400,6 +400,9 @@ Panel {
                             font.pixelSize: Theme.fontTitle
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
+                            // Une référence à plusieurs plages tient sur deux lignes avant d'être coupée.
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                         }
 
                         LButton {
@@ -507,7 +510,7 @@ Panel {
                                     anchors.margins: 8
                                     spacing: 6
 
-                                    Text {
+                                    FullText {
                                         Layout.fillWidth: true
                                         text: otherColumn.modelData.abbreviation + " — " + otherColumn.modelData.name
                                         color: Theme.text
@@ -560,7 +563,7 @@ Panel {
                             visible: root.width >= 430
                             spacing: 4
 
-                            Text {
+                            FullText {
                                 Layout.fillWidth: true
                                 text: qsTr("%n verset(s)", "", root.passage.verseCount || 0) + " · " + qsTr("%n diapositive(s)", "", Bible.previewSlides.length)
                                 color: Theme.textDim
@@ -598,7 +601,7 @@ Panel {
                                         }
                                     }
 
-                                    Text {
+                                    FullText {
                                         width: 136
                                         text: (parent.index + 1) + ". " + parent.modelData.label
                                         color: Theme.textDim
@@ -793,7 +796,7 @@ Panel {
                 RowLayout {
                     Layout.fillWidth: true
 
-                    Note { text: qsTr("Les passages ajoutés au déroulé ou envoyés à l'antenne depuis cet espace, du plus récent au plus ancien. Gardés sur ce poste.") }
+                    Note { text: qsTr("Les passages ajoutés au déroulé ou envoyés au programme depuis cet espace, du plus récent au plus ancien. Gardés sur ce poste.") }
 
                     LButton {
                         text: qsTr("Vider")
@@ -937,7 +940,7 @@ Panel {
             LButton {
                 objectName: "bibleLiveButton"
                 text: qsTr("Envoyer en direct")
-                hint: qsTr("Ajoute le passage juste après ce qui est à l'antenne et l'y envoie, en un geste (Maj+Entrée)")
+                hint: qsTr("Ajoute le passage juste après ce qui est au programme et l'y envoie, en un geste (Maj+Entrée)")
                 primary: enabled
                 accent: Theme.live
                 enabled: root.isPassage && Live.serviceOpen

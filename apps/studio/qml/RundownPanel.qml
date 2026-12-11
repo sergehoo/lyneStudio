@@ -175,7 +175,8 @@ Panel {
                     color: row.selected ? Qt.rgba(Theme.selection.r, Theme.selection.g, Theme.selection.b, 0.22)
                                         : (row.isSection ? "transparent" : Theme.panelAlt)
                     border.width: row.live || row.next ? 2 : 1
-                    border.color: row.live ? Theme.live
+                    // Rouge seulement si la salle le voit ; gris clair s'il n'est qu'au programme.
+                    border.color: row.live ? Theme.tone(Air.programTone)
                                            : (row.next ? Theme.preview
                                                        : (row.selected ? Theme.selection
                                                                        : (row.isSection ? "transparent" : Theme.border)))
@@ -232,7 +233,7 @@ Panel {
                             Layout.fillWidth: true
                             spacing: 0
 
-                            Text {
+                            FullText {
                                 Layout.fillWidth: true
                                 text: row.title
                                 color: row.isSection ? Theme.textDim : Theme.text
@@ -245,7 +246,7 @@ Panel {
                                 maximumLineCount: row.isSection ? 1 : 2
                             }
 
-                            Text {
+                            FullText {
                                 Layout.fillWidth: true
                                 visible: !row.isSection
                                 elide: Text.ElideRight
@@ -261,21 +262,27 @@ Panel {
                             }
                         }
 
-                        // Le même repère que sur les moniteurs : rouge plein à l'antenne, ambre pour la suite.
+                        // Le même repère que sur les moniteurs : rouge plein en direct, gris en contour s'il
+                        // n'est qu'au programme (sortie fermée), ambre pour la suite.
+                        ProgramBadge {
+                            objectName: "rundownProgramBadge"
+                            visible: row.live
+                        }
+
                         Rectangle {
-                            visible: row.live || row.next
+                            visible: row.next && !row.live
                             Layout.preferredWidth: stateTag.implicitWidth + 10
                             Layout.preferredHeight: 16
                             radius: 3
-                            color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : "transparent"
+                            color: "transparent"
                             border.width: 1
-                            border.color: row.live ? (Live.rehearsal ? Theme.preview : Theme.live) : Theme.preview
+                            border.color: Theme.preview
 
                             Text {
                                 id: stateTag
                                 anchors.centerIn: parent
-                                text: row.live ? (Live.rehearsal ? qsTr("RÉPÉTITION") : qsTr("EN DIRECT")) : qsTr("SUIVANT")
-                                color: row.live ? (Live.rehearsal ? Theme.onBright : "white") : Theme.preview
+                                text: qsTr("SUIVANT")
+                                color: Theme.preview
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
                             }

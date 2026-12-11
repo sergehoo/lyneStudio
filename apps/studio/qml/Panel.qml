@@ -56,19 +56,14 @@ Rectangle {
             }
 
             // Sur quoi porte la zone ; son texte entier reste lisible en infobulle s'il est coupé.
-            Text {
+            FullText {
                 id: subtitleText
+                objectName: "panelSubtitle"
                 Layout.fillWidth: true
                 text: root.subtitle
                 color: Theme.text
                 font.pixelSize: Theme.fontTitle
                 font.weight: Font.DemiBold
-                elide: Text.ElideRight
-
-                HoverHandler { id: subtitleHover }
-                ToolTip.visible: subtitleHover.hovered && subtitleText.truncated
-                ToolTip.delay: 300
-                ToolTip.text: root.subtitle
             }
 
             Row {

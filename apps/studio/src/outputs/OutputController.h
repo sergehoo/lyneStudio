@@ -27,6 +27,8 @@ class OutputController : public QObject
     Q_PROPERTY(QString role READ role CONSTANT)
     Q_PROPERTY(QString label READ label CONSTANT)
     Q_PROPERTY(bool active READ isActive NOTIFY stateChanged)
+    Q_PROPERTY(bool showing READ isShowing NOTIFY stateChanged)
+    Q_PROPERTY(QString state READ stateKey NOTIFY stateChanged)
     Q_PROPERTY(bool targetLost READ isTargetLost NOTIFY stateChanged)
     Q_PROPERTY(QString targetScreenId READ targetScreenId NOTIFY stateChanged)
     Q_PROPERTY(QString targetScreenName READ targetScreenName NOTIFY stateChanged)
@@ -59,7 +61,13 @@ public:
 
     QString role() const { return m_role; }
     QString label() const { return m_label; }
+    // « active » : l'opérateur a demandé la sortie et son écran est présent. Ce n'est pas encore une image à l'écran.
     bool isActive() const { return m_routing.state() == OutputRouting::State::Active; }
+    // « showing » : le moteur l'a confirmé — la fenêtre a présenté une première image sur l'écran demandé et,
+    // en plein écran, son placement a été contrôlé. C'est le seul état qui autorise « EN DIRECT ».
+    bool isShowing() const { return isActive() && m_view && m_frameShown && m_placementOk; }
+    // closed | opening | showing | lost
+    QString stateKey() const;
     bool isTargetLost() const { return m_routing.state() == OutputRouting::State::TargetLost; }
     QString targetScreenId() const { return m_routing.targetId(); }
     QString targetScreenName() const { return m_targetName; }
@@ -104,6 +112,10 @@ private:
     QString m_targetName;
     QString m_lastError;
     quint64 m_placementGeneration = 0;
+    quint64 m_viewGeneration = 0;
+    QMetaObject::Connection m_frameConnection;
+    bool m_frameShown = false;    // la fenêtre a présenté sa première image
+    bool m_placementOk = false;   // elle est bien sur l'écran demandé (immédiat en fenêtre de test)
     bool m_placementRetried = false;
     bool m_coversControl = false;
 };

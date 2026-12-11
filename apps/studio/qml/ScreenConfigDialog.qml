@@ -102,7 +102,7 @@ LDialog {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Text {
+                        FullText {
                             Layout.fillWidth: true
                             text: row.name + (row.primary ? qsTr("  ·  principal") : "") + (row.isControl ? qsTr("  ·  écran de la régie") : "")
                             color: Theme.text

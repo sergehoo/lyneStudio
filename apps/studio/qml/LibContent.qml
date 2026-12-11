@@ -174,7 +174,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 0
 
-                        Text {
+                        FullText {
                             Layout.fillWidth: true
                             text: row.modelData.title
                             color: Theme.text
@@ -184,7 +184,7 @@ Item {
                             maximumLineCount: 2
                             elide: Text.ElideRight
                         }
-                        Text {
+                        FullText {
                             Layout.fillWidth: true
                             text: row.modelData.kindLabel + " · " + row.modelData.subtitle
                             color: Theme.textDim
@@ -193,7 +193,7 @@ Item {
                             maximumLineCount: 2
                             elide: Text.ElideRight
                         }
-                        Text {
+                        FullText {
                             Layout.fillWidth: true
                             text: qsTr("Droits : %1").arg(row.modelData.rightsLabel)
                                   + (row.modelData.language ? " · " + row.modelData.language : "")

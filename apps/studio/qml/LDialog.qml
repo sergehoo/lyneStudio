@@ -29,7 +29,7 @@ Dialog {
     header: Item {
         implicitHeight: 46
 
-        Text {
+        FullText {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -58,7 +58,7 @@ Dialog {
             color: Theme.border
         }
 
-        Text {
+        FullText {
             anchors.left: parent.left
             anchors.right: footerRow.left
             anchors.verticalCenter: parent.verticalCenter

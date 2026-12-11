@@ -372,10 +372,11 @@ void LiveSession::applyProgram(const Position &position)
     m_resumeItemId.clear();
     m_resumeSlideId.clear();
 
-    logInfo(kCategory, tr("En direct : %1 — %2").arg(item.title, slide.label));
+    // L'envoi est annoncé au journal par l'état d'antenne (AirStatus), qui sait seul si la salle le voit
+    // (« En direct ») ou non (« Au programme »).
     const QStringList missing = programWarnings();
     for (const QString &name : missing)
-        logError(kCategory, tr("Média manquant : « %1 ». La diapositive est à l'antenne sans ce média.").arg(name));
+        logError(kCategory, tr("Média manquant : « %1 ». La diapositive est au programme sans ce média.").arg(name));
 
     updateMedia();
     persistSession();

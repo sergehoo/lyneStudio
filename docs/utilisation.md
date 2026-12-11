@@ -11,18 +11,35 @@ De gauche à droite, six zones toujours au même endroit, nommées en capitales 
 | **Bibliothèque** | Ce qu'on peut ajouter au déroulé : services, chants, Bible, médias, annonces, thèmes, périphériques |
 | **Déroulé** | L'ordre de passage : sections et éléments |
 | **Édition** | Les diapositives de l'élément choisi. Le même emplacement devient l'**espace Bible** quand on le demande |
-| **EN DIRECT** | Le moniteur de ce qui est à l'antenne, avec l'état de la projection en salle |
+| **AU PROGRAMME / EN DIRECT** | Le moniteur de la diapositive envoyée par la régie. Son étiquette dit si la salle la voit réellement (voir « Au programme ou en direct ? ») |
 | **SUIVANT** | Le moniteur de ce que « Suivant » enverra |
 | **Inspecteur** | Les propriétés de l'élément et de la diapositive choisis |
 
 La Bibliothèque et l'Inspecteur se replient d'un clic (bouton ‹ ou › de leur en-tête) et laissent un rail à leur nom pour les rouvrir. Dans une fenêtre étroite, l'Inspecteur se replie de lui-même. Les boutons − et + de la zone Édition changent la taille des vignettes.
 
-**Deux états à ne pas confondre**, en haut à droite :
+**Trois réalités à ne pas confondre.** Elles sont lues à un seul endroit du logiciel (l'« état d'antenne ») ; les étiquettes du déroulé et des vignettes, le moniteur, les puces en haut à droite, la barre d'état, le journal et la télécommande disent donc toujours la même chose.
 
-- **SALLE** — ce que montre l'écran de l'assemblée : *à l'antenne*, *noir*, *sécurité*, *rien à l'antenne*, *sortie fermée* (la salle ne voit rien, même si une diapositive est « en direct » dans la régie) ou *écran déconnecté*. Un clic ouvre le réglage des écrans.
-- **STREAMING** — l'état de la diffusion en ligne, **lu** auprès d'OBS quand il est relié (*en diffusion*, *à l'arrêt*, *non relié*, *OBS injoignable* ; un simulateur est signalé). Lyne Studio ne démarre ni n'arrête la diffusion.
+- **Le programme** — la diapositive que vous avez envoyée (« Envoyer en direct », double-clic, « Suivant »).
+- **SALLE** — ce que montre réellement la sortie de l'Assemblée : *en direct*, *noir*, *sécurité*, *rien au programme*, *ouverture…*, *sortie fermée* ou *écran déconnecté*. Un clic ouvre le réglage des écrans.
+- **STREAMING** — l'état de la diffusion en ligne, **lu** auprès d'OBS quand il est relié (*en diffusion*, *à l'arrêt*, *non relié*, *OBS injoignable* ; un simulateur est signalé). Lyne Studio ne démarre ni n'arrête la diffusion, et cet état ne change rien à la projection.
 
-L'avancement du **service** (en préparation, en cours, terminé) est un troisième repère, sans rapport avec l'antenne.
+L'avancement du **service** (en préparation, en cours, terminé) est un autre repère encore : « en cours » veut seulement dire qu'une diapositive a déjà été envoyée au programme.
+
+### Au programme ou en direct ?
+
+| Étiquette | Quand | Ce que voit la salle |
+| --- | --- | --- |
+| **EN DIRECT** (rouge plein) | Une diapositive est au programme **et** la sortie de l'Assemblée l'affiche réellement | La diapositive |
+| **AU PROGRAMME** (contour gris) + *SORTIE FERMÉE*, *OUVERTURE DE LA SORTIE…* ou *ÉCRAN DÉCONNECTÉ* | Une diapositive est au programme, mais la sortie est fermée, pas encore confirmée, ou son écran est débranché | Rien |
+| **EN ATTENTE** | Rien n'a encore été envoyé | Du noir si la sortie est ouverte, rien sinon |
+| **RÉPÉTITION** (ambre) | Mode répétition | Ce qui était au programme : les sorties publiques ne bougent pas |
+
+- « Réellement » veut dire que le moteur l'a confirmé : la fenêtre de sortie a présenté une première image sur l'écran demandé et, en plein écran, son placement a été contrôlé. Après « Ouvrir », l'étiquette passe donc par *ouverture…* avant de devenir rouge (une fraction de seconde en général, un peu plus de deux secondes en plein écran système).
+- Fermer la sortie ou débrancher son écran fait tomber « EN DIRECT » aussitôt, affiche un avertissement, et **conserve** le programme et le service. Au retour de l'écran, l'étiquette ne redevient rouge qu'après une nouvelle confirmation.
+- La barre d'état, en bas, le dit en toutes lettres : « Salle : sortie fermée — rien n'est projeté », « Salle : projection sur « … » », puis « Retour scène : … » et « Streaming : … ». Le journal écrit « En direct : … » ou « Au programme (sortie fermée) : … » selon le cas.
+- La télécommande Lyne Remote affiche la même étiquette, avec la raison quand la salle ne voit pas le programme.
+
+**Un texte coupé se lit en entier au survol.** Titres longs, noms de médias, références bibliques : quand la place manque, le texte se termine par « … » et le survol l'affiche en entier. Les titres du déroulé, de la bibliothèque et des moniteurs prennent deux lignes avant d'être coupés. Dans une fenêtre basse, l'onglet Médias défile en entier pour que la liste reste visible.
 
 **Une commande grisée dit pourquoi.** Survolez-la : la raison s'affiche en bas de la fenêtre. Cliquez dessus : la raison apparaît en bandeau. Les fonctions qui demandent un matériel que Lyne Studio ne pilote pas (« Muet programme », « Caméra secours ») l'indiquent de la même façon.
 
@@ -30,9 +47,9 @@ L'avancement du **service** (en préparation, en cours, terminé) est un troisi�
 
 | Repère | Couleur | Ce que c'est |
 | --- | --- | --- |
-| **EN DIRECT** | rouge | Ce que voit l'assemblée en ce moment |
-| **SUIVANT** | orange | Ce que « Suivant » enverra à l'antenne |
-| **Sélection** | bleu | Ce que vous regardez ou modifiez ; ne touche jamais l'antenne tant que vous ne l'envoyez pas |
+| **EN DIRECT** | rouge | Ce que voit l'assemblée en ce moment — seulement si la sortie de l'Assemblée affiche réellement ; sinon l'étiquette est **AU PROGRAMME**, en gris |
+| **SUIVANT** | orange | Ce que « Suivant » enverra au programme |
+| **Sélection** | bleu | Ce que vous regardez ou modifiez ; ne touche jamais le programme tant que vous ne l'envoyez pas |
 
 Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le direct sans rien changer à l'écran de l'assemblée.
 
@@ -53,7 +70,7 @@ Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dern
 
 ## Retrouver et réutiliser : l'onglet Contenus
 
-L'onglet **Contenus** de la bibliothèque rassemble tout ce qui peut repasser à l'antenne : chants, médias, **éléments gardés** (annonces, titres, sous-titres, bandeaux, passages…) et modèles de titres.
+L'onglet **Contenus** de la bibliothèque rassemble tout ce qui peut repasser au programme : chants, médias, **éléments gardés** (annonces, titres, sous-titres, bandeaux, passages…) et modèles de titres.
 
 - **Chercher** : un seul champ, pour le titre, l'auteur, les paroles, le texte des diapositives, les mots-clés, la langue et la catégorie — sans tenir compte des accents ni des majuscules.
 - **Filtrer** : par type (Chants, Médias, Gardés, Modèles — chacun dit combien il en contient), par **★ Favoris**, ou par mot-clé (un clic sur `#mot` ; un second le retire).
@@ -73,7 +90,7 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 - Un **nom de livre** seul l'ouvre pour choisir un chapitre.
 - Tout autre texte est **cherché par mots** dans la traduction choisie (ou dans toutes, case « Mots : toutes les traductions ») : sans tenir compte des accents ni des majuscules, chaque mot devant commencer un mot du verset ; une expression entre guillemets se cherche telle quelle. La recherche se fait sur le poste, sans Internet, hors du fil de l'affichage.
 
-**Lire.** Le passage s'affiche avec deux versets de contexte avant et après, et, à droite, **les diapositives telles qu'elles passeront à l'antenne**. « Précédent » et « Suivant » passent aux versets d'avant ou d'après, en même nombre, d'un chapitre à l'autre ; « − verset » et « + verset » raccourcissent ou allongent ; « Chapitre ◀ ▶ » change de chapitre.
+**Lire.** Le passage s'affiche avec deux versets de contexte avant et après, et, à droite, **les diapositives telles qu'elles passeront au programme**. « Précédent » et « Suivant » passent aux versets d'avant ou d'après, en même nombre, d'un chapitre à l'autre ; « − verset » et « + verset » raccourcissent ou allongent ; « Chapitre ◀ ▶ » change de chapitre.
 
 **Parcourir.** Livre → chapitre → verset ; seuls les livres et chapitres présents dans la traduction sont proposés.
 
@@ -85,8 +102,8 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 
 | Geste | Effet |
 | --- | --- |
-| **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné ; rien ne part à l'antenne |
-| **Envoyer en direct** (Maj+Entrée) | Place le passage juste après ce qui est à l'antenne et l'y envoie, en un geste |
+| **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné ; rien ne part au programme |
+| **Envoyer en direct** (Maj+Entrée) | Place le passage juste après ce qui est au programme et l'y envoie, en un geste |
 | **☆ Favori** | Garde la référence dans les favoris |
 
 L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
@@ -123,7 +140,7 @@ Onglet **Titres** de la bibliothèque. Huit modèles de Lyne : *Paroles — lign
 
 1. Choisissez un modèle et saisissez ses textes. Tant qu'un champ est vide, l'aperçu montre un texte d'exemple ; **seul ce que vous saisissez va au déroulé**.
 2. L'**aperçu** joue l'animation avec le thème du service ; « ▶ Rejouer l'animation » la rejoue avant diffusion.
-3. « Ajouter au déroulé », puis envoyez-le à l'antenne comme n'importe quel élément. Le moniteur EN DIRECT joue ce que joue la sortie.
+3. « Ajouter au déroulé », puis envoyez-le au programme comme n'importe quel élément. Le moniteur du programme joue ce que joue la sortie.
 
 **Retoucher** — dans l'inspecteur, pour chaque objet du titre (texte ou forme) :
 
@@ -162,20 +179,20 @@ Dans la même fenêtre : ce que voit l'orateur — diapositive en cours, suivant
 
 | Commande | Raccourci d'origine | Effet |
 | --- | --- | --- |
-| Suivant | → ou Page suivante | Diapositive suivante à l'antenne |
+| Suivant | → ou Page suivante | Diapositive suivante au programme |
 | Précédent | ← ou Page précédente | Diapositive précédente |
-| Envoyer en direct | Ctrl+Entrée | Met la sélection à l'antenne (double-clic sur une diapositive : idem) |
+| Envoyer en direct | Ctrl+Entrée | Envoie la sélection au programme : elle est en direct si la sortie de l'Assemblée affiche (double-clic sur une diapositive : idem) |
 | Noir | F12 | Écran noir immédiat ; rappuyer restaure exactement l'image |
 | Sécurité | F9 | Diapositive de sécurité aux couleurs du thème ; idem |
 | Effacer texte | Ctrl+T | Retire le texte, garde le fond |
 | Effacer média | — | Retire le média et arrête sa lecture |
 | Effacer tout | Ctrl+Maj+Retour arrière | Vide la sortie ; le déroulé et la position ne changent pas |
-| Lecture / pause du média | Ctrl+Espace | Sur le média à l'antenne |
+| Lecture / pause du média | Ctrl+Espace | Sur le média au programme |
 | Mode répétition | Ctrl+R | Les diapositives défilent en régie **sans atteindre la sortie publique** |
 
 Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide › Raccourcis clavier…** ; un doublon est refusé avec le nom de l'action qui l'utilise déjà.
 
-Une vidéo ou un son démarre à la mise à l'antenne. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
+Une vidéo ou un son démarre à l'envoi au programme. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
 
 Les boutons **Muet programme** et **Caméra secours** sont grisés : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio. Ils le disent au survol et au clic.
 
