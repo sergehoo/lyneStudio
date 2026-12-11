@@ -1,6 +1,7 @@
 #pragma once
 
 #include "outputs/OutputRouting.h"
+#include "outputs/OutputTap.h"
 
 #include <QList>
 #include <QObject>
@@ -36,6 +37,8 @@ class OutputController : public QObject
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
     Q_PROPERTY(bool coversControlScreen READ coversControlScreen NOTIFY stateChanged)
+    // L'image réellement rendue par cette sortie, pour le cadre de la régie.
+    Q_PROPERTY(lyne::OutputTap *tap READ tap CONSTANT)
 
 public:
     enum class Mode {
@@ -77,6 +80,7 @@ public:
     bool coversControlScreen() const { return m_coversControl; }
 
     QQuickView *view() const;
+    OutputTap *tap() const { return m_tap; }
 
     static QString keyOf(Mode mode);
     static bool modeFromKey(const QString &key, Mode *mode);
@@ -103,6 +107,7 @@ private:
     ScreenManager *m_screens = nullptr;
     QPointer<QWindow> m_controlWindow;
     QPointer<QQuickView> m_view;
+    OutputTap *m_tap = nullptr;
     QList<QPointer<QQuickView>> m_identifyOverlays;
     OutputRouting m_routing;
     QString m_role;

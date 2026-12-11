@@ -11,7 +11,7 @@ De gauche à droite, six zones toujours au même endroit, nommées en capitales 
 | **Bibliothèque** | Ce qu'on peut ajouter au déroulé : services, chants, Bible, médias, annonces, thèmes, périphériques |
 | **Déroulé** | L'ordre de passage : sections et éléments |
 | **Édition** | Les diapositives de l'élément choisi. Le même emplacement devient l'**espace Bible** quand on le demande |
-| **AU PROGRAMME / EN DIRECT** | Le moniteur de la diapositive envoyée par la régie. Son étiquette dit si la salle la voit réellement (voir « Au programme ou en direct ? ») |
+| **Cadre de sortie** (AU PROGRAMME / EN DIRECT) | L'image que la sortie choisie affiche réellement — Assemblée, Retour scène ou écran de test (voir « Le cadre de sortie »). Pour l'Assemblée, son étiquette dit si la salle voit le programme (voir « Au programme ou en direct ? ») |
 | **SUIVANT** | Le moniteur de ce que « Suivant » enverra |
 | **Inspecteur** | Les propriétés de l'élément et de la diapositive choisis |
 
@@ -38,6 +38,16 @@ L'avancement du **service** (en préparation, en cours, terminé) est un autre r
 - Fermer la sortie ou débrancher son écran fait tomber « EN DIRECT » aussitôt, affiche un avertissement, et **conserve** le programme et le service. Au retour de l'écran, l'étiquette ne redevient rouge qu'après une nouvelle confirmation.
 - La barre d'état, en bas, le dit en toutes lettres : « Salle : sortie fermée — rien n'est projeté », « Salle : projection sur « … » », puis « Retour scène : … » et « Streaming : … ». Le journal écrit « En direct : … » ou « Au programme (sortie fermée) : … » selon le cas.
 - La télécommande Lyne Remote affiche la même étiquette, avec la raison quand la salle ne voit pas le programme.
+
+### Le cadre de sortie
+
+Le moniteur de gauche montre **l'image que la sortie vient réellement d'afficher**, relue sur sa fenêtre — pas un second rendu fait à côté. Ce qu'il montre est ce que voit la salle (ou la scène), noir, sécurité, vidéo et animations compris.
+
+- **Choisir la sortie** : la liste sous le cadre (*Assemblée*, *Retour scène*, *Écran de test*). L'étiquette du cadre suit : l'état du programme pour l'Assemblée, *RETOUR SCÈNE* ou *ÉCRAN DE TEST* sinon.
+- **IMAGE DE LA SORTIE** (coin haut gauche) : l'image réelle. La légende dit sur quel écran, et combien d'images par seconde la sortie rend (« image fixe » quand rien ne bouge).
+- **APERÇU CALCULÉ · NON PROJETÉ** : la sortie de l'Assemblée est fermée, s'ouvre ou a perdu son écran. Il n'y a donc pas d'image réelle ; le cadre montre ce qui est au programme, calculé à la régie, pour que vous puissiez continuer à préparer. Rien de cela n'est projeté.
+- Retour scène ou écran de test fermés : le cadre le dit (« Retour scène fermé : aucune image ») ; aucune image n'est inventée.
+- L'image est relue environ 12 fois par seconde (moins pour une sortie plus grande que le 1080p) et réduite pour le cadre. La relecture ne tourne que quand le cadre est visible et regarde cette sortie. Sur ce poste, avec une vidéo en lecture, la sortie a rendu autant d'images avec et sans relecture.
 
 **Un texte coupé se lit en entier au survol.** Titres longs, noms de médias, références bibliques : quand la place manque, le texte se termine par « … » et le survol l'affiche en entier. Les titres du déroulé, de la bibliothèque et des moniteurs prennent deux lignes avant d'être coupés. Dans une fenêtre basse, l'onglet Médias défile en entier pour que la liste reste visible.
 

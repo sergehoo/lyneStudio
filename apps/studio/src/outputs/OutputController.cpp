@@ -2,6 +2,7 @@
 
 #include "core/Journal.h"
 #include "outputs/NativeWindowTools.h"
+#include "outputs/OutputTap.h"
 #include "outputs/ScreenManager.h"
 
 #include <QQmlEngine>
@@ -44,6 +45,7 @@ OutputController::OutputController(QQmlEngine *engine, ScreenManager *screens, c
     , m_viewName(viewName)
     , m_label(label)
 {
+    m_tap = new OutputTap(this);
     connect(m_screens, &ScreenManager::screenConnected, this, &OutputController::onScreenConnected);
     connect(m_screens, &ScreenManager::screenDisconnected, this, &OutputController::onScreenDisconnected);
     connect(m_screens, &ScreenManager::screenGeometryChanged, this, &OutputController::onScreenGeometryChanged);
@@ -279,6 +281,7 @@ bool OutputController::showOnTarget()
     }
 
     m_view = view;
+    m_tap->attach(view);
     m_coversControl = (m_mode != Mode::Windowed && m_controlWindow && m_controlWindow->screen() == screen);
 
     // La confirmation vient du moteur de rendu : tant que la fenêtre n'a pas présenté une première image, la
@@ -354,6 +357,8 @@ void OutputController::destroyView()
 
     QQuickView *view = m_view;
     m_view = nullptr;
+    // La prise d'image lâche la fenêtre avant qu'elle ne soit masquée.
+    m_tap->attach(nullptr);
     ++m_placementGeneration;  // annule tout contrôle de placement en attente
     ++m_viewGeneration;       // et toute confirmation d'image en attente
     disconnect(m_frameConnection);

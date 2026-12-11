@@ -16,6 +16,7 @@
 #include "media/MediaEngine.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
+#include "outputs/OutputTap.h"
 #include "outputs/ScreenConfig.h"
 #include "outputs/ScreenManager.h"
 #include "outputs/StageDisplay.h"
@@ -23,6 +24,9 @@
 #include "presentation/MotionGuard.h"
 #include "presentation/ServiceDocument.h"
 
+#include <mutex>
+#include <memory>
+#include <QJsonArray>
 #include <QQuickItem>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -159,6 +163,11 @@ void SelfTest::skip(const QString &name, const QString &reason)
     out() << "[NON ESSAYÉ] " << name << " — " << reason << '\n' << Qt::flush;
 }
 
+double SelfTest::imageDifference(const QImage &a, const QImage &b)
+{
+    return difference(a, b);
+}
+
 QImage SelfTest::capture(QQuickWindow *window, const QString &fileName, QJsonObject *details)
 {
     if (!window) {
@@ -292,6 +301,7 @@ void SelfTest::run()
     stepBlackAndSafety();
     stepStageDisplay();
     stepVideo();
+    stepOutputFrame();
     stepAnimatedTitle();
     stepMissingMedia();
     stepUnsupportedMedia();
@@ -746,6 +756,118 @@ void SelfTest::stepVideo()
 
     record(QStringLiteral("Vidéo à l'antenne : lecture automatique, pause, effacement du média"),
            ok && frames && brightest(playing) > kContentThreshold && paused && resumed && clearedOk && back, details);
+}
+
+// --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------
+
+void SelfTest::stepOutputFrame()
+{
+    const QString name = QStringLiteral("Cadre de sortie : image réelle identique à la sortie, qui la suit, sans ralentir la vidéo");
+    QJsonObject details;
+    OutputTap *tap = m_ctx.audienceOutput->tap();
+    if (!waitUntil([this] { return m_ctx.audienceOutput->isShowing(); }, 5000) || !audienceWindow()) {
+        skip(name, QStringLiteral("la sortie Assemblée n'est pas ouverte"));
+        return;
+    }
+    const auto latest = [&](int after) {
+        return waitUntil([&] { return tap->frameSerial() > after; }, 4000);
+    };
+    // Le cadre et la sortie, au même instant : l'écart doit être nul à l'œil.
+    const auto compare = [&](const QString &key, const QString &file) {
+        pump(350);
+        QJsonObject scratch;
+        const QImage onOutput = capture(audienceWindow(), {}, &scratch);
+        const QImage shown = tap->frame();
+        if (!file.isEmpty())
+            shown.save(QDir(m_options.outputDir).filePath(file));
+        const double gap = difference(shown, onOutput);
+        details.insert(key, gap);
+        return gap;
+    };
+
+    const bool watching = tap->isWatching();
+    details.insert(QStringLiteral("watchingWhileFrameVisible"), watching);
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    int serial = tap->frameSerial();
+    m_ctx.live->goTo(song, 1);
+    const bool first = latest(serial);
+    const QImage before = tap->frame();
+    const double gapFirst = compare(QStringLiteral("frameVsOutput"), QStringLiteral("14-cadre-image-reelle.png"));
+    serial = tap->frameSerial();
+    m_ctx.live->next();
+    const bool second = latest(serial);
+    const double gapSecond = compare(QStringLiteral("frameVsOutputAfterNext"), {});
+    const double moved = difference(before, tap->frame());
+    details.insert(QStringLiteral("frameChangeOnNext"), moved);
+    details.insert(QStringLiteral("frameSize"), QStringLiteral("%1x%2 (sortie %3x%4)").arg(tap->frame().width()).arg(tap->frame().height())
+                                                   .arg(tap->sourceSize().width()).arg(tap->sourceSize().height()));
+
+    // Coût pendant une vidéo : images rendues par la sortie avec et sans prise d'image.
+    struct Pace {
+        std::mutex lock;
+        QElapsedTimer clock;
+        qint64 last = -1;
+        qint64 longest = 0;
+        int frames = 0;
+    };
+    const auto measure = [&](int ms) {
+        auto pace = std::make_shared<Pace>();
+        pace->clock.start();
+        const auto connection = connect(audienceWindow(), &QQuickWindow::frameSwapped, this, [pace] {
+            std::lock_guard guard(pace->lock);
+            const qint64 now = pace->clock.elapsed();
+            if (pace->last >= 0)
+                pace->longest = qMax(pace->longest, now - pace->last);
+            pace->last = now;
+            ++pace->frames;
+        }, Qt::DirectConnection);
+        const qint64 videoBefore = m_ctx.media->framesDelivered();
+        pump(ms);
+        disconnect(connection);
+        std::lock_guard guard(pace->lock);
+        return QJsonObject {
+            { QStringLiteral("outputFps"), qRound(pace->frames * 10000.0 / ms) / 10.0 },
+            { QStringLiteral("longestFrameGapMs"), pace->longest },
+            { QStringLiteral("videoFrames"), m_ctx.media->framesDelivered() - videoBefore },
+        };
+    };
+    const int video = itemIndexOfKind(QStringLiteral("media"), 1);
+    m_ctx.live->goToItem(video);
+    const bool playing = waitUntil([this] { return m_ctx.media->framesDelivered() >= 10 && m_ctx.media->isPlaying(); }, 8000);
+    // La boucle se règle une fois le média chargé (le chargement applique le réglage de l'élément) : la vidéo
+    // doit tourner pendant toute la mesure, sinon la comparaison ne vaut rien.
+    m_ctx.media->setLooping(true);
+    pump(500);
+    // Sans, avec, puis sans de nouveau : l'ordre ne peut pas avantager l'un des deux.
+    tap->setSuspended(true);
+    pump(300);
+    const QJsonObject withoutA = measure(2500);
+    tap->setSuspended(false);
+    pump(300);
+    const QJsonObject with = measure(2500);
+    const qreal captureRate = tap->captureRate();
+    tap->setSuspended(true);
+    pump(300);
+    const QJsonObject withoutB = measure(2500);
+    tap->setSuspended(false);
+    m_ctx.media->stop();
+    m_ctx.media->setLooping(false);
+    details.insert(QStringLiteral("withoutFrameCapture"), QJsonArray { withoutA, withoutB });
+    details.insert(QStringLiteral("withFrameCapture"), with);
+    details.insert(QStringLiteral("capturesPerSecond"), qRound(captureRate * 10) / 10.0);
+
+    // La mesure n'est valable que si la vidéo a tourné sans s'arrêter dans les trois fenêtres (≈ 30 i/s).
+    const auto videoRan = [](const QJsonObject &m) { return m.value(QStringLiteral("videoFrames")).toInt() >= 50; };
+    const bool valid = playing && videoRan(withoutA) && videoRan(with) && videoRan(withoutB);
+    details.insert(QStringLiteral("measurementValid"), valid);
+    const double fpsWith = with.value(QStringLiteral("outputFps")).toDouble();
+    const double fpsWithout = qMin(withoutA.value(QStringLiteral("outputFps")).toDouble(), withoutB.value(QStringLiteral("outputFps")).toDouble());
+    const bool cheap = valid && fpsWithout > 0 && fpsWith >= 0.9 * fpsWithout && fpsWith >= 20
+        && with.value(QStringLiteral("videoFrames")).toInt() >= 0.9 * qMin(withoutA.value(QStringLiteral("videoFrames")).toInt(),
+                                                                         withoutB.value(QStringLiteral("videoFrames")).toInt())
+        && captureRate >= 5;
+    details.insert(QStringLiteral("videoUnaffected"), cheap);
+    record(name, watching && first && second && gapFirst < 2.0 && gapSecond < 2.0 && moved > kDifferentImage && cheap, details);
 }
 
 // --- Critère 10 : média manquant ----------------------------------------------------------------

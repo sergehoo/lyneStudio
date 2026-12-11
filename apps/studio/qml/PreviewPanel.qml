@@ -3,17 +3,55 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Les deux moniteurs de la régie. À gauche, ce qui est AU PROGRAMME : la
-// diapositive envoyée par l'opérateur, étiquetée « EN DIRECT » seulement si la
-// sortie de l'Assemblée l'affiche réellement (état d'antenne, Air) ; sortie
-// fermée ou écran perdu, l'étiquette devient « AU PROGRAMME » et la raison est
-// écrite en clair. À droite, SUIVANT : ce que montrera « Suivant ». En
-// répétition, le moniteur de gauche montre la répétition et rappelle que les
-// sorties publiques ne bougent pas.
+// Les deux moniteurs de la régie.
+//
+// À gauche, le CADRE DE SORTIE : l'image que la sortie choisie (Assemblée,
+// Retour scène, écran de test) vient réellement d'afficher, relue sur sa
+// fenêtre — pas un second rendu fait à côté. Pour l'Assemblée, l'étiquette dit
+// « EN DIRECT » seulement si la sortie affiche (état d'antenne, Air) ; sortie
+// fermée ou écran perdu, il n'y a pas d'image réelle : le cadre montre alors un
+// APERÇU CALCULÉ du programme, marqué comme tel, et l'étiquette dit « AU
+// PROGRAMME » avec la raison. En répétition, il montre la répétition.
+//
+// À droite, SUIVANT : la préparation, ce que montrera « Suivant ».
 Panel {
     id: root
 
-    // Ce qui change ce que voit la salle sans changer de diapositive.
+    // --- Le cadre de sortie ---------------------------------------------------------------------------------
+    readonly property var frameChoices: [
+        { key: "audience", label: qsTr("Assemblée") },
+        { key: "stage", label: qsTr("Retour scène") },
+        { key: "test", label: qsTr("Écran de test") }
+    ]
+    readonly property string frameKey: RegieView.frameOutput
+    readonly property var frameOutput: frameKey === "stage" ? StageOutput : (frameKey === "test" ? TestOutput : AudienceOutput)
+    readonly property string frameState: frameOutput.state          // closed | opening | showing | lost
+    readonly property bool frameIsAudience: frameKey === "audience"
+    // Image réelle seulement si la sortie affiche (confirmation du moteur) et qu'une image a été relue.
+    readonly property bool realImage: frameState === "showing" && outputMirror.hasFrame
+    // Sans image réelle, l'Assemblée montre ce qui est au programme, calculé ici — et le dit.
+    readonly property bool computedImage: frameIsAudience && frameState !== "showing"
+    readonly property string frameScreen: frameOutput.targetScreenName
+    readonly property string frameCaption: {
+        if (frameOutput.tap.error.length > 0 && frameState === "showing")
+            return frameOutput.tap.error
+        if (frameState === "showing") {
+            if (!outputMirror.hasFrame)
+                return qsTr("Image de « %1 » en cours de réception…").arg(frameScreen)
+            const rate = frameOutput.tap.renderRate
+            return qsTr("Sur « %1 » · %2").arg(frameScreen)
+                   .arg(rate >= 1 ? qsTr("%1 i/s").arg(Math.round(rate)) : qsTr("image fixe"))
+        }
+        if (frameState === "opening")
+            return qsTr("Ouverture sur « %1 » : image pas encore confirmée.").arg(frameScreen)
+        if (frameState === "lost")
+            return qsTr("Écran « %1 » déconnecté : aucune image.").arg(frameScreen)
+        return frameIsAudience ? qsTr("Sortie fermée : la salle ne voit rien. Aperçu calculé du programme.")
+                               : qsTr("%1 fermé : aucune image. Ouvrez-le dans « Écrans ».").arg(frameOutput.label)
+    }
+
+    // Ce qui change ce que voit la salle sans changer de diapositive (cadre sur l'Assemblée seulement).
+    readonly property var frameFlags: frameIsAudience ? liveFlags : []
     readonly property var liveFlags: {
         const flags = []
         if (Live.rehearsal)
@@ -46,9 +84,11 @@ Panel {
         font.pixelSize: 9
         font.weight: Font.Bold
     }
+    readonly property string frameZone: frameIsAudience ? Air.programBadge
+                                      : (frameKey === "stage" ? qsTr("RETOUR SCÈNE") : qsTr("ÉCRAN DE TEST"))
     readonly property var headerPieces: {
-        const pieces = [zoneMetrics.advanceWidth(Air.programBadge) + 16]
-        for (const flag of liveFlags)
+        const pieces = [zoneMetrics.advanceWidth(frameZone) + 16]
+        for (const flag of frameFlags)
             pieces.push(flagMetrics.advanceWidth(flag.label) + 12)
         return pieces
     }
@@ -80,6 +120,8 @@ Panel {
         property color captionTone: Theme.textDim
         property var flags: []
         default property alias screen: frame.data
+        // Pied du moniteur : remplace la légende quand il est fourni (sélecteur de sortie et état de l'image).
+        property alias footer: footerSlot.data
 
         // La carte occupe sa moitié de la zone ; l'image peut être plus étroite quand la hauteur manque. Les
         // textes gardent ainsi toute la largeur de la carte, même au-dessus d'une petite image.
@@ -169,6 +211,7 @@ Panel {
 
         FullText {
             objectName: "monitorCaption"
+            visible: footerSlot.children.length === 0
             width: parent.width
             height: monitors.captionHeight
             text: card.caption
@@ -176,6 +219,13 @@ Panel {
             font.pixelSize: Theme.fontSmall
             wrapMode: Text.WordWrap
             maximumLineCount: 2
+        }
+
+        Item {
+            id: footerSlot
+            visible: children.length > 0
+            width: parent.width
+            height: monitors.captionHeight
         }
     }
 
@@ -204,24 +254,37 @@ Panel {
         Row {
             spacing: Theme.gap
 
-            // --- AU PROGRAMME : en direct seulement si la salle le voit ------------------
+            // --- CADRE DE SORTIE : l'image réelle de la sortie choisie ----------------------------------
             Monitor {
                 objectName: "liveMonitor"
-                zone: Air.programBadge
-                tone: Theme.tone(Air.programTone)
-                filled: Air.program === "live" || Air.program === "rehearsal"
-                ink: Air.program === "rehearsal" ? Theme.onBright : "white"
-                flags: root.liveFlags
-                heading: Live.onAir || Live.rehearsal
-                         ? Live.liveItemTitle + (Live.liveSlideLabel.length > 0 ? " — " + Live.liveSlideLabel : "")
-                         : qsTr("Rien au programme")
-                caption: Air.programCaption
-                captionTone: Air.room === "lost" ? Theme.error
-                           : (Air.program === "program" ? Theme.warn : Theme.textDim)
+                zone: root.frameZone
+                tone: root.frameIsAudience ? Theme.tone(Air.programTone)
+                                           : (root.frameState === "showing" ? Theme.ok : (root.frameState === "closed" ? Theme.textDim : Theme.warn))
+                filled: root.frameIsAudience ? (Air.program === "live" || Air.program === "rehearsal") : root.frameState === "showing"
+                ink: root.frameIsAudience && Air.program === "rehearsal" ? Theme.onBright : (root.frameIsAudience ? "white" : Theme.onBright)
+                flags: root.frameFlags
+                heading: root.frameIsAudience
+                         ? (Live.onAir || Live.rehearsal
+                            ? Live.liveItemTitle + (Live.liveSlideLabel.length > 0 ? " — " + Live.liveSlideLabel : "")
+                            : qsTr("Rien au programme"))
+                         : root.frameOutput.statusText
 
-                SlideView {
+                // L'image que la sortie vient d'afficher, relue sur sa fenêtre.
+                OutputMirror {
+                    id: outputMirror
+                    objectName: "outputMirror"
                     anchors.fill: parent
                     anchors.margins: 2
+                    tap: root.frameOutput.tap
+                    visible: root.frameState === "showing"
+                }
+
+                // Pas d'image réelle : ce qui est au programme, calculé à la régie — et marqué comme tel.
+                SlideView {
+                    objectName: "computedProgram"
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    visible: root.computedImage
                     slide: Live.currentSlide
                     // En répétition, les sécurités du programme ne masquent pas ce qu'on répète.
                     black: !Live.rehearsal && Live.black
@@ -232,16 +295,81 @@ Panel {
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     showVideo: !Live.rehearsal
                     operatorView: true
-                    animated: true      // le moniteur joue ce que joue le programme
+                    animated: true
                     guides: true
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    visible: !Live.onAir && !Live.rehearsal
-                    text: qsTr("Rien au programme")
+                    width: parent.width - 24
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    visible: (root.computedImage && !Live.onAir && !Live.rehearsal)
+                             || (!root.frameIsAudience && root.frameState !== "showing")
+                             || (root.frameState === "showing" && !outputMirror.hasFrame)
+                    text: root.frameState === "showing" ? qsTr("Réception de l'image…")
+                        : (root.computedImage ? qsTr("Rien au programme")
+                        : (root.frameState === "lost" ? qsTr("Écran déconnecté") : (root.frameState === "opening" ? qsTr("Ouverture…") : qsTr("Sortie fermée"))))
                     color: "#8892a0"
                     font.pixelSize: Theme.fontTitle
+                }
+
+                // Ce que montre le cadre, en un coup d'œil : l'image réelle, ou un aperçu calculé non projeté.
+                Rectangle {
+                    objectName: "frameSourceTag"
+                    visible: root.realImage || (root.computedImage && (Live.onAir || Live.rehearsal))
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    width: sourceTag.implicitWidth + 12
+                    height: 17
+                    radius: 3
+                    color: "#e6121418"
+                    border.width: 1
+                    border.color: root.realImage ? (root.frameIsAudience && Air.live ? Theme.live : Theme.ok) : Theme.warn
+
+                    Text {
+                        id: sourceTag
+                        anchors.centerIn: parent
+                        text: root.realImage ? qsTr("IMAGE DE LA SORTIE") : qsTr("APERÇU CALCULÉ · NON PROJETÉ")
+                        color: root.realImage ? Theme.text : Theme.warn
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.4
+                    }
+                }
+
+                footer: RowLayout {
+                    anchors.fill: parent
+                    spacing: 6
+
+                    LComboBox {
+                        objectName: "frameOutputBox"
+                        Layout.preferredWidth: 132
+                        Layout.alignment: Qt.AlignTop
+                        implicitHeight: 26
+                        font.pixelSize: Theme.fontSmall
+                        textRole: "label"
+                        valueRole: "key"
+                        model: root.frameChoices
+                        readonly property string wanted: RegieView.frameOutput
+                        onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                        onActivated: RegieView.frameOutput = currentValue
+                    }
+
+                    FullText {
+                        objectName: "frameCaption"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        text: root.frameCaption
+                        color: root.frameState === "lost" ? Theme.error
+                             : ((root.frameIsAudience && Air.program === "program") || root.frameState === "opening" ? Theme.warn
+                             : (root.frameOutput.tap.error.length > 0 ? Theme.error : Theme.textDim))
+                        font.pixelSize: Theme.fontSmall
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                    }
                 }
             }
 

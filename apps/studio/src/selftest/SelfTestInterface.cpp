@@ -16,6 +16,7 @@
 #include "media/MediaEngine.h"
 #include "media/NativeMediaInspector.h"
 #include "outputs/OutputController.h"
+#include "outputs/OutputTap.h"
 #include "outputs/ScreenManager.h"
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
@@ -667,6 +668,26 @@ void SelfTest::stepInterface()
         check(QStringLiteral("ouverte : la barre d'état nomme l'écran"), shownText(QStringLiteral("roomSegment")).startsWith(QStringLiteral("Salle : projection sur «")));
         check(QStringLiteral("ouverte : l'opérateur est prévenu"), uiShowsText(QStringLiteral("est en direct")));
         check(QStringLiteral("ouverte : le streaming reste « non relié »"), shownText(QStringLiteral("streamChip"), "label") == QStringLiteral("non relié"));
+
+        // Le cadre de sortie montre l'image que la sortie vient réellement d'afficher.
+        OutputTap *tap = output->tap();
+        const QQuickItem *mirror = uiItem(QStringLiteral("outputMirror"));
+        const bool received = waitFor([&] { return mirror && mirror->isVisible() && mirror->property("hasFrame").toBool(); }, 4000);
+        settle(200);
+        check(QStringLiteral("cadre : l'image réelle de la sortie est reçue"), received && tap->isWatching());
+        check(QStringLiteral("cadre : marqué « IMAGE DE LA SORTIE »"), uiShowsText(QStringLiteral("IMAGE DE LA SORTIE"), QStringLiteral("liveMonitor"))
+                                                                         && !uiShowsText(QStringLiteral("APERÇU CALCULÉ"), QStringLiteral("liveMonitor")));
+        const auto sameAsOutput = [&](const QString &what, QJsonObject *where) {
+            // L'image du cadre et celle que Qt dit avoir à l'écran de sortie, au même instant.
+            settle(300);
+            const QImage shown = tap->frame();
+            const QImage onOutput = output->view() ? output->view()->grabWindow() : QImage();
+            const double gap = imageDifference(shown, onOutput);
+            where->insert(what, gap);
+            return !shown.isNull() && !onOutput.isNull() && gap < 2.0;
+        };
+        check(QStringLiteral("cadre : identique à l'image de la sortie"), sameAsOutput(QStringLiteral("frameVsOutput"), &details));
+        const QImage beforeNext = tap->frame();
         capture(window, QStringLiteral("i21-sortie-ouverte.png"), &scratch);
         if (output->view())
             capture(output->view(), QStringLiteral("i21-sortie-ouverte-image.png"), &scratch);
@@ -680,6 +701,41 @@ void SelfTest::stepInterface()
                   && shownText(QStringLiteral("nextMonitor"), "heading") == live->nextLabel());
         check(QStringLiteral("« Suivant » en direct"), uiClick(uiItem(QStringLiteral("nextButton"))) && live->liveSlide() == slide && air->isLive()
                                                            && shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("EN DIRECT"));
+        // Le cadre suit : après un aller-retour, il montre de nouveau la sortie, image pour image.
+        check(QStringLiteral("cadre : suit la sortie après « Précédent » puis « Suivant »"),
+              sameAsOutput(QStringLiteral("frameVsOutputAfterNext"), &details));
+        {
+            // « Précédent » seul : le cadre change avec la sortie.
+            const int serial = tap->frameSerial();
+            uiClick(uiItem(QStringLiteral("previousButton")));
+            const bool moved = waitFor([&] { return tap->frameSerial() > serial; }, 3000);
+            const double changed = imageDifference(beforeNext, tap->frame());
+            details.insert(QStringLiteral("frameChangeOnPrevious"), changed);
+            check(QStringLiteral("cadre : l'image change quand la sortie change"), moved && changed > 2.0
+                                                                                      && sameAsOutput(QStringLiteral("frameVsOutputAfterPrevious"), &details));
+            uiClick(uiItem(QStringLiteral("nextButton")));
+            settle(250);
+        }
+        // Sélecteur : le Retour scène, fermé ici — le cadre et son libellé le disent, sans image inventée.
+        {
+            check(QStringLiteral("sélecteur du cadre"), uiClick(uiItem(QStringLiteral("frameOutputBox"))));
+            settle(250);
+            check(QStringLiteral("choix « Retour scène »"), uiClick(uiButton(QStringLiteral("Retour scène"))));
+            settle(300);
+            details.insert(QStringLiteral("frameCaptionStage"), shownText(QStringLiteral("frameCaption")));
+            check(QStringLiteral("cadre sur le Retour scène : libellé et état"),
+                  shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("RETOUR SCÈNE")
+                      && shownText(QStringLiteral("frameCaption")).startsWith(QStringLiteral("Retour scène fermé"))
+                      && !uiItem(QStringLiteral("outputMirror"))->isVisible()
+                      && !uiShowsText(QStringLiteral("APERÇU CALCULÉ"), QStringLiteral("liveMonitor")));
+            check(QStringLiteral("la prise d'image de l'Assemblée s'arrête quand personne ne la regarde"), !tap->isWatching());
+            capture(window, QStringLiteral("i26-cadre-retour-scene.png"), &scratch);
+            uiClick(uiItem(QStringLiteral("frameOutputBox")));
+            settle(250);
+            check(QStringLiteral("retour au cadre « Assemblée »"), uiClick(uiButton(QStringLiteral("Assemblée"))));
+            const bool back = waitFor([&] { return uiItem(QStringLiteral("outputMirror"))->property("hasFrame").toBool() && tap->isWatching(); }, 3000);
+            check(QStringLiteral("cadre de nouveau sur l'image réelle de l'Assemblée"), back && shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("EN DIRECT"));
+        }
         clean(QStringLiteral("sortie ouverte"), uiAudit());
 
         // 4. Sortie refermée : l'étiquette tombe, l'opérateur est averti, le programme et le service restent.
@@ -690,6 +746,10 @@ void SelfTest::stepInterface()
         check(QStringLiteral("refermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")) == closedRoom);
         check(QStringLiteral("refermée : l'opérateur est averti"), uiShowsText(QStringLiteral("la salle ne voit plus rien")));
         check(QStringLiteral("refermée : le programme est conservé"), live->isOnAir() && live->liveItem() == item && live->liveSlide() == slide);
+        check(QStringLiteral("refermée : le cadre montre un aperçu calculé, marqué comme tel"),
+              !uiItem(QStringLiteral("outputMirror"))->isVisible() && uiItem(QStringLiteral("computedProgram"))->isVisible()
+                  && uiShowsText(QStringLiteral("APERÇU CALCULÉ · NON PROJETÉ"), QStringLiteral("liveMonitor"))
+                  && !uiShowsText(QStringLiteral("IMAGE DE LA SORTIE"), QStringLiteral("liveMonitor")));
         capture(window, QStringLiteral("i22-sortie-refermee.png"), &scratch);
         clean(QStringLiteral("sortie refermée"), uiAudit());
     }

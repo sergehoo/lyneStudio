@@ -59,9 +59,11 @@ ComboBox {
         width: control.width
         height: 30
         highlighted: control.highlightedIndex === index
+        // Le choix porte son libellé : lecteurs d'écran et parcours d'essai le trouvent par son nom.
+        text: option.model[control.textRole]
 
         contentItem: FullText {
-            text: option.model[control.textRole]
+            text: option.text
             font: control.font
             color: Theme.text
             verticalAlignment: Text.AlignVCenter

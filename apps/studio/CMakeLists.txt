@@ -64,6 +64,10 @@ set(LYNE_CORE_SOURCES
     src/outputs/OutputRouting.cpp
     src/outputs/OutputController.h
     src/outputs/OutputController.cpp
+    src/outputs/OutputTap.h
+    src/outputs/OutputTap.cpp
+    src/outputs/OutputMirror.h
+    src/outputs/OutputMirror.cpp
     src/outputs/NativeWindowTools.h
     src/outputs/StageDisplay.h
     src/outputs/StageDisplay.cpp
@@ -136,7 +140,9 @@ qt_add_library(lyne_studio_core STATIC ${LYNE_CORE_SOURCES})
 target_include_directories(lyne_studio_core PUBLIC src)
 target_compile_definitions(lyne_studio_core PUBLIC LYNE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lyne_studio_core PUBLIC
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent
+    # Relecture de l'image rendue par une sortie (QRhi : API de Qt Gui à compatibilité limitée, voir OutputTap).
+    Qt6::GuiPrivate)
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
         "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox"

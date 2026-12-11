@@ -103,6 +103,8 @@ private:
     void finish();
     // Capture une fenêtre ; l'enregistre si `fileName` n'est pas vide.
     QImage capture(QQuickWindow *window, const QString &fileName, QJsonObject *details);
+    // Écart moyen entre deux images ramenées à la même petite taille (0 : identiques).
+    static double imageDifference(const QImage &a, const QImage &b);
     QQuickWindow *audienceWindow() const;
     QString sample(const QString &relativePath) const;
     QString screenIdMatching(const QString &filter) const;
@@ -120,6 +122,7 @@ private:
     void stepBlackAndSafety();
     void stepStageDisplay();
     void stepVideo();
+    void stepOutputFrame();
     void stepAnimatedTitle();
     void stepMissingMedia();
     void stepUnsupportedMedia();

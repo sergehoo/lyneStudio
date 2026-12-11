@@ -26,6 +26,8 @@
 #include "media/MediaProbe.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
+#include "outputs/OutputMirror.h"
+#include "outputs/OutputTap.h"
 #include "outputs/ScreenConfig.h"
 #include "outputs/ScreenManager.h"
 #include "outputs/StageDisplay.h"
@@ -328,6 +330,8 @@ int main(int argc, char *argv[])
     const char *uri = "Lyne.Backend";
     qmlRegisterAnonymousType<VariantListModel>(uri, 1);
     qmlRegisterAnonymousType<MediaImporter>(uri, 1);
+    qmlRegisterAnonymousType<OutputTap>(uri, 1);
+    qmlRegisterType<OutputMirror>(uri, 1, 0, "OutputMirror");
     qmlRegisterSingletonInstance(uri, 1, 0, "AppInfo", &appInfo);
     qmlRegisterSingletonInstance(uri, 1, 0, "Journal", &journal);
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenManager", &screens);
@@ -339,6 +343,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "Catalog", &catalog);
     qmlRegisterSingletonInstance(uri, 1, 0, "AudienceOutput", &audienceOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "StageOutput", &stageOutput);
+    qmlRegisterSingletonInstance(uri, 1, 0, "TestOutput", &testOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenConfig", &screenConfig);
     qmlRegisterSingletonInstance(uri, 1, 0, "StageDisplay", &stageDisplay);
     qmlRegisterSingletonInstance(uri, 1, 0, "Shortcuts", &shortcuts);

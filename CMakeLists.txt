@@ -15,8 +15,11 @@ if(APPLE)
     set(CMAKE_OBJCXX_STANDARD 20)
 endif()
 
+# GuiPrivate : la relecture de l'image rendue par une sortie (OutputTap) passe par QRhi, API de Qt à
+# compatibilité limitée entre versions ; le choix est fait sciemment, l'avertissement de CMake est donc tu.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS
-    Core Gui Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Concurrent Test)
+    Core Gui GuiPrivate Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Concurrent Test)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
