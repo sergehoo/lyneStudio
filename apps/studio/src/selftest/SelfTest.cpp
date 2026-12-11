@@ -26,6 +26,7 @@
 #include "presentation/SequencePlayer.h"
 #include "presentation/ServiceDocument.h"
 
+#include <atomic>
 #include <mutex>
 #include <memory>
 #include <QJsonArray>
@@ -991,6 +992,41 @@ void SelfTest::stepSequenceOnOutput()
         return frame;
     };
 
+    // Délai d'apparition du titre (prévu à 3,2 s), mesuré de bout en bout : l'instant où le lecteur le publie, puis
+    // la première image affichée par la sortie dont la scène le contient (synchronisation du rendu, puis échange).
+    QElapsedTimer wall;
+    wall.start();
+    qint64 titlePublishedAt = -1;      // position du lecteur
+    qint64 titlePublishedWall = -1;
+    std::atomic<qint64> titleSyncedWall { -1 };
+    std::atomic<qint64> titleShownWall { -1 };
+    std::atomic<bool> titleArmed { false };
+    const auto watchTitle = [&] {
+        if (titlePublishedAt >= 0)
+            return;
+        for (const QVariant &row : player->layers()->rows()) {
+            const QVariantMap layer = row.toMap();
+            if (layer.value(QStringLiteral("clipId")).toString() == title && layer.value(QStringLiteral("visible")).toBool()) {
+                titlePublishedAt = player->position();
+                titlePublishedWall = wall.elapsed();
+                titleArmed = true;     // la prochaine synchronisation du rendu emporte la scène avec le titre
+                return;
+            }
+        }
+    };
+    const QMetaObject::Connection titleRows = connect(player->layers(), &QAbstractItemModel::rowsInserted, this, watchTitle);
+    const QMetaObject::Connection titleReset = connect(player->layers(), &QAbstractItemModel::modelReset, this, watchTitle);
+    const QMetaObject::Connection titleData = connect(player->layers(), &QAbstractItemModel::dataChanged, this, watchTitle);
+    QQuickWindow *output = audienceWindow();
+    const QMetaObject::Connection titleSync = output ? connect(output, &QQuickWindow::afterSynchronizing, this, [&] {
+        if (titleArmed && titleSyncedWall < 0)
+            titleSyncedWall = wall.elapsed();
+    }, Qt::DirectConnection) : QMetaObject::Connection();
+    const QMetaObject::Connection titleSwap = output ? connect(output, &QQuickWindow::frameSwapped, this, [&] {
+        if (titleSyncedWall >= 0 && titleShownWall < 0)
+            titleShownWall = wall.elapsed();
+    }, Qt::DirectConnection) : QMetaObject::Connection();
+
     // Envoyée en direct : la séquence part du début, tout se superpose selon le curseur.
     bool ok = failedEdits.isEmpty() && m_ctx.live->goToItem(index) && player->isLoaded() && player->isPlaying();
     const QImage t500 = at(500, QStringLiteral("p1-sequence-0500"));
@@ -1000,6 +1036,24 @@ void SelfTest::stepSequenceOnOutput()
     const QImage t2950 = at(2950, QStringLiteral("p1-sequence-2950"));
     const QImage t3100 = at(3100, {});
     const QImage t3350 = at(3350, QStringLiteral("p1-sequence-3350"));
+    disconnect(titleRows);
+    disconnect(titleReset);
+    disconnect(titleData);
+    disconnect(titleSync);
+    disconnect(titleSwap);
+    // Le rendu est fini avec ces compteurs : on peut les lire sans course.
+    waitUntil([&] { return titleShownWall >= 0; }, 1000);
+    const qint64 titleScheduleLateMs = titlePublishedAt >= 0 ? titlePublishedAt - 3200 : -1;
+    const qint64 titleRenderMs = titleShownWall >= 0 && titlePublishedWall >= 0 ? titleShownWall - titlePublishedWall : -1;
+    details.insert(QStringLiteral("titleAppearance"), QJsonObject {
+        { QStringLiteral("scheduledMs"), 3200 },
+        { QStringLiteral("publishedAtMs"), titlePublishedAt },
+        { QStringLiteral("publishLateMs"), titleScheduleLateMs },
+        { QStringLiteral("publishToShownMs"), titleRenderMs },
+        { QStringLiteral("totalLateMs"), titleScheduleLateMs >= 0 && titleRenderMs >= 0 ? titleScheduleLateMs + titleRenderMs : -1 } });
+    // Le titre paraît au plus 3 images (60 Hz) après son instant, plus une image de publication.
+    const bool titlePrompt = titleScheduleLateMs >= 0 && titleScheduleLateMs <= 34 && titleRenderMs >= 0 && titleRenderMs <= 50;
+    details.insert(QStringLiteral("titlePrompt"), titlePrompt);
     const QVariantMap stats = player->stats();
     details.insert(QStringLiteral("instants"), instants);
     details.insert(QStringLiteral("sync"), QJsonObject::fromVariantMap(stats));
@@ -1027,7 +1081,7 @@ void SelfTest::stepSequenceOnOutput()
     const double share = gainFull > 0 ? (textHalf - textBefore) / gainFull : 0;
     details.insert(QStringLiteral("textOpacityAt2600"), share);
     const bool keyframed = gainFull > 4.0 && share > 0.35 && share < 0.85 && textLow >= textBefore - 1.0;
-    const bool onTime = titleBefore < 0.05 && titleAfter > 0.5;
+    const bool onTime = titleBefore < 0.05 && titleAfter > 0.5 && titlePrompt;
     const bool synced = stats.value(QStringLiteral("maxDriftMs")).toLongLong() <= SequencePlayer::kResyncMs + 60
         && stats.value(QStringLiteral("samples")).toInt() > 10;
     details.insert(QStringLiteral("layered"), layered);
@@ -1242,10 +1296,50 @@ void SelfTest::stepVideo()
     details.insert(QStringLiteral("framesDelivered"), m_ctx.media->framesDelivered());
     details.insert(QStringLiteral("frameInfo"), m_ctx.media->frameInfo());
 
+    // La lecture se lit sans ouvrir de panneau : sur la ligne du déroulé au programme, et au retour scène avec le
+    // temps qui reste. Les notes de régie s'y lisent aussi.
+    // Parcours de l'arbre visuel : les lignes d'une liste n'ont pas la fenêtre pour parent objet.
+    const auto visibleText = [](QQuickItem *root, const QString &objectName) {
+        QStringList texts;
+        QList<QQuickItem *> pending { root };
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeLast();
+            if (!item || !item->isVisible())
+                continue;
+            if (item->objectName() == objectName)
+                texts << item->property("text").toString();
+            pending << item->childItems();
+        }
+        return texts;
+    };
+    QQuickWindow *stage = m_ctx.stageOutput->isActive() ? m_ctx.stageOutput->view() : nullptr;
+    const QString notes = QStringLiteral("Lancer le son à la fin du chant");
+    m_ctx.studio->setItemField(video, QStringLiteral("notes"), notes);
+    pump(300);
+    const QStringList playingRow = visibleText(m_ctx.mainWindow->contentItem(), QStringLiteral("rundownPlayback"));
+    const QStringList playingStage = visibleText(stage ? stage->contentItem() : nullptr, QStringLiteral("stagePlaybackTime"));
+    const QStringList notesShown = visibleText(m_ctx.mainWindow->contentItem(), QStringLiteral("rundownNotes"));
+    details.insert(QStringLiteral("rundownWhilePlaying"), playingRow.join(QStringLiteral(" | ")));
+    details.insert(QStringLiteral("stageWhilePlaying"), playingStage.join(QStringLiteral(" | ")));
+    details.insert(QStringLiteral("rundownNotes"), notesShown.join(QStringLiteral(" | ")));
+    if (stage)
+        capture(stage, QStringLiteral("13b-retour-scene-lecture.png"), &desk);
+    const bool playbackShown = playingRow.size() == 1 && playingRow.constFirst().startsWith(QStringLiteral("▶ −0:0"))
+        && playingRow.constFirst().endsWith(QStringLiteral("En lecture"))
+        && (!stage || (playingStage.size() == 1 && playingStage.constFirst().startsWith(QStringLiteral("−0:0"))));
+    const bool notesInRundown = notesShown.contains(QStringLiteral("✎ ") + notes);
+    details.insert(QStringLiteral("playbackShown"), playbackShown);
+    details.insert(QStringLiteral("notesInRundown"), notesInRundown);
+
     m_ctx.media->pause();
     pump(200);
     const bool paused = m_ctx.media->stateName() == QLatin1String("paused");
+    const QStringList pausedRow = visibleText(m_ctx.mainWindow->contentItem(), QStringLiteral("rundownPlayback"));
+    details.insert(QStringLiteral("rundownWhilePaused"), pausedRow.join(QStringLiteral(" | ")));
+    const bool pauseShown = pausedRow.size() == 1 && pausedRow.constFirst().startsWith(QStringLiteral("❚❚ −0:0"))
+        && pausedRow.constFirst().endsWith(QStringLiteral("En pause"));
     const bool resumed = m_ctx.media->play();
+    m_ctx.studio->setItemField(video, QStringLiteral("notes"), QString());
 
     // « Effacer média » retire la vidéo de l'antenne et arrête la lecture.
     m_ctx.live->setMediaCleared(true);
@@ -1258,12 +1352,15 @@ void SelfTest::stepVideo()
 
     details.insert(QStringLiteral("autoplay"), frames);
     details.insert(QStringLiteral("pause"), paused);
+    details.insert(QStringLiteral("pauseShown"), pauseShown);
     details.insert(QStringLiteral("clearMedia"), clearedOk);
     details.insert(QStringLiteral("mediaBackAfterClear"), back);
     m_ctx.media->stop();
 
-    record(QStringLiteral("Vidéo à l'antenne : lecture automatique, pause, effacement du média"),
-           ok && frames && brightest(playing) > kContentThreshold && paused && resumed && clearedOk && back, details);
+    record(QStringLiteral("Vidéo à l'antenne : lecture automatique, pause, effacement du média ; état de lecture et temps restant "
+                          "dans le déroulé et au retour scène, notes de régie dans le déroulé"),
+           ok && frames && brightest(playing) > kContentThreshold && paused && resumed && clearedOk && back
+               && playbackShown && pauseShown && notesInRundown, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

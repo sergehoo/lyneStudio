@@ -62,7 +62,7 @@ Item {
 
         readonly property real gap: root.width * 0.015
         readonly property real sideWidth: StageDisplay.showNext || StageDisplay.showNotes || StageDisplay.showClock
-                                          || StageDisplay.showTimer ? width * 0.32 : 0
+                                          || StageDisplay.showTimer || stagePlayback.wanted ? width * 0.32 : 0
         readonly property real unit: root.height / 1080
 
         // Message privé de la régie, en tête.
@@ -230,6 +230,33 @@ Item {
                         font.weight: Font.DemiBold
                         font.family: "Menlo"
                     }
+                }
+            }
+
+            // Le média ou la séquence au programme : son état et le temps qui reste, pour finir avec l'image.
+            Column {
+                id: stagePlayback
+                objectName: "stagePlayback"
+                readonly property bool wanted: RegieView.playbackActive && !Live.rehearsal
+                visible: wanted
+                width: parent.width
+
+                Text {
+                    width: parent.width
+                    text: (RegieView.sequenceOnAir ? qsTr("SÉQUENCE") : qsTr("MÉDIA")) + "  ·  " + RegieView.playbackStateLabel.toUpperCase()
+                    color: RegieView.playbackState === "ended" ? Theme.warn : "#8892a0"
+                    font.pixelSize: 22 * layout.unit
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    objectName: "stagePlaybackTime"
+                    text: RegieView.playbackState === "ended" ? "0:00"
+                          : (RegieView.playbackLooping ? qsTr("en boucle") : "−" + RegieView.playbackRemaining)
+                    color: RegieView.playbackState === "playing" ? "white" : "#8892a0"
+                    font.pixelSize: 52 * layout.unit
+                    font.weight: Font.DemiBold
+                    font.family: "Menlo"
                 }
             }
 

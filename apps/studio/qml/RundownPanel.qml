@@ -182,6 +182,7 @@ Panel {
                 required property bool next
                 required property bool selected
                 required property string warning
+                required property string notes
 
                 readonly property bool isSection: kind === "section"
 
@@ -280,6 +281,32 @@ Panel {
                                       : row.kindLabel + qsTr(" · %n diapo(s)", "", row.slideCount)
                                         + (row.duration > 0 ? " · " + root.formatDuration(row.duration) : "")
                                         + (row.hidden ? qsTr(" · masqué") : "")
+                            }
+
+                            // Au programme : où en est la lecture du média ou de la séquence.
+                            FullText {
+                                objectName: "rundownPlayback"
+                                Layout.fillWidth: true
+                                visible: row.live && RegieView.playbackActive
+                                text: RegieView.playbackLine
+                                color: RegieView.playbackState === "ended" ? Theme.warn
+                                     : (RegieView.playbackState === "playing" ? Theme.ok : Theme.textDim)
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                                font.features: { "tnum": 1 }   // chiffres de même largeur : le décompte ne tremble pas
+                                elide: Text.ElideRight
+                            }
+
+                            // Notes de régie : lisibles sans ouvrir l'inspecteur (entières au survol).
+                            FullText {
+                                objectName: "rundownNotes"
+                                Layout.fillWidth: true
+                                visible: !row.isSection && row.notes.length > 0
+                                text: "✎ " + row.notes.replace(/\s*\n\s*/g, " · ")
+                                color: Theme.preview
+                                font.pixelSize: Theme.fontSmall
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
                             }
                         }
 

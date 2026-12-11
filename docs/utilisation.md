@@ -281,7 +281,7 @@ Bouton **Écrans** (ou menu Affichage › Configuration des écrans et retour sc
 
 ### Retour scène
 
-Dans la même fenêtre : ce que voit l'orateur — diapositive en cours, suivante, notes, horloge, minuterie — ou un **miroir** de l'assemblée. Un **message privé** peut lui être affiché sans toucher à l'écran de l'assemblée.
+Dans la même fenêtre : ce que voit l'orateur — diapositive en cours, suivante, notes, horloge, minuterie — ou un **miroir** de l'assemblée. Un **message privé** peut lui être affiché sans toucher à l'écran de l'assemblée. Pendant une vidéo, un son ou une séquence au programme, le retour scène montre aussi son état et **le temps qui reste** (« −0:12 »), pour finir avec l'image.
 
 ## Conduire le direct
 
@@ -308,7 +308,11 @@ Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide 
 
 **Annonces.** « Annonces › Lancer » fait passer les éléments « annonce » visibles du déroulé, l'un après l'autre et en boucle, par-dessus ce qui est au programme. Chacun reste la durée de son élément (de 3 à 120 secondes), sinon 8 secondes. Le pointeur ne bouge pas : « Suivant » continue d'avancer dans le déroulé dessous. Le moniteur du programme affiche « ANNONCES ». Une annonce retouchée est montrée retouchée ; masquée ou retirée, la boucle passe à la suivante, et s'il n'en reste plus le calque s'efface de lui-même. Le fond vidéo d'une annonce y reste immobile.
 
-Une vidéo ou un son démarre à l'envoi au programme. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
+Une vidéo ou un son démarre à l'envoi au programme. **Où en est la lecture** se lit sans ouvrir de panneau : sur la ligne du déroulé au programme (« ▶ −0:12 · En lecture », « ❚❚ −0:12 · En pause », « ▶ En boucle », « ■ Terminé » : le temps qui reste vient en premier), dans la barre de commande (position, durée, ce qui se passe à la fin) et au retour scène. Cela vaut pour une vidéo, un son, un fond vidéo et une séquence.
+
+**Notes de régie.** Les notes de régie d'un élément (inspecteur) s'affichent sous sa ligne du déroulé, précédées de ✎ ; coupées, elles se lisent en entier au survol.
+
+Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
 
 Le bouton **Audio · caméra** (groupe Matériel, non piloté) est grisé : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio — ni « muet programme », ni « caméra de secours ». Il le dit au survol et au clic.
 

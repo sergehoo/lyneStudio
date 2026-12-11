@@ -805,7 +805,10 @@ void SelfTest::stepInterface()
             const int serial = tap->frameSerial();
             check(QStringLiteral("« Appliquer au direct »"), uiClick(uiItem(QStringLiteral("applyEditsButton"))) && !live->isProgramPending()
                                                                  && live->programSlide() != sent);
-            const bool updated = waitFor([&] { return tap->frameSerial() > serial; }, 3000);
+            // Une image en cours de rendu au moment du clic peut encore montrer l'ancienne version : on attend
+            // l'image qui porte la retouche (dans les 3 s).
+            const bool updated = waitFor([&] { return tap->frameSerial() > serial && imageDifference(shownBefore, tap->frame()) > 1.0; }, 3000);
+            details.insert(QStringLiteral("framesUntilApplied"), tap->frameSerial() - serial);
             details.insert(QStringLiteral("frameChangeOnApply"), imageDifference(shownBefore, tap->frame()));
             check(QStringLiteral("appliquée : la sortie montre la retouche"),
                   updated && imageDifference(shownBefore, tap->frame()) > 1.0 && sameAsOutput(QStringLiteral("frameVsOutputAfterApply"), &details));
