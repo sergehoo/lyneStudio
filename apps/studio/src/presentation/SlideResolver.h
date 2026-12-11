@@ -26,6 +26,16 @@ using MediaLookup = std::function<MediaAsset(const QString &mediaId)>;
 
 QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const MediaLookup &lookup = {});
 
+// Mouvement d'un objet, ramené à ce que le rendu sait jouer : entrée (« in »), sortie (« out »),
+// durée, délai et tenue en millisecondes. Un type inconnu devient « none », une durée hors bornes
+// est bornée : une diapositive mal décrite s'affiche, immobile, plutôt que de surprendre.
+QVariantMap resolveMotion(const QJsonObject &motion);
+// Entrées et sorties connues du rendu, dans l'ordre où l'interface les propose.
+QStringList motionInTypes();
+QStringList motionOutTypes();
+// Transition d'une diapositive à la suivante : « cut » (franche) ou « fade » (fondu enchaîné).
+QVariantMap resolveTransition(const QJsonObject &transition);
+
 // Diapositive vide (noir) : utilisée quand rien n'est à l'antenne.
 QVariantMap empty();
 

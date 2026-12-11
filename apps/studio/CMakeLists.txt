@@ -52,6 +52,8 @@ set(LYNE_CORE_SOURCES
     src/content/SongParser.cpp
     src/content/Bible.h
     src/content/Bible.cpp
+    src/content/TitleTemplates.h
+    src/content/TitleTemplates.cpp
     src/content/BibleSearch.h
     src/content/BibleSearch.cpp
     src/content/SlideBuilder.h
@@ -67,6 +69,8 @@ set(LYNE_CORE_SOURCES
     src/outputs/StageDisplay.cpp
     src/outputs/ScreenConfig.h
     src/outputs/ScreenConfig.cpp
+    src/presentation/MotionGuard.h
+    src/presentation/MotionGuard.cpp
     src/presentation/SlideResolver.h
     src/presentation/SlideResolver.cpp
     src/presentation/ServiceDocument.h
@@ -88,6 +92,8 @@ set(LYNE_CORE_SOURCES
     src/media/MediaPoster.cpp
     src/app/BibleDesk.h
     src/app/BibleDesk.cpp
+    src/app/ContentCatalog.h
+    src/app/ContentCatalog.cpp
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
@@ -167,12 +173,14 @@ set(LYNE_QML_FILES
     qml/LField.qml
     qml/LTextArea.qml
     qml/LibBible.qml
+    qml/LibContent.qml
     qml/LibDevices.qml
     qml/LibMedia.qml
     qml/LibQuick.qml
     qml/LibServices.qml
     qml/LibSongs.qml
     qml/LibThemes.qml
+    qml/LibTitles.qml
     qml/LibraryPanel.qml
     qml/LibraryRow.qml
     qml/Main.qml
@@ -181,6 +189,7 @@ set(LYNE_QML_FILES
     qml/Panel.qml
     qml/PreviewPanel.qml
     qml/PromptDialog.qml
+    qml/RegieView.qml
     qml/RundownPanel.qml
     qml/ScreenConfigDialog.qml
     qml/ShortcutsDialog.qml
@@ -204,6 +213,7 @@ foreach(qml_file IN LISTS LYNE_QML_FILES)
     set_source_files_properties(${qml_file} PROPERTIES QT_RESOURCE_ALIAS ${qml_name})
 endforeach()
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/RegieView.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(lyne-studio
     URI Lyne.Studio

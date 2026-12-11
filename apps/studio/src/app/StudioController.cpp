@@ -5,6 +5,7 @@
 #include "content/Bible.h"
 #include "content/SlideBuilder.h"
 #include "content/SongParser.h"
+#include "content/TitleTemplates.h"
 #include "core/Journal.h"
 #include "data/Library.h"
 #include "data/ShowPackage.h"
@@ -528,6 +529,65 @@ int StudioController::addScripture(const QString &translationId, const QString &
     return addItemAndSelect(SlideBuilder::scriptureItem(translation, parsed.passage, verses, layout));
 }
 
+// --- Titres animés ------------------------------------------------------------------------------------
+
+QVariantList StudioController::titleTemplates() const
+{
+    QVariantList list;
+    for (const TitleTemplate &model : lyne::titleTemplates()) {
+        QVariantList fields;
+        for (const TitleField &field : model.fields) {
+            fields.append(QVariantMap { { QStringLiteral("key"), field.key }, { QStringLiteral("label"), field.label },
+                                        { QStringLiteral("sample"), field.sample }, { QStringLiteral("multiline"), field.multiline } });
+        }
+        list.append(QVariantMap {
+            { QStringLiteral("templateId"), model.id },
+            { QStringLiteral("name"), model.name },
+            { QStringLiteral("category"), model.category },
+            { QStringLiteral("categoryLabel"), titleCategoryLabel(model.category) },
+            { QStringLiteral("description"), model.description },
+            { QStringLiteral("fields"), fields },
+        });
+    }
+    return list;
+}
+
+QVariantMap StudioController::titlePreview(const QString &templateId, const QVariantMap &values) const
+{
+    const ServiceItem item = buildTitleItem(templateId, values, true);
+    const QVariantList slides = item.slides.isEmpty() ? QVariantList() : m_live->previewSlides(item);
+    return slides.isEmpty() ? QVariantMap() : slides.constFirst().toMap().value(QStringLiteral("slide")).toMap();
+}
+
+int StudioController::addTitle(const QString &templateId, const QVariantMap &values)
+{
+    if (!titleTemplate(templateId)) {
+        report(false, tr("Modèle de titre inconnu."));
+        return -1;
+    }
+    const ServiceItem item = buildTitleItem(templateId, values, false);
+    if (item.slides.isEmpty()) {
+        report(false, tr("Ce titre est vide : remplissez au moins un champ."));
+        return -1;
+    }
+    return addItemAndSelect(item);
+}
+
+QVariantList StudioController::motionChoices(bool out) const
+{
+    static const QHash<QString, QString> labels {
+        { QStringLiteral("none"), tr("Aucune") },           { QStringLiteral("fade"), tr("Fondu") },
+        { QStringLiteral("rise"), tr("Montée") },           { QStringLiteral("sink"), tr("Descente") },
+        { QStringLiteral("slide-left"), tr("Glissement depuis la droite") }, { QStringLiteral("slide-right"), tr("Glissement depuis la gauche") },
+        { QStringLiteral("zoom"), tr("Zoom") },             { QStringLiteral("mask"), tr("Apparition masquée") },
+        { QStringLiteral("words"), tr("Mot à mot") },       { QStringLiteral("lines"), tr("Ligne à ligne") },
+    };
+    QVariantList list;
+    for (const QString &key : out ? SlideResolver::motionOutTypes() : SlideResolver::motionInTypes())
+        list.append(QVariantMap { { QStringLiteral("key"), key }, { QStringLiteral("label"), labels.value(key, key) } });
+    return list;
+}
+
 int StudioController::addAnnouncement(const QString &title, const QString &body)
 {
     if (title.trimmed().isEmpty() && body.trimmed().isEmpty()) {
@@ -708,6 +768,8 @@ bool StudioController::setSlideField(int item, int slide, const QString &field, 
         updated.label = value.toString().trimmed();
     else if (field == QLatin1String("notes"))
         updated.notes = value.toString();
+    else if (field == QLatin1String("transition"))
+        updated.content.insert(QStringLiteral("transition"), QJsonObject::fromVariantMap(value.toMap()));
     else
         return report(false, tr("Propriété inconnue : %1").arg(field));
     return report(m_document->updateSlide(item, slide, updated), m_document->lastError());
@@ -742,6 +804,8 @@ QVariantMap StudioController::slideInfo(int item, int slide) const
                 stored.content.value(QStringLiteral("background")).toObject().value(QStringLiteral("type")).toString(QStringLiteral("theme")));
     info.insert(QStringLiteral("background"), resolved.value(QStringLiteral("background")));
     info.insert(QStringLiteral("missingMedia"), resolved.value(QStringLiteral("missingMedia")));
+    info.insert(QStringLiteral("transition"), resolved.value(QStringLiteral("transition")));
+    info.insert(QStringLiteral("motionMs"), resolved.value(QStringLiteral("motionMs")));
     return info;
 }
 

@@ -59,13 +59,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (21 suites, 320 cas, environ une minute) :
+Tests de Lyne Studio (23 suites, 333 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (41 essais, dont un parcours de la régie par de vrais clics ; environ quatre minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (44 essais, dont un parcours de la régie par de vrais clics ; environ quatre minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

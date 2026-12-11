@@ -19,6 +19,7 @@
 #include "outputs/ScreenManager.h"
 #include "outputs/StageDisplay.h"
 #include "presentation/LiveSession.h"
+#include "presentation/MotionGuard.h"
 #include "presentation/ServiceDocument.h"
 
 #include <QCoreApplication>
@@ -289,6 +290,7 @@ void SelfTest::run()
     stepBlackAndSafety();
     stepStageDisplay();
     stepVideo();
+    stepAnimatedTitle();
     stepMissingMedia();
     stepUnsupportedMedia();
     stepRehearsal();
@@ -479,7 +481,7 @@ void SelfTest::stepBuildService()
     ok = ok && refusedUnknown && refusedAbsent && m_ctx.document->service().items.size() == 8;
 
     m_ctx.live->selectItem(3);
-    showLibraryTab(1);
+    showLibraryTab(2);   // Chants
     capture(m_ctx.mainWindow, QStringLiteral("01-regie-service.png"), &details);
 
     record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce et compte à rebours"), ok, details);
@@ -729,6 +731,83 @@ void SelfTest::stepVideo()
 
 // --- Critère 10 : média manquant ----------------------------------------------------------------
 
+// Un titre animé passe à l'antenne : son animation se joue sur la vraie sortie, image après image,
+// et le garde-fou la mesure. Puis l'opérateur coupe les animations : le titre s'affiche d'un coup.
+void SelfTest::stepAnimatedTitle()
+{
+    const QString name = QStringLiteral("Titre animé : joué sur la sortie, mesuré, puis affiché immobile sur demande");
+    QJsonObject details;
+    QQuickWindow *output = audienceWindow();
+    if (!output || !m_ctx.motion) {
+        skip(name, QStringLiteral("aucune sortie Assemblée ouverte"));
+        return;
+    }
+    // La couche de la sortie qui joue les mouvements.
+    const auto layer = [&]() -> QObject * {
+        for (QObject *child : output->findChildren<QObject *>()) {
+            if (child->property("reportsFrames").toBool() && child->property("motionMs").isValid())
+                return child;
+        }
+        return nullptr;
+    };
+
+    // L'essai rend la régie comme il l'a trouvée : sélection, antenne et déroulé.
+    const int selectedBefore = m_ctx.live->selectedItem();
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    const int count = int(m_ctx.document->service().items.size());
+    m_ctx.live->selectItem(count - 1);
+    const int index = m_ctx.studio->addTitle(QStringLiteral("announcement"),
+                                            { { QStringLiteral("title"), QStringLiteral("Repas partagé") },
+                                              { QStringLiteral("body"), QStringLiteral("Dimanche prochain à midi") } });
+    bool ok = index >= 0 && m_ctx.motion->isActive();
+    QJsonObject scratch;
+    const QImage before = capture(output, {}, &scratch);
+    ok = ok && m_ctx.live->goToItem(index);
+
+    // Pendant l'animation : l'horloge avance, le garde-fou reçoit les images de la sortie.
+    QObject *playing = layer();
+    const int total = playing ? playing->property("motionMs").toInt() : 0;
+    details.insert(QStringLiteral("motionMs"), total);
+    bool sawMiddle = false;
+    bool measured = false;
+    waitUntil([&] {
+        const double clock = playing ? playing->property("motionClock").toDouble() : -1;
+        sawMiddle = sawMiddle || (clock > 0 && clock < total);
+        measured = measured || m_ctx.motion->isAnimating();
+        return clock >= total && total > 0;
+    }, 6000);
+    details.insert(QStringLiteral("animationPlayedOnTheOutput"), sawMiddle);
+    details.insert(QStringLiteral("framesMeasuredDuringIt"), measured);
+    details.insert(QStringLiteral("stillActiveAfterwards"), m_ctx.motion->isActive());
+    pump(200);
+    const QImage shown = capture(output, QStringLiteral("12b-sortie-titre-anime.png"), &details);
+    ok = ok && total > 0 && sawMiddle && measured && !m_ctx.motion->isAnimating() && m_ctx.motion->isActive()
+        && difference(before, shown) >= kDifferentImage;
+
+    // Animations coupées par l'opérateur : le même titre, renvoyé, est en place sans rien jouer.
+    m_ctx.motion->setEnabled(false);
+    m_ctx.live->goToItem(index - 1 >= 0 ? index - 1 : index);
+    m_ctx.live->goToItem(index);
+    pump(300);
+    QObject *still = layer();
+    const bool noClock = still && still->property("motionClock").toDouble() < 0;
+    const QImage immobile = capture(output, {}, &scratch);
+    details.insert(QStringLiteral("staticWhenTurnedOff"), noClock);
+    details.insert(QStringLiteral("sameFinalPicture"), difference(shown, immobile));
+    ok = ok && noClock && difference(shown, immobile) <= kSameImage;
+    m_ctx.motion->setEnabled(true);
+
+    // Le titre d'essai est retiré : la suite du scénario retrouve le déroulé, l'antenne et la sélection.
+    ok = ok && m_ctx.studio->removeItem(index) && m_ctx.document->service().items.size() == count;
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    m_ctx.live->selectItem(selectedBefore);
+    details.insert(QStringLiteral("stateRestored"), m_ctx.live->selectedItem() == selectedBefore && m_ctx.live->liveItem() == liveItemBefore);
+    ok = ok && m_ctx.live->selectedItem() == selectedBefore && m_ctx.live->liveItem() == liveItemBefore;
+    record(name, ok, details);
+}
+
 void SelfTest::stepMissingMedia()
 {
     QJsonObject details;
@@ -908,7 +987,7 @@ void SelfTest::stepInspectorAndThemes()
     const QVariantMap themed = m_ctx.live->resolvedSlide(song, 0).value(QStringLiteral("objects")).toList().value(0).toMap();
     const bool themeApplied = themed.value(QStringLiteral("color")).toString() == QLatin1String("#33ddaa");
 
-    showLibraryTab(5);
+    showLibraryTab(7);   // Thèmes
     capture(m_ctx.mainWindow, QStringLiteral("16-regie-themes-inspecteur.png"), &details);
 
     // Fond média sur une diapositive de texte (image de la bibliothèque), puis retour au fond du thème.

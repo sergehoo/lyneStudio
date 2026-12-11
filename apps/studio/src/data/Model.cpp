@@ -239,6 +239,22 @@ QString serviceStatusLabel(const QString &status)
     return tr("En préparation");
 }
 
+QStringList normalizeTags(const QStringList &tags)
+{
+    QStringList kept;
+    for (const QString &tag : tags) {
+        const QString clean = tag.simplified();
+        if (clean.isEmpty())
+            continue;
+        bool known = false;
+        for (const QString &existing : std::as_const(kept))
+            known = known || existing.compare(clean, Qt::CaseInsensitive) == 0;
+        if (!known)
+            kept << clean;
+    }
+    return kept;
+}
+
 QString itemKindLabel(const QString &kind)
 {
     if (kind == QLatin1String("section"))
@@ -253,6 +269,8 @@ QString itemKindLabel(const QString &kind)
         return tr("Média");
     if (kind == QLatin1String("countdown"))
         return tr("Compte à rebours");
+    if (kind == QLatin1String("title"))
+        return tr("Titre");
     return tr("Élément libre");
 }
 

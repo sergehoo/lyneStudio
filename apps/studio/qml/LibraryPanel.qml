@@ -17,6 +17,7 @@ Panel {
     signal deleteSongRequested(string songId, string title)
     signal devicesRequested()
     signal bibleRequested(string query)
+    signal removeKeptRequested(string id, string title)
     signal deleteTranslationRequested(string translationId, string name)
 
     ColumnLayout {
@@ -30,8 +31,8 @@ Panel {
             spacing: 4
 
             property int current: 0
-            readonly property var labels: [qsTr("Services"), qsTr("Chants"), qsTr("Bible"), qsTr("Médias"),
-                                           qsTr("Annonces"), qsTr("Thèmes"), qsTr("Périphériques")]
+            readonly property var labels: [qsTr("Services"), qsTr("Contenus"), qsTr("Chants"), qsTr("Bible"), qsTr("Médias"),
+                                           qsTr("Annonces"), qsTr("Titres"), qsTr("Thèmes"), qsTr("Périphériques")]
 
             Repeater {
                 model: tabs.labels
@@ -60,6 +61,14 @@ Panel {
                 onDeleteServiceRequested: (serviceId, name) => root.deleteServiceRequested(serviceId, name)
             }
 
+            LibContent {
+                onTemplateRequested: (templateId) => {
+                    titles.choose(templateId)
+                    tabs.current = 6
+                }
+                onRemoveKeptRequested: (id, title) => root.removeKeptRequested(id, title)
+            }
+
             LibSongs {
                 onEditSongRequested: (songId) => root.editSongRequested(songId)
                 onDeleteSongRequested: (songId, title) => root.deleteSongRequested(songId, title)
@@ -71,6 +80,7 @@ Panel {
             }
             LibMedia { }
             LibQuick { }
+            LibTitles { id: titles }
             LibThemes { }
             LibDevices { onDevicesRequested: root.devicesRequested() }
         }

@@ -14,6 +14,84 @@ Item {
     property bool showVideo: false      // branche la vidéo du direct sur cette surface
     property real liveSince: 0          // instant de mise à l'antenne (ms) ; 0 : compte à rebours figé
     property bool operatorView: false   // avertissements visibles par la régie, jamais par le public
+    property bool animated: false       // joue les mouvements des objets ; sinon tout est en place, immobile
+    property int playToken: 0           // change : les mouvements rejouent depuis le début
+    property bool reportsFrames: false  // sortie de l'Assemblée : ses animations sont jugées par le garde-fou
+
+    // --- Mouvements ---------------------------------------------------------------------
+    // Une seule horloge par diapositive : chaque objet en déduit où il en est (pas encore là,
+    // en train d'entrer, en place, en train de sortir). Rien n'est gardé dans les objets
+    // eux-mêmes : une retouche en cours de direct ne relance ni ne casse une animation.
+    readonly property string slideId: slide.id || ""
+    readonly property int motionMs: slide.motionMs || 0
+    readonly property bool plays: animated && Motion.active && motionMs > 0
+    // Millisecondes écoulées depuis la mise en place ; −1 : rien ne se joue, tout est en place.
+    property real motionClock: -1
+
+    NumberAnimation {
+        id: player
+        target: root
+        property: "motionClock"
+        from: 0
+        to: root.motionMs
+        duration: root.motionMs
+        onStarted: if (root.reportsFrames) Motion.animationStarted()
+        onStopped: if (root.reportsFrames) Motion.animationFinished()
+    }
+
+    function play() {
+        player.stop()
+        if (root.plays) {
+            root.motionClock = 0
+            player.restart()
+        } else {
+            root.motionClock = -1
+        }
+    }
+
+    onSlideIdChanged: play()
+    onPlayTokenChanged: play()
+    onPlaysChanged: {
+        // Animations coupées ou suspendues en cours de route : tout se met en place d'un coup.
+        if (!plays) {
+            player.stop()
+            root.motionClock = -1
+        }
+    }
+
+    function ease(progress) {
+        const x = Math.max(0, Math.min(1, progress))
+        return 1 - Math.pow(1 - x, 3)
+    }
+
+    function escapeHtml(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    // Texte révélé mot à mot ou ligne à ligne : tout le texte est mis en page d'emblée, les mots à
+    // venir sont transparents. Rien ne se déplace quand un mot apparaît.
+    function revealedText(text, effect, reveal) {
+        const hide = (part) => part.length > 0 ? '<font color="#00000000">' + root.escapeHtml(part) + '</font>' : ""
+        if (effect === "lines") {
+            const lines = text.split("\n")
+            const shown = Math.ceil(reveal * lines.length - 0.0001)
+            return lines.map((line, index) => index < shown ? root.escapeHtml(line) : hide(line)).join("<br>")
+        }
+        const tokens = text.split(/(\s+)/)
+        const total = tokens.filter(token => token.trim().length > 0).length
+        const shown = Math.ceil(reveal * total - 0.0001)
+        let seen = 0
+        let html = ""
+        for (const token of tokens) {
+            if (token.trim().length === 0) {
+                html += token.indexOf("\n") >= 0 ? "<br>" : " "
+                continue
+            }
+            html += seen < shown ? root.escapeHtml(token) : hide(token)
+            ++seen
+        }
+        return html
+    }
 
     readonly property var background: slide.background || ({})
     readonly property var band: slide.band || ({})
@@ -192,48 +270,139 @@ Item {
             required property var modelData
 
             readonly property bool textual: modelData.type === "text" || modelData.type === "countdown"
+            readonly property var motion: modelData.motion || ({})
+            readonly property bool moves: motion.moves === true && root.motionClock >= 0
+            // L'objet repart-il ? (tenue écoulée, et une sortie est prévue)
+            readonly property bool leaving: moves && motion.holdMs > 0 && motion.out !== "none"
+                                            && root.motionClock >= motion.delayMs + motion.durationMs + motion.holdMs
+            readonly property string effect: !moves ? "none" : (leaving ? motion.out : motion["in"])
+            // 0 : pas encore là, ou reparti ; 1 : en place.
+            readonly property real reveal: {
+                if (!moves)
+                    return 1
+                if (leaving)
+                    return 1 - root.ease((root.motionClock - motion.delayMs - motion.durationMs - motion.holdMs) / motion.durationMs)
+                if (motion["in"] === "none")
+                    return 1
+                return root.ease((root.motionClock - motion.delayMs) / motion.durationMs)
+            }
+            readonly property bool stepped: effect === "mask" || effect === "words" || effect === "lines" || effect === "none"
+            readonly property real baseOpacity: modelData.opacity === undefined ? 1 : modelData.opacity
 
             x: modelData.x * root.width
             y: modelData.y * root.height
             width: modelData.w * root.width
             height: modelData.h * root.height
-            opacity: modelData.opacity === undefined ? 1 : modelData.opacity
+            opacity: baseOpacity * (stepped ? (reveal > 0 ? 1 : 0) : reveal)
             visible: !(textual && root.hideText)
 
-            Rectangle {
-                anchors.fill: parent
-                visible: holder.modelData.type === "shape"
-                color: holder.modelData.color || "#000000"
-                radius: holder.modelData.radius || 0
-            }
+            transform: [
+                Translate {
+                    x: holder.effect === "slide-left" ? (1 - holder.reveal) * 180
+                       : (holder.effect === "slide-right" ? -(1 - holder.reveal) * 180 : 0)
+                    y: holder.effect === "rise" || holder.effect === "sink" ? (1 - holder.reveal) * 80 : 0
+                },
+                Scale {
+                    origin.x: holder.width / 2
+                    origin.y: holder.height / 2
+                    xScale: holder.effect === "zoom" ? 0.86 + 0.14 * holder.reveal : 1
+                    yScale: xScale
+                }
+            ]
 
-            Image {
-                anchors.fill: parent
-                visible: holder.modelData.type === "image" && !root.hideMedia
-                source: visible ? (holder.modelData.source || "") : ""
-                fillMode: holder.modelData.fit === "cover" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                asynchronous: true
-            }
+            // Apparition masquée : le contenu se dévoile de gauche à droite, sans se déplacer.
+            Item {
+                width: holder.effect === "mask" ? holder.width * holder.reveal : holder.width
+                height: holder.height
+                clip: holder.effect === "mask"
 
-            Text {
-                anchors.fill: parent
-                visible: holder.textual
-                text: holder.modelData.type === "countdown" ? root.countdownText(holder.modelData.seconds || 0)
-                                                            : (holder.modelData.text || "")
-                color: holder.modelData.color || "#ffffff"
-                font.family: holder.modelData.font && holder.modelData.font.length > 0 ? holder.modelData.font
-                                                                                      : Qt.application.font.family
-                font.pixelSize: Math.max(8, holder.modelData.size || 72)
-                font.weight: holder.modelData.weight || 600
-                horizontalAlignment: root.alignment(holder.modelData.align)
-                verticalAlignment: root.verticalAlignment(holder.modelData.valign)
-                wrapMode: Text.WordWrap
-                lineHeight: holder.modelData.lineHeight || 1.2
-                // Un texte trop long rétrécit pour tenir dans sa zone au lieu de déborder.
-                fontSizeMode: Text.Fit
-                minimumPixelSize: 18
-                style: holder.modelData.shadow ? Text.Raised : Text.Normal
-                styleColor: "#99000000"
+                Item {
+                    id: inner
+                    width: holder.width
+                    height: holder.height
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: holder.modelData.type === "shape"
+                        color: holder.modelData.color || "#000000"
+                        radius: holder.modelData.radius || 0
+                    }
+
+                    Image {
+                        anchors.fill: parent
+                        visible: holder.modelData.type === "image" && !root.hideMedia
+                        source: visible ? (holder.modelData.source || "") : ""
+                        fillMode: holder.modelData.fit === "cover" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+
+                    // Fond de lisibilité : un aplat sombre juste derrière le texte, à ses dimensions.
+                    Rectangle {
+                        readonly property real pad: holder.modelData.scrimPadding || 0
+                        visible: holder.textual && (holder.modelData.scrimOpacity || 0) > 0 && label.contentWidth > 0
+                        x: (label.horizontalAlignment === Text.AlignLeft ? 0
+                            : (label.horizontalAlignment === Text.AlignRight ? inner.width - label.contentWidth
+                                                                             : (inner.width - label.contentWidth) / 2)) - pad
+                        y: (label.verticalAlignment === Text.AlignTop ? 0
+                            : (label.verticalAlignment === Text.AlignBottom ? inner.height - label.contentHeight
+                                                                            : (inner.height - label.contentHeight) / 2)) - pad * 0.5
+                        width: label.contentWidth + 2 * pad
+                        height: label.contentHeight + pad
+                        radius: 14
+                        color: holder.modelData.scrimColor || "#000000"
+                        opacity: holder.modelData.scrimOpacity || 0
+                    }
+
+                    // Contour : le même texte, décalé tout autour, sous le texte lui-même.
+                    Repeater {
+                        model: holder.textual && (holder.modelData.outlineWidth || 0) > 0 ? 8 : 0
+
+                        Text {
+                            required property int index
+                            readonly property real spread: holder.modelData.outlineWidth || 0
+                            x: Math.cos(index * Math.PI / 4) * spread
+                            y: Math.sin(index * Math.PI / 4) * spread
+                            width: inner.width
+                            height: inner.height
+                            text: label.text
+                            textFormat: label.textFormat
+                            color: holder.modelData.outlineColor || "#000000"
+                            font: label.font
+                            horizontalAlignment: label.horizontalAlignment
+                            verticalAlignment: label.verticalAlignment
+                            wrapMode: label.wrapMode
+                            lineHeight: label.lineHeight
+                            fontSizeMode: Text.FixedSize
+                        }
+                    }
+
+                    Text {
+                        id: label
+                        anchors.fill: parent
+                        visible: holder.textual
+                        readonly property string plain: holder.modelData.type === "countdown" ? root.countdownText(holder.modelData.seconds || 0)
+                                                                                           : (holder.modelData.text || "")
+                        readonly property bool revealing: holder.effect === "words" || holder.effect === "lines"
+                        textFormat: revealing ? Text.StyledText : Text.PlainText
+                        text: revealing ? root.revealedText(plain, holder.effect, holder.reveal) : plain
+                        color: holder.modelData.color || "#ffffff"
+                        font.family: holder.modelData.font && holder.modelData.font.length > 0 ? holder.modelData.font
+                                                                                              : Qt.application.font.family
+                        font.pixelSize: Math.max(8, holder.modelData.size || 72)
+                        font.weight: holder.modelData.weight || 600
+                        font.capitalization: holder.modelData.uppercase === true ? Font.AllUppercase : Font.MixedCase
+                        font.letterSpacing: holder.modelData.letterSpacing || 0
+                        horizontalAlignment: root.alignment(holder.modelData.align)
+                        verticalAlignment: root.verticalAlignment(holder.modelData.valign)
+                        wrapMode: Text.WordWrap
+                        lineHeight: holder.modelData.lineHeight || 1.2
+                        // Un texte trop long rétrécit pour tenir dans sa zone au lieu de déborder.
+                        fontSizeMode: Text.Fit
+                        minimumPixelSize: 18
+                        style: holder.modelData.shadow ? Text.Raised : Text.Normal
+                        styleColor: "#99000000"
+                    }
+                }
             }
         }
     }
@@ -241,10 +410,13 @@ Item {
     Component.onCompleted: {
         if (root.showVideo)
             MediaEngine.attachSink(video.videoSink)
+        play()
     }
 
     Component.onDestruction: {
         if (root.showVideo)
             MediaEngine.detachSink(video.videoSink)
+        if (player.running && root.reportsFrames)
+            Motion.animationFinished()
     }
 }

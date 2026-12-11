@@ -695,6 +695,164 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste"));
 
+    // --- Titres animés : modèle, aperçu qui se joue, ajout, antenne, animations coupées --------------------
+    begin();
+    {
+        // La couche d'une vue qui joue les mouvements, et où en est son horloge.
+        const auto playingLayer = [&](const QString &view) -> QQuickItem * {
+            QList<QQuickItem *> items;
+            collect(uiItem(view), &items);
+            for (QQuickItem *item : std::as_const(items)) {
+                if (item->property("animated").toBool() && item->property("motionMs").isValid() && item->property("motionClock").isValid())
+                    return item;
+            }
+            return nullptr;
+        };
+        const auto playsThrough = [&](const QString &view) {
+            QQuickItem *layer = playingLayer(view);
+            const int total = layer ? layer->property("motionMs").toInt() : 0;
+            bool middle = false;
+            const bool finished = waitFor([&] {
+                const double clock = layer->property("motionClock").toDouble();
+                middle = middle || (clock > 0 && clock < total);
+                return clock >= total;
+            }, total + 4000);
+            return layer && total > 0 && middle && finished;
+        };
+
+        check(QStringLiteral("onglet Titres"), uiClick(uiButton(QStringLiteral("Titres"), QStringLiteral("libraryPanel"))));
+        QQuickItem *box = uiItem(QStringLiteral("titleTemplateBox"));
+        check(QStringLiteral("les modèles de Lyne sont proposés"), box && box->isVisible() && box->property("count").toInt() >= 8);
+        // Le modèle « Bandeau » est choisi dans la liste.
+        if (box) {
+            box->setProperty("currentIndex", 2);
+            QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 2));
+        }
+        settle(60);
+        check(QStringLiteral("l'aperçu joue l'animation du modèle"), playsThrough(QStringLiteral("titlePreview")));
+
+        // Saisir le nom : l'aperçu se met à jour sans rejouer l'animation.
+        check(QStringLiteral("champ « Nom »"), uiClick(uiItem(QStringLiteral("titleField-name"))));
+        uiType(QStringLiteral("Awa Koné"));
+        settle(200);
+        QQuickItem *preview = playingLayer(QStringLiteral("titlePreview"));
+        check(QStringLiteral("taper un texte ne relance pas l'animation"),
+              preview && preview->property("motionClock").toDouble() >= preview->property("motionMs").toInt());
+        check(QStringLiteral("l'aperçu montre le texte saisi"), uiShowsText(QStringLiteral("Awa Koné"), QStringLiteral("titlePreview")));
+        // Rejouer, et saisir l'instant.
+        check(QStringLiteral("« Rejouer l'animation »"), uiClick(uiItem(QStringLiteral("titleReplayButton"))));
+        capture(window, QStringLiteral("i13-titre-apercu-anime.png"), &scratch);
+        check(QStringLiteral("l'animation rejoue jusqu'au bout"), playsThrough(QStringLiteral("titlePreview")));
+
+        const int before = int(service.items.size());
+        check(QStringLiteral("« Ajouter au déroulé »"),
+              uiClick(uiItem(QStringLiteral("addTitleButton"))) && service.items.size() == before + 1
+                  && service.items.value(live->selectedItem()).kind == QLatin1String("title")
+                  && service.items.value(live->selectedItem()).title == QStringLiteral("Awa Koné"));
+        // À l'antenne : le moniteur EN DIRECT joue l'entrée du titre.
+        check(QStringLiteral("« Envoyer en direct »"), uiClick(uiItem(QStringLiteral("sendLiveButton")))
+                                                           && service.items.value(live->liveItem()).kind == QLatin1String("title"));
+        check(QStringLiteral("le moniteur EN DIRECT joue l'animation"), playsThrough(QStringLiteral("liveMonitor")));
+        capture(window, QStringLiteral("i14-titre-en-direct.png"), &scratch);
+
+        // L'opérateur coupe les animations : tout s'affiche en place, et « Rejouer » dit pourquoi il est grisé.
+        QQuickItem *motion = uiItem(QStringLiteral("motionButton"));
+        check(QStringLiteral("commande « Animations »"), uiClick(motion) && motion->property("text").toString() == QStringLiteral("Immobiles"));
+        QQuickItem *replay = uiItem(QStringLiteral("titleReplayButton"));
+        check(QStringLiteral("animations coupées : l'aperçu est immobile, en place"),
+              playingLayer(QStringLiteral("titlePreview")) && playingLayer(QStringLiteral("titlePreview"))->property("motionClock").toDouble() < 0
+                  && uiShowsText(QStringLiteral("Awa Koné"), QStringLiteral("titlePreview")));
+        check(QStringLiteral("« Rejouer » grisé dit pourquoi"), replay && !replay->isEnabled()
+                                                                    && replay->property("disabledReason").toString().contains(QStringLiteral("désactivées")));
+        check(QStringLiteral("animations réactivées"), uiClick(motion) && motion->property("text").toString() == QStringLiteral("Animations"));
+
+        // Zones de sécurité sur les aperçus.
+        check(QStringLiteral("zones de sécurité affichées"), uiClick(uiItem(QStringLiteral("safeZonesButton")))
+                                                                 && uiItem(QStringLiteral("safeZonesButton"))->property("active").toBool());
+        capture(window, QStringLiteral("i15-zones-de-securite.png"), &scratch);
+        check(QStringLiteral("zones de sécurité retirées"), uiClick(uiItem(QStringLiteral("safeZonesButton")))
+                                                                && !uiItem(QStringLiteral("safeZonesButton"))->property("active").toBool());
+        clean(QStringLiteral("onglet Titres"), uiAudit());
+        check(QStringLiteral("retour à l'onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+    }
+    end(QStringLiteral("Interface : titres animés — modèle, aperçu joué, ajout, antenne, animations coupées, zones de sécurité"));
+
+    // --- Contenus : recherche unifiée, favoris, mots-clés, élément gardé puis réutilisé ---------------------
+    begin();
+    {
+        const QQuickItem *list = nullptr;
+        const auto rows = [&] { return list ? list->property("count").toInt() : -1; };
+        const auto buttonIn = [&](QQuickItem *root, const QString &text) -> QQuickItem * {
+            QList<QQuickItem *> items;
+            collect(root, &items);
+            for (QQuickItem *item : std::as_const(items)) {
+                if (isButton(item) && item->property("text").toString() == text && onScreen(item, window))
+                    return item;
+            }
+            return nullptr;
+        };
+        const auto erase = [&](int characters) {
+            for (int i = 0; i < characters; ++i) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &press);
+                QKeyEvent release(QEvent::KeyRelease, Qt::Key_Backspace, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &release);
+            }
+            settle(150);
+        };
+
+        check(QStringLiteral("onglet Contenus"), uiClick(uiButton(QStringLiteral("Contenus"), QStringLiteral("libraryPanel"))));
+        list = uiItem(QStringLiteral("contentList"));
+        check(QStringLiteral("chants, médias et modèles au même endroit"), rows() >= 11);   // 1 chant, 2 médias, 8 modèles
+        // Recherche dans les paroles, sans accents.
+        check(QStringLiteral("champ de recherche"), uiClick(uiItem(QStringLiteral("contentSearch"))));
+        uiType(QStringLiteral("eveillent doucement"));
+        settle(200);
+        check(QStringLiteral("un chant retrouvé par ses paroles"), rows() == 1);
+        QQuickItem *row = uiListItem(QStringLiteral("contentList"), 0);
+        check(QStringLiteral("favori posé d'un clic"), uiClick(buttonIn(row, QStringLiteral("☆"))));
+        erase(19);
+        check(QStringLiteral("filtre « Favoris »"), uiClick(uiItem(QStringLiteral("contentFavoritesButton"))) && rows() == 1);
+        // Mots-clés : saisis sur la fiche, ils deviennent des filtres.
+        check(QStringLiteral("la ligne se sélectionne"), uiClick(uiListItem(QStringLiteral("contentList"), 0))
+                                                             && uiItem(QStringLiteral("contentTagsField"))->isVisible());
+        check(QStringLiteral("champ des mots-clés"), uiClick(uiItem(QStringLiteral("contentTagsField"))));
+        uiType(QStringLiteral("louange, matin"));
+        {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+        }
+        settle(200);
+        check(QStringLiteral("les mots-clés deviennent des filtres"), uiButton(QStringLiteral("#louange 1"), QStringLiteral("libraryPanel")) != nullptr);
+        check(QStringLiteral("filtre « Favoris » retiré"), uiClick(uiItem(QStringLiteral("contentFavoritesButton"))) && rows() >= 11);
+        capture(window, QStringLiteral("i16-contenus.png"), &scratch);
+
+        // Garder un élément du déroulé (le bandeau), puis le réutiliser.
+        const int title = indexOfKind(QStringLiteral("title"));
+        check(QStringLiteral("le bandeau est sélectionné dans le déroulé"), title >= 0 && uiClick(uiDelegate(QStringLiteral("rundownList"), title)));
+        check(QStringLiteral("« Garder »"), uiClick(uiItem(QStringLiteral("keepItemButton"))));
+        const QQuickItem *notice = uiItem(QStringLiteral("noticeBanner"));
+        check(QStringLiteral("l'opérateur est prévenu que l'élément est gardé"),
+              notice && notice->isVisible() && notice->property("message").toString().contains(QStringLiteral("gardé")));
+        check(QStringLiteral("filtre « Gardés »"), uiClick(uiItem(QStringLiteral("contentKind-item"))) && rows() == 1);
+        const int before = int(service.items.size());
+        check(QStringLiteral("l'élément gardé s'ajoute au déroulé d'un clic"),
+              uiClick(buttonIn(uiListItem(QStringLiteral("contentList"), 0), QStringLiteral("+"))) && service.items.size() == before + 1
+                  && service.items.value(live->selectedItem()).kind == QLatin1String("title"));
+        // Un chant ne se « garde » pas : il est déjà dans la bibliothèque, et le bouton le dit.
+        const int song = indexOfKind(QStringLiteral("song"));
+        uiClick(uiDelegate(QStringLiteral("rundownList"), song));
+        const QQuickItem *keep = uiItem(QStringLiteral("keepItemButton"));
+        check(QStringLiteral("« Garder » grisé sur un chant dit pourquoi"),
+              keep && !keep->isEnabled() && keep->property("disabledReason").toString().contains(QStringLiteral("déjà")));
+        check(QStringLiteral("retour à « Tout »"), uiClick(uiItem(QStringLiteral("contentKind-all"))));
+        clean(QStringLiteral("onglet Contenus"), uiAudit());
+        check(QStringLiteral("retour à l'onglet Chants"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+    }
+    end(QStringLiteral("Interface : contenus — recherche unifiée, favoris, mots-clés, élément gardé puis réutilisé"));
+
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();
     {

@@ -229,6 +229,31 @@ QList<QStringList> Database::migrations()
                            " next_attempt_at TEXT NOT NULL DEFAULT '',"
                            " updated_at TEXT NOT NULL)"),
         },
+
+        // --- Version 5 : bibliothèque de contenus enrichie ----------------------------
+        // Repères posés par l'organisation sur n'importe quel contenu (chant, média,
+        // élément gardé, modèle de titre) : favori, mots-clés, langue, catégorie. Et les
+        // éléments du déroulé gardés pour être réutilisés (annonces, titres, versets…).
+        {
+            QStringLiteral("CREATE TABLE content_marks ("
+                           " kind TEXT NOT NULL,"
+                           " content_id TEXT NOT NULL,"
+                           " favorite INTEGER NOT NULL DEFAULT 0,"
+                           " tags TEXT NOT NULL DEFAULT '[]',"
+                           " language TEXT NOT NULL DEFAULT '',"
+                           " category TEXT NOT NULL DEFAULT '',"
+                           " updated_at TEXT NOT NULL,"
+                           " PRIMARY KEY (kind, content_id)) WITHOUT ROWID"),
+            QStringLiteral("CREATE TABLE library_items ("
+                           " id TEXT PRIMARY KEY,"
+                           " kind TEXT NOT NULL,"
+                           " title TEXT NOT NULL,"
+                           " search_text TEXT NOT NULL DEFAULT '',"
+                           " content TEXT NOT NULL,"
+                           " provenance TEXT NOT NULL DEFAULT '{}',"
+                           " created_at TEXT NOT NULL,"
+                           " updated_at TEXT NOT NULL)"),
+        },
     };
 }
 

@@ -95,6 +95,14 @@ Panel {
             }
 
             LButton {
+                objectName: "safeZonesButton"
+                text: qsTr("Zones")
+                hint: qsTr("Zones de sécurité sur les aperçus : hors du cadre turquoise, un écran peut rogner l'image ; dans le cadre ambre, un titre reste lisible partout. Jamais affichées à l'antenne.")
+                active: RegieView.safeZones
+                onClicked: RegieView.safeZones = !RegieView.safeZones
+            }
+
+            LButton {
                 objectName: "smallerThumbnailsButton"
                 text: "−"
                 implicitWidth: 30
@@ -175,6 +183,7 @@ Panel {
                             anchors.margins: 3
                             slide: cell.slide
                             operatorView: true
+                            guides: true
                         }
 
                         Rectangle {

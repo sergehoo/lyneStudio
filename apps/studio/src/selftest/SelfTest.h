@@ -18,6 +18,7 @@ class LiveSession;
 class LocalControlServer;
 class MediaCapabilities;
 class MediaEngine;
+class MotionGuard;
 class ObsWebSocketAdapter;
 class OutputController;
 class ScreenConfig;
@@ -80,6 +81,7 @@ public:
         ObsWebSocketAdapter *obs = nullptr;
         CloudSync *cloud = nullptr;
         DisplayAwake *displayAwake = nullptr;
+        MotionGuard *motion = nullptr;
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -116,6 +118,7 @@ private:
     void stepBlackAndSafety();
     void stepStageDisplay();
     void stepVideo();
+    void stepAnimatedTitle();
     void stepMissingMedia();
     void stepUnsupportedMedia();
     void stepRehearsal();

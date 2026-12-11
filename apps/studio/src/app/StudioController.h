@@ -86,6 +86,15 @@ public:
     // --- Déroulé : les ajouts se placent après l'élément sélectionné ---------------
     Q_INVOKABLE int addSong(const QString &songId);
     Q_INVOKABLE int addScripture(const QString &translationId, const QString &referenceText);
+    // --- Titres animés : modèles de Lyne -----------------------------------------------------
+    // { templateId, name, category, categoryLabel, description, fields: [{ key, label, sample, multiline }] }
+    Q_INVOKABLE QVariantList titleTemplates() const;
+    // La diapositive du modèle, mise en forme avec le thème du service ; un champ vide montre son exemple.
+    Q_INVOKABLE QVariantMap titlePreview(const QString &templateId, const QVariantMap &values) const;
+    Q_INVOKABLE int addTitle(const QString &templateId, const QVariantMap &values);
+    // Entrées et sorties que le rendu sait jouer : [{ key, label }].
+    Q_INVOKABLE QVariantList motionChoices(bool out) const;
+
     // Ajoute au déroulé, après l'élément sélectionné, un élément déjà fabriqué, et le sélectionne.
     int addBuiltItem(const ServiceItem &item) { return addItemAndSelect(item); }
     Q_INVOKABLE int addAnnouncement(const QString &title, const QString &body);

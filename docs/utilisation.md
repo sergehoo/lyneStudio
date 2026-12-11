@@ -51,6 +51,18 @@ Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le dire
 
 Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dernières modifications du service.
 
+## Retrouver et réutiliser : l'onglet Contenus
+
+L'onglet **Contenus** de la bibliothèque rassemble tout ce qui peut repasser à l'antenne : chants, médias, **éléments gardés** (annonces, titres, sous-titres, bandeaux, passages…) et modèles de titres.
+
+- **Chercher** : un seul champ, pour le titre, l'auteur, les paroles, le texte des diapositives, les mots-clés, la langue et la catégorie — sans tenir compte des accents ni des majuscules.
+- **Filtrer** : par type (Chants, Médias, Gardés, Modèles — chacun dit combien il en contient), par **★ Favoris**, ou par mot-clé (un clic sur `#mot` ; un second le retire).
+- **Marquer** : l'étoile d'une ligne en fait un favori ; ses mots-clés, sa langue et sa catégorie se saisissent sous la liste. Les favoris viennent en tête.
+- **Réutiliser** : « + » ou double-clic ajoute le contenu au déroulé, après l'élément sélectionné. Un modèle de titre s'ouvre d'abord dans l'onglet Titres pour recevoir ses textes.
+- **Garder** : dans le déroulé, « Garder » range une copie de l'élément sélectionné dans la bibliothèque. Ajouté ensuite à un autre service, c'est une copie indépendante : la retoucher ne change pas l'original gardé. Les chants et les médias, déjà dans la bibliothèque, ne se « gardent » pas : on les marque.
+
+Chaque ligne affiche **les droits déclarés** à l'entrée du contenu dans la bibliothèque ; « non renseigné » y est signalé. Les repères et les éléments gardés restent sur le poste : ils ne sont pas synchronisés avec Lyne Admin.
+
 ## L'espace Bible
 
 Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouvrir** dans l'onglet Bible de la bibliothèque. L'espace prend la place de la zone Édition : le déroulé, les moniteurs et la barre de commande restent en place, et le direct continue pendant qu'on cherche.
@@ -80,6 +92,32 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
 
 Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste les traductions installées avec **les droits déclarés à l'import** ; « non renseigné » y est signalé.
+
+## Titres et sous-titres animés
+
+Onglet **Titres** de la bibliothèque. Huit modèles de Lyne : *Paroles — ligne à ligne*, *Sous-titre*, *Bandeau — nom et fonction*, *Annonce — titre et détail*, *Verset — mot à mot*, *Compte à rebours*, *Bumper — titre plein écran*, *Ouverture de prédication*.
+
+1. Choisissez un modèle et saisissez ses textes. Tant qu'un champ est vide, l'aperçu montre un texte d'exemple ; **seul ce que vous saisissez va au déroulé**.
+2. L'**aperçu** joue l'animation avec le thème du service ; « ▶ Rejouer l'animation » la rejoue avant diffusion.
+3. « Ajouter au déroulé », puis envoyez-le à l'antenne comme n'importe quel élément. Le moniteur EN DIRECT joue ce que joue la sortie.
+
+**Retoucher** — dans l'inspecteur, pour chaque objet du titre (texte ou forme) :
+
+| Réglage | Effet |
+| --- | --- |
+| Texte, taille, graisse, couleur, alignement, position | Comme pour toute diapositive |
+| Mouvement : entrée, sortie | Fondu, montée, glissement, zoom, apparition masquée, mot à mot, ligne à ligne |
+| Durée, délai, tenue | En secondes. Tenue 0 : l'objet reste ; sinon il repart de lui-même (un bandeau qui s'efface après 8 secondes, par exemple) |
+| Contour, fond sombre | Pour garder un texte lisible sur une image ou une vidéo |
+| Capitales | Passe le texte en capitales |
+
+Pour la diapositive : **Arrivée de la diapositive** — franche, ou en fondu enchaîné avec sa durée. Le fond se change comme ailleurs (thème, couleur, ou un média de la bibliothèque, vidéo en boucle comprise).
+
+**Zones de sécurité** — bouton « Zones » : deux cadres sur les aperçus. Hors du cadre turquoise (93 %), un écran ou un vidéoprojecteur peut rogner l'image ; dans le cadre ambre (90 %), un titre reste lisible partout. Ils n'apparaissent jamais à l'antenne.
+
+**Secours statique** — une animation ne vaut jamais une sortie qui saccade. Pendant qu'un titre s'anime, Lyne mesure le temps que prend chaque image de la sortie ; si elle peine durablement (moins de 20 images par seconde), les animations sont suspendues, les titres s'affichent d'un coup, immobiles, et un bandeau vous le dit. Le bouton **Animations** de la barre de commande indique l'état (*Animations*, *Immobiles*, *Secours statique*) ; un clic coupe les animations pour tout le service, ou les réessaie après un secours.
+
+Ces modèles sont des compositions de Lyne : ils n'embarquent ni police ni image tierce. Ce ne sont pas des séquences vidéo : pour un générique monté ailleurs, importez la vidéo dans les médias.
 
 ## Régler les écrans
 

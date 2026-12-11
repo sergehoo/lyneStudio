@@ -88,6 +88,18 @@ Panel {
             }
 
             LButton {
+                objectName: "keepItemButton"
+                text: qsTr("Garder")
+                hint: qsTr("Garder une copie de cet élément dans la bibliothèque (onglet Contenus), pour le réutiliser dans un autre service")
+                enabled: Live.selectedItem >= 0 && ["section", "song", "media"].indexOf(Live.selectedItemKind) < 0
+                disabledReason: !Live.serviceOpen ? qsTr("Aucun service ouvert")
+                              : (Live.selectedItem < 0 ? qsTr("Sélectionnez un élément du déroulé")
+                              : (Live.selectedItemKind === "section" ? qsTr("Une section n'a pas de diapositive : elle ne se garde pas")
+                                                                     : qsTr("Les chants et les médias sont déjà dans la bibliothèque : marquez-les en favori dans l'onglet Contenus")))
+                onClicked: Catalog.keepRundownItem(Live.selectedItem)
+            }
+
+            LButton {
                 objectName: "removeItemButton"
                 text: qsTr("Supprimer")
                 hint: qsTr("Retirer du déroulé (annulable avec Édition > Annuler)")

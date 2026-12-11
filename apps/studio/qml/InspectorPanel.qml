@@ -45,6 +45,23 @@ Panel {
         return String(Math.round((value || 0) * 1000) / 10)
     }
 
+    function seconds(milliseconds) {
+        return String(Math.round((milliseconds || 0) / 100) / 10)
+    }
+
+    function milliseconds(text) {
+        const value = parseFloat(String(text).replace(",", "."))
+        return isNaN(value) ? 0 : Math.round(Math.max(0, value) * 1000)
+    }
+
+    // Le mouvement se retouche champ par champ : le reste de sa description est gardé.
+    function setMotion(changes) {
+        const now = root.current.motion || {}
+        const motion = { "in": now["in"] || "none", out: now.out || "none", durationMs: now.durationMs || 600,
+                         delayMs: now.delayMs || 0, holdMs: now.holdMs || 0 }
+        root.setObject({ motion: Object.assign(motion, changes) })
+    }
+
     function setObject(changes) {
         if (root.selectedObject)
             Studio.updateObject(root.item, root.slide, root.selectedObjectId, changes)
@@ -240,6 +257,34 @@ Panel {
                 }
 
                 // --- Objets -----------------------------------------------------------------
+                // Comment cette diapositive remplace la précédente.
+                Caption { text: qsTr("Arrivée de la diapositive") }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    LComboBox {
+                        objectName: "transitionBox"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [{ key: "cut", label: qsTr("Franche") }, { key: "fade", label: qsTr("Fondu enchaîné") }]
+                        readonly property string wanted: (root.slideInfo.transition || {}).type || "cut"
+                        onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                        onActivated: Studio.setSlideField(root.item, root.slide, "transition",
+                                                          { type: currentValue, durationMs: (root.slideInfo.transition || {}).durationMs || 400 })
+                    }
+
+                    BoundField {
+                        Layout.preferredWidth: 70
+                        enabled: (root.slideInfo.transition || {}).type === "fade"
+                        value: root.seconds((root.slideInfo.transition || {}).durationMs)
+                        onCommit: (text) => Studio.setSlideField(root.item, root.slide, "transition",
+                                                                 { type: "fade", durationMs: root.milliseconds(text) })
+                    }
+                }
+
                 Heading { text: qsTr("Objets") }
 
                 Repeater {
@@ -438,6 +483,96 @@ Panel {
                                 onCommit: (text) => root.setGeometry(modelData, text)
                             }
                         }
+                    }
+
+                    // --- Mouvement : comment l'objet arrive, combien de temps il reste, comment il repart ---
+                    Caption { text: qsTr("Mouvement : entrée, puis sortie") }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        LComboBox {
+                            id: motionInBox
+                            objectName: "motionInBox"
+                            Layout.fillWidth: true
+                            textRole: "label"
+                            valueRole: "key"
+                            model: Studio.motionChoices(false)
+                            readonly property string wanted: (root.current.motion || {})["in"] || "none"
+                            onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                            onActivated: root.setMotion({ "in": currentValue })
+                        }
+
+                        LComboBox {
+                            id: motionOutBox
+                            objectName: "motionOutBox"
+                            Layout.fillWidth: true
+                            textRole: "label"
+                            valueRole: "key"
+                            model: Studio.motionChoices(true)
+                            readonly property string wanted: (root.current.motion || {}).out || "none"
+                            onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                            onActivated: root.setMotion({ out: currentValue })
+                        }
+                    }
+
+                    Caption { text: qsTr("Durée, délai, tenue (secondes). Tenue 0 : l'objet reste jusqu'à la diapositive suivante.") }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        BoundField {
+                            objectName: "motionDurationField"
+                            Layout.fillWidth: true
+                            value: root.seconds((root.current.motion || {}).durationMs)
+                            onCommit: (text) => root.setMotion({ durationMs: root.milliseconds(text) })
+                        }
+                        BoundField {
+                            Layout.fillWidth: true
+                            value: root.seconds((root.current.motion || {}).delayMs)
+                            onCommit: (text) => root.setMotion({ delayMs: root.milliseconds(text) })
+                        }
+                        BoundField {
+                            Layout.fillWidth: true
+                            value: root.seconds((root.current.motion || {}).holdMs)
+                            onCommit: (text) => root.setMotion({ holdMs: root.milliseconds(text) })
+                        }
+                    }
+
+                    // --- Lisibilité du texte sur une image ou une vidéo -----------------------------------
+                    Caption { visible: root.currentTextual; text: qsTr("Lisibilité : contour (points), fond sombre derrière le texte (%)") }
+                    RowLayout {
+                        visible: root.currentTextual
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        BoundField {
+                            objectName: "outlineField"
+                            Layout.fillWidth: true
+                            value: String(root.current.outlineWidth || 0)
+                            onCommit: (text) => {
+                                const width = Math.max(0, Math.min(12, parseFloat(String(text).replace(",", ".")) || 0))
+                                root.setObject({ outline: width > 0 ? { width: width, color: root.current.outlineColor || "#000000" } : null })
+                            }
+                        }
+                        BoundField {
+                            objectName: "scrimField"
+                            Layout.fillWidth: true
+                            value: String(Math.round((root.current.scrimOpacity || 0) * 100))
+                            onCommit: (text) => {
+                                const percent = Math.max(0, Math.min(100, parseFloat(String(text).replace(",", ".")) || 0))
+                                root.setObject({ scrim: percent > 0 ? { opacity: percent / 100, padding: root.current.scrimPadding || 28 } : null })
+                            }
+                        }
+                    }
+
+                    LCheck {
+                        visible: root.current.type === "text"
+                        text: qsTr("Capitales")
+                        checked: root.current.uppercase === true
+                        onToggled: root.setObject({ uppercase: checked ? true : null })
                     }
 
                     RowLayout {

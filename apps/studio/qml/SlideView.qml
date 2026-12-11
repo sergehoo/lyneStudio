@@ -1,8 +1,11 @@
 import QtQuick
+import Lyne.Backend
 
 // Cadre 16:9 qui affiche une diapositive résolue, avec les calques de
 // sécurité. La même vue sert aux sorties et aux aperçus : ce que voit
-// l'opérateur est ce que voit l'assemblée.
+// l'opérateur est ce que voit l'assemblée. Quand `animated` est vrai, les
+// mouvements des objets se jouent et une diapositive qui le demande arrive
+// en fondu sur la précédente ; sinon tout est en place, immobile.
 Item {
     id: root
 
@@ -15,8 +18,45 @@ Item {
     property bool showVideo: false
     property real liveSince: 0
     property bool operatorView: false
+    property bool animated: false
+    property int playToken: 0
+    property bool reportsFrames: false
+    // Repères de la régie : zones de sécurité (jamais sur une sortie publique).
+    property bool guides: false
+
+    readonly property string slideId: slide.id || ""
+    property string shownId: ""
 
     clip: true
+
+    function usesVideo(description) {
+        return ((description || {}).background || {}).kind === "video"
+    }
+
+    // Une diapositive qui change (pas une retouche de la même) peut arriver en fondu.
+    function show() {
+        const incoming = root.slide || ({})
+        const transition = incoming.transition || ({})
+        const changed = root.slideId !== root.shownId
+        fade.stop()
+        if (changed && root.animated && Motion.active && transition.type === "fade" && root.shownId.length > 0
+                && !usesVideo(incoming) && !usesVideo(front.slide)) {
+            back.slide = front.slide
+            back.opacity = 1
+            front.opacity = 0
+            fade.duration = transition.durationMs || 400
+            front.slide = incoming
+            fade.restart()
+        } else {
+            back.opacity = 0
+            front.opacity = 1
+            front.slide = incoming
+        }
+        root.shownId = root.slideId
+    }
+
+    onSlideChanged: show()
+    Component.onCompleted: show()
 
     Rectangle { anchors.fill: parent; color: "black" }
 
@@ -27,13 +67,39 @@ Item {
         anchors.centerIn: parent
         scale: Math.min(root.width / width, root.height / height)
 
+        // La diapositive qui s'efface pendant un fondu : immobile, sans vidéo.
         SlideLayer {
-            slide: root.slide
+            id: back
+            visible: opacity > 0
+            opacity: 0
+            hideText: root.textCleared
+            hideMedia: root.mediaCleared
+        }
+
+        SlideLayer {
+            id: front
             hideText: root.textCleared
             hideMedia: root.mediaCleared
             showVideo: root.showVideo
             liveSince: root.liveSince
             operatorView: root.operatorView
+            animated: root.animated
+            playToken: root.playToken
+            reportsFrames: root.reportsFrames
+        }
+
+        NumberAnimation {
+            id: fade
+            target: front
+            property: "opacity"
+            from: 0
+            to: 1
+            easing.type: Easing.InOutQuad
+            onStopped: {
+                front.opacity = 1
+                back.opacity = 0
+                back.slide = ({})
+            }
         }
 
         // Diapositive de sécurité : recouvre le contenu sans le modifier.
@@ -47,6 +113,30 @@ Item {
             anchors.fill: parent
             visible: root.black
             color: "black"
+        }
+
+        // Zones de sécurité : hors de la plus grande, un écran ou un vidéoprojecteur peut rogner
+        // l'image ; dans la plus petite, un titre reste lisible partout. Repères de régie seulement.
+        Item {
+            anchors.fill: parent
+            visible: root.guides && RegieView.safeZones
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width * 0.93
+                height: parent.height * 0.93
+                color: "transparent"
+                border.width: 4
+                border.color: "#8822b8cf"
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width * 0.90
+                height: parent.height * 0.90
+                color: "transparent"
+                border.width: 4
+                border.color: "#aaf2a31b"
+            }
         }
     }
 }

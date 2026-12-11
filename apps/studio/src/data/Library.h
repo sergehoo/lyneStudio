@@ -78,7 +78,20 @@ public:
     bool saveService(Service &service);            // met à jour dates et révision
     bool deleteService(const QString &id);
 
+    // --- Repères de contenu : favori, mots-clés, langue, catégorie -----------------------------
+    ContentMark mark(const QString &kind, const QString &id) const;
+    QList<ContentMark> marks() const;
+    // Un repère vide (ni favori, ni mot-clé, ni langue, ni catégorie) est retiré.
+    bool saveMark(const ContentMark &mark);
+
+    // --- Éléments gardés pour être réutilisés -------------------------------------------------------
+    QList<SavedItem> savedItems() const;
+    SavedItem savedItem(const QString &id) const;
+    bool saveItem(SavedItem &saved);
+    bool deleteSavedItem(const QString &id);
+
 signals:
+    void contentChanged();
     void themesChanged();
     void mediaChanged();
     void songsChanged();

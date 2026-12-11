@@ -112,6 +112,47 @@ QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObj
 
 } // namespace
 
+QStringList motionInTypes()
+{
+    return { QStringLiteral("none"), QStringLiteral("fade"), QStringLiteral("rise"), QStringLiteral("slide-left"), QStringLiteral("slide-right"),
+             QStringLiteral("zoom"), QStringLiteral("mask"), QStringLiteral("words"), QStringLiteral("lines") };
+}
+
+QStringList motionOutTypes()
+{
+    return { QStringLiteral("none"), QStringLiteral("fade"), QStringLiteral("sink"), QStringLiteral("slide-left"), QStringLiteral("slide-right"),
+             QStringLiteral("zoom"), QStringLiteral("mask") };
+}
+
+QVariantMap resolveMotion(const QJsonObject &motion)
+{
+    QString in = motion.value(QStringLiteral("in")).toString(QStringLiteral("none"));
+    if (!motionInTypes().contains(in))
+        in = QStringLiteral("none");
+    QString out = motion.value(QStringLiteral("out")).toString(QStringLiteral("none"));
+    if (!motionOutTypes().contains(out))
+        out = QStringLiteral("none");
+    const int hold = qBound(0, motion.value(QStringLiteral("holdMs")).toInt(0), 600000);
+    return {
+        { QStringLiteral("in"), in },
+        { QStringLiteral("out"), out },
+        { QStringLiteral("durationMs"), qBound(100, motion.value(QStringLiteral("durationMs")).toInt(600), 4000) },
+        { QStringLiteral("delayMs"), qBound(0, motion.value(QStringLiteral("delayMs")).toInt(0), 10000) },
+        { QStringLiteral("holdMs"), hold },
+        // Y a-t-il quelque chose à jouer ? Une tenue sans sortie ne retire rien : l'objet reste.
+        { QStringLiteral("moves"), in != QLatin1String("none") || (hold > 0 && out != QLatin1String("none")) },
+    };
+}
+
+QVariantMap resolveTransition(const QJsonObject &transition)
+{
+    const QString type = transition.value(QStringLiteral("type")).toString(QStringLiteral("cut"));
+    return {
+        { QStringLiteral("type"), type == QLatin1String("fade") ? type : QStringLiteral("cut") },
+        { QStringLiteral("durationMs"), qBound(100, transition.value(QStringLiteral("durationMs")).toInt(400), 3000) },
+    };
+}
+
 QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const MediaLookup &lookup)
 {
     QStringList missing;
@@ -132,6 +173,7 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
     }
 
     QVariantList resolvedObjects;
+    int motionTotal = 0;   // durée de tout ce qui bouge sur la diapositive, en millisecondes
     for (const QJsonValue &value : objects) {
         const QJsonObject object = value.toObject();
         const QString type = object.value(QStringLiteral("type")).toString(QStringLiteral("text"));
@@ -159,6 +201,16 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
         resolved.insert(QStringLiteral("h"), placement.rect.height());
         resolved.insert(QStringLiteral("autoPlaced"), !explicitGeometry);
 
+        // Mouvement : entrée, tenue, sortie. Sans description, l'objet est simplement là.
+        const QVariantMap motion = resolveMotion(object.value(QStringLiteral("motion")).toObject());
+        resolved.insert(QStringLiteral("motion"), motion);
+        if (motion.value(QStringLiteral("moves")).toBool()) {
+            const int duration = motion.value(QStringLiteral("durationMs")).toInt();
+            const int hold = motion.value(QStringLiteral("holdMs")).toInt();
+            const bool leaves = hold > 0 && motion.value(QStringLiteral("out")).toString() != QLatin1String("none");
+            motionTotal = qMax(motionTotal, motion.value(QStringLiteral("delayMs")).toInt() + duration + (leaves ? hold + duration : 0));
+        }
+
         if (type == QLatin1String("text") || type == QLatin1String("countdown")) {
             QJsonObject style = roleStyle(themeStyle, role);
             // Réglages propres à l'objet : ils priment sur le thème.
@@ -177,6 +229,16 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             resolved.insert(QStringLiteral("shadow"), object.contains(QStringLiteral("shadow"))
                                                          ? object.value(QStringLiteral("shadow")).toBool()
                                                          : themeShadow);
+            // Lisibilité : contour du texte, fond sombre derrière lui ; puis capitales et espacement des lettres.
+            const QJsonObject outline = object.value(QStringLiteral("outline")).toObject();
+            resolved.insert(QStringLiteral("outlineWidth"), qBound(0.0, outline.value(QStringLiteral("width")).toDouble(0.0), 12.0));
+            resolved.insert(QStringLiteral("outlineColor"), outline.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+            const QJsonObject scrim = object.value(QStringLiteral("scrim")).toObject();
+            resolved.insert(QStringLiteral("scrimOpacity"), qBound(0.0, scrim.value(QStringLiteral("opacity")).toDouble(0.0), 1.0));
+            resolved.insert(QStringLiteral("scrimColor"), scrim.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+            resolved.insert(QStringLiteral("scrimPadding"), qBound(0, scrim.value(QStringLiteral("padding")).toInt(28), 160));
+            resolved.insert(QStringLiteral("uppercase"), object.value(QStringLiteral("uppercase")).toBool(false));
+            resolved.insert(QStringLiteral("letterSpacing"), qBound(0.0, object.value(QStringLiteral("letterSpacing")).toDouble(0.0), 60.0));
             if (type == QLatin1String("text")) {
                 const QString text = object.value(QStringLiteral("text")).toString();
                 resolved.insert(QStringLiteral("text"), text);
@@ -217,6 +279,8 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
                   resolveBackground(content.value(QStringLiteral("background")).toObject(), themeStyle, lookup, &missing));
     result.insert(QStringLiteral("band"), bandMap);
     result.insert(QStringLiteral("objects"), resolvedObjects);
+    result.insert(QStringLiteral("motionMs"), motionTotal);
+    result.insert(QStringLiteral("transition"), resolveTransition(content.value(QStringLiteral("transition")).toObject()));
     result.insert(QStringLiteral("plainText"), plainText.join(QLatin1Char('\n')));
     result.insert(QStringLiteral("missingMedia"), missing);
     result.insert(QStringLiteral("empty"), false);

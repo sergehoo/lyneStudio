@@ -39,10 +39,11 @@ Un service est un document JSON enregistré dans la base locale à chaque modifi
 | --- | --- | --- |
 | `section` | Intertitre du déroulé, sans diapositive | — |
 | `song` | Chant | `songId`, `author`, `copyright`, `rightsStatus` |
-| `bible` | Passage biblique | `translationId`, `abbreviation`, `book`, `chapter`, `verseFrom`, `verseTo`, `rightsStatus` |
+| `bible` | Passage biblique | `translationId`, `abbreviation`, `book`, `reference` (le passage tel qu'il a été demandé, par exemple « Jean 3:16-4:2 »), `chapter`, `verseFrom`, `verseTo` (première plage), `layout` (numéros, référence, sigle, versets par diapositive), `rightsStatus` |
 | `announcement` | Annonce | — |
 | `media` | Image, vidéo ou son | `mediaId`, `mediaKind`, `autoplay`, `loop` |
 | `countdown` | Compte à rebours | `seconds` |
+| `title` | Titre animé issu d'un modèle de Lyne (bandeau, sous-titre, bumper…) | `templateId`, `category` |
 | `free` | Diapositives libres | — |
 
 `themeId` vide : l'élément suit le thème du service. `hidden` : l'élément reste dans le déroulé mais « Suivant » le saute.
@@ -67,7 +68,8 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 }
 ```
 
-- `layout` : `lyrics`, `scripture`, `announcement`, `media`, `countdown` ou `blank`. Il décide de l'emplacement par défaut des objets.
+- `layout` : `lyrics`, `scripture`, `announcement`, `media`, `countdown`, `title` ou `blank`. Il décide de l'emplacement par défaut des objets.
+- `transition` (facultatif) : `{ "type": "fade", "durationMs": 400 }` — la diapositive arrive en fondu sur la précédente. Absent ou `cut` : changement franc. Le fondu ne s'applique pas quand l'une des deux diapositives a une vidéo en fond.
 - `background` :
   - `{ "type": "theme" }` — fond du thème ;
   - `{ "type": "color", "color": "#102030" }` — couleur unie ;
@@ -89,6 +91,22 @@ Champs facultatifs communs :
 - **Géométrie** `x`, `y`, `w`, `h` — fractions de la scène, de 0 à 1 (la scène de référence fait 1920 × 1080). Les quatre doivent être présents ; sinon l'objet est placé par le thème et la mise en page.
 - **Style de texte** `font`, `size` (en pixels sur la scène de référence), `weight`, `color`, `align` (`left`, `center`, `right`), `lineHeight`, `valign` (`top`, `center`, `bottom`), `shadow`. Un champ présent prime sur le thème ; un champ absent le suit. « Revenir au thème » dans l'inspecteur retire ces champs.
 - `opacity` — de 0 à 1.
+- **Mouvement** `motion` — comment l'objet arrive, combien de temps il reste, comment il repart :
+
+  ```json
+  { "in": "rise", "out": "fade", "durationMs": 600, "delayMs": 150, "holdMs": 0 }
+  ```
+
+  | Champ | Valeurs |
+  | --- | --- |
+  | `in` | `none`, `fade` (fondu), `rise` (montée), `slide-left`, `slide-right` (glissement), `zoom`, `mask` (apparition masquée, de gauche à droite), `words` (mot à mot), `lines` (ligne à ligne) |
+  | `out` | `none`, `fade`, `sink` (descente), `slide-left`, `slide-right`, `zoom`, `mask` |
+  | `durationMs` | Durée de l'entrée et de la sortie, de 100 à 4000 |
+  | `delayMs` | Attente avant l'entrée, de 0 à 10000 |
+  | `holdMs` | Tenue : 0, l'objet reste jusqu'à la diapositive suivante ; sinon il repart après ce temps (bandeau qui s'efface de lui-même) |
+
+  Un type inconnu vaut `none` et une durée hors bornes est bornée : une diapositive mal décrite s'affiche, immobile. Les mouvements ne se jouent que sur la sortie de l'Assemblée, le moniteur EN DIRECT et les aperçus animés ; partout ailleurs (vignettes, retour scène) l'objet est en place.
+- **Lisibilité du texte** — `outline` : `{ "width": 4, "color": "#000000" }` (contour, jusqu'à 12 points sur la scène de référence) ; `scrim` : `{ "opacity": 0.6, "color": "#000000", "padding": 28 }` (aplat derrière le texte, à ses dimensions) ; `uppercase` (capitales) ; `letterSpacing` (espacement des lettres, en points).
 
 ## Thème
 

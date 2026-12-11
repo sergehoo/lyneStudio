@@ -1,5 +1,6 @@
 #include "app/BibleDesk.h"
 #include "app/CommandHelp.h"
+#include "app/ContentCatalog.h"
 #include "app/StudioController.h"
 #include "cloud/CloudSync.h"
 #include "cloud/HttpCloudBackend.h"
@@ -28,6 +29,7 @@
 #include "outputs/ScreenManager.h"
 #include "outputs/StageDisplay.h"
 #include "presentation/LiveSession.h"
+#include "presentation/MotionGuard.h"
 #include "presentation/ServiceDocument.h"
 #include "selftest/SelfTest.h"
 
@@ -235,6 +237,8 @@ int main(int argc, char *argv[])
     live.setMediaEngine(&media);
     StudioController studio(&library, &document, &live);
     BibleDesk bible(&library, &studio, &live);
+    MotionGuard motion(&library);
+    ContentCatalog catalog(&library, &studio, &document, &live);
     StageDisplay stageDisplay(&library);
     ShortcutSettings shortcuts(&library);
     SerialPortScanner serialPorts;
@@ -295,6 +299,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "Live", &live);
     qmlRegisterSingletonInstance(uri, 1, 0, "Studio", &studio);
     qmlRegisterSingletonInstance(uri, 1, 0, "Bible", &bible);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Motion", &motion);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Catalog", &catalog);
     qmlRegisterSingletonInstance(uri, 1, 0, "AudienceOutput", &audienceOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "StageOutput", &stageOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "ScreenConfig", &screenConfig);
@@ -371,6 +377,7 @@ int main(int argc, char *argv[])
         context.control = &control;
         context.cloud = &cloud;
         context.displayAwake = &displayAwake;
+        context.motion = &motion;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

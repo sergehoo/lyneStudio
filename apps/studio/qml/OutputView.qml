@@ -48,6 +48,15 @@ Item {
         mediaCleared: Live.mediaCleared
         liveSince: Live.programSince
         showVideo: true
+        animated: true
+        reportsFrames: true
+    }
+
+    // Pendant une animation, chaque image dessinée dit sa durée au garde-fou : si la sortie
+    // peine, les animations sont suspendues et les titres s'affichent immobiles.
+    FrameAnimation {
+        running: Motion.animating
+        onTriggered: Motion.reportFrame(frameTime)
     }
 
     Rectangle {

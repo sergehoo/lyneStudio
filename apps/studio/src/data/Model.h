@@ -170,4 +170,31 @@ struct ServiceSummary {
 QString serviceStatusLabel(const QString &status);
 QString itemKindLabel(const QString &kind);
 
+// Repères qu'une organisation pose sur un contenu de sa bibliothèque pour le retrouver :
+// favori, mots-clés, langue, catégorie. `kind` : « song », « media », « item » (élément
+// gardé) ou « template » (modèle de titre).
+struct ContentMark {
+    QString kind;
+    QString id;
+    bool favorite = false;
+    QStringList tags;
+    QString language;
+    QString category;
+
+    bool isEmpty() const { return !favorite && tags.isEmpty() && language.isEmpty() && category.isEmpty(); }
+};
+
+// Mots-clés tels qu'ils sont gardés : sans espaces superflus, sans doublon (à la casse près), sans vide.
+QStringList normalizeTags(const QStringList &tags);
+
+// Élément du déroulé gardé dans la bibliothèque pour être réutilisé : une annonce, un titre,
+// un passage, un élément libre… avec la provenance et les droits qu'il portait.
+struct SavedItem {
+    QString id;
+    ServiceItem item;
+    Provenance provenance;
+    QDateTime createdAt;
+    QDateTime updatedAt;
+};
+
 } // namespace lyne

@@ -168,6 +168,8 @@ Panel {
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     showVideo: !Live.rehearsal
                     operatorView: true
+                    animated: true      // le moniteur montre ce que joue l'antenne
+                    guides: true
                 }
 
                 Text {
@@ -194,6 +196,7 @@ Panel {
                     anchors.margins: 2
                     slide: Live.nextSlide
                     operatorView: true
+                    guides: true
                 }
 
                 Text {

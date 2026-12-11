@@ -373,6 +373,7 @@ bool Library::deleteMedia(const QString &id)
     query.addBindValue(id);
     if (!query.exec())
         return fail(tr("Média"), query.lastError().text());
+    saveMark({ QStringLiteral("media"), id, false, {}, {}, {} });   // ses repères partent avec lui
     emit mediaChanged();
     return true;
 }
@@ -455,7 +456,173 @@ bool Library::deleteSong(const QString &id)
     query.addBindValue(id);
     if (!query.exec())
         return fail(tr("Chant"), query.lastError().text());
+    saveMark({ QStringLiteral("song"), id, false, {}, {}, {} });   // ses repères partent avec lui
     emit songsChanged();
+    return true;
+}
+
+// --- Repères de contenu ------------------------------------------------------------
+
+namespace {
+
+ContentMark markFrom(const QSqlQuery &query)
+{
+    ContentMark mark;
+    mark.kind = query.value(0).toString();
+    mark.id = query.value(1).toString();
+    mark.favorite = query.value(2).toInt() != 0;
+    for (const QJsonValue &tag : QJsonDocument::fromJson(query.value(3).toString().toUtf8()).array())
+        mark.tags << tag.toString();
+    mark.language = query.value(4).toString();
+    mark.category = query.value(5).toString();
+    return mark;
+}
+
+} // namespace
+
+ContentMark Library::mark(const QString &kind, const QString &id) const
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("SELECT kind, content_id, favorite, tags, language, category FROM content_marks WHERE kind = ? AND content_id = ?"));
+    query.addBindValue(kind);
+    query.addBindValue(id);
+    if (query.exec() && query.next())
+        return markFrom(query);
+    ContentMark none;
+    none.kind = kind;
+    none.id = id;
+    return none;
+}
+
+QList<ContentMark> Library::marks() const
+{
+    QList<ContentMark> list;
+    QSqlQuery query(m_database.handle());
+    query.exec(QStringLiteral("SELECT kind, content_id, favorite, tags, language, category FROM content_marks ORDER BY kind, content_id"));
+    while (query.next())
+        list.append(markFrom(query));
+    return list;
+}
+
+bool Library::saveMark(const ContentMark &mark)
+{
+    if (mark.kind.isEmpty() || mark.id.isEmpty())
+        return fail(tr("Repère de contenu"), tr("contenu non désigné"));
+    ContentMark clean = mark;
+    clean.tags = normalizeTags(mark.tags);
+    clean.language = mark.language.simplified();
+    clean.category = mark.category.simplified();
+
+    QSqlQuery query(m_database.handle());
+    if (clean.isEmpty()) {
+        query.prepare(QStringLiteral("DELETE FROM content_marks WHERE kind = ? AND content_id = ?"));
+        query.addBindValue(clean.kind);
+        query.addBindValue(clean.id);
+    } else {
+        query.prepare(QStringLiteral("INSERT INTO content_marks (kind, content_id, favorite, tags, language, category, updated_at) "
+                                     "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, content_id) DO UPDATE SET "
+                                     "favorite = excluded.favorite, tags = excluded.tags, language = excluded.language, "
+                                     "category = excluded.category, updated_at = excluded.updated_at"));
+        query.addBindValue(clean.kind);
+        query.addBindValue(clean.id);
+        query.addBindValue(clean.favorite ? 1 : 0);
+        query.addBindValue(toText(QJsonArray::fromStringList(clean.tags)));
+        query.addBindValue(text(clean.language));
+        query.addBindValue(text(clean.category));
+        query.addBindValue(nowText());
+    }
+    if (!query.exec())
+        return fail(tr("Repère de contenu"), query.lastError().text());
+    emit contentChanged();
+    return true;
+}
+
+// --- Éléments gardés ------------------------------------------------------------------
+
+namespace {
+
+SavedItem savedFrom(const QSqlQuery &query)
+{
+    SavedItem saved;
+    saved.id = query.value(0).toString();
+    saved.item = ServiceItem::fromJson(QJsonDocument::fromJson(query.value(1).toString().toUtf8()).object());
+    saved.provenance = Provenance::fromJson(QJsonDocument::fromJson(query.value(2).toString().toUtf8()).object());
+    saved.createdAt = QDateTime::fromString(query.value(3).toString(), Qt::ISODate);
+    saved.updatedAt = QDateTime::fromString(query.value(4).toString(), Qt::ISODate);
+    return saved;
+}
+
+// Tout le texte d'un élément, sous sa forme de recherche : titre, repères et textes de ses diapositives.
+QString searchTextOf(const ServiceItem &item)
+{
+    QStringList parts { item.title };
+    for (const Slide &slide : item.slides) {
+        parts << slide.label;
+        for (const QJsonValue &object : slide.content.value(QStringLiteral("objects")).toArray())
+            parts << object.toObject().value(QStringLiteral("text")).toString();
+    }
+    return normalizeForSearch(parts.join(QLatin1Char(' ')));
+}
+
+} // namespace
+
+QList<SavedItem> Library::savedItems() const
+{
+    QList<SavedItem> list;
+    QSqlQuery query(m_database.handle());
+    query.exec(QStringLiteral("SELECT id, content, provenance, created_at, updated_at FROM library_items ORDER BY title COLLATE NOCASE, created_at"));
+    while (query.next())
+        list.append(savedFrom(query));
+    return list;
+}
+
+SavedItem Library::savedItem(const QString &id) const
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("SELECT id, content, provenance, created_at, updated_at FROM library_items WHERE id = ?"));
+    query.addBindValue(id);
+    return (query.exec() && query.next()) ? savedFrom(query) : SavedItem();
+}
+
+bool Library::saveItem(SavedItem &saved)
+{
+    if (saved.item.title.trimmed().isEmpty())
+        return fail(tr("Élément gardé"), tr("le titre est obligatoire"));
+    if (saved.item.kind == QLatin1String("section") || saved.item.slides.isEmpty())
+        return fail(tr("Élément gardé"), tr("un élément sans diapositive ne se garde pas"));
+    const bool creating = saved.id.isEmpty();
+    if (creating)
+        saved.id = newId();
+    saved.item.id = saved.id;   // l'élément gardé porte l'identifiant de sa fiche
+
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("INSERT INTO library_items (id, kind, title, search_text, content, provenance, created_at, updated_at) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, "
+                                 "title = excluded.title, search_text = excluded.search_text, content = excluded.content, "
+                                 "provenance = excluded.provenance, updated_at = excluded.updated_at"));
+    query.addBindValue(saved.id);
+    query.addBindValue(saved.item.kind);
+    query.addBindValue(saved.item.title.trimmed());
+    query.addBindValue(text(searchTextOf(saved.item)));
+    query.addBindValue(toText(saved.item.toJson()));
+    query.addBindValue(toText(saved.provenance.toJson()));
+    query.addBindValue(nowText());
+    query.addBindValue(nowText());
+    if (!query.exec())
+        return fail(tr("Élément gardé"), query.lastError().text());
+    emit contentChanged();
+    return true;
+}
+
+bool Library::deleteSavedItem(const QString &id)
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("DELETE FROM library_items WHERE id = ?"));
+    query.addBindValue(id);
+    if (!query.exec())
+        return fail(tr("Élément gardé"), query.lastError().text());
+    saveMark({ QStringLiteral("item"), id, false, {}, {}, {} });
+    emit contentChanged();
     return true;
 }
 

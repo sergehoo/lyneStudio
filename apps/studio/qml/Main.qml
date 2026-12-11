@@ -59,6 +59,25 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Catalog
+        function onNotice(level, text) {
+            window.noticeLevel = level
+            window.noticeText = text
+            noticeTimer.restart()
+        }
+    }
+
+    // Animations suspendues parce que la sortie ralentissait : l'opérateur le sait tout de suite.
+    Connections {
+        target: Motion
+        function onNotice(level, text) {
+            window.noticeLevel = level
+            window.noticeText = text
+            noticeTimer.restart()
+        }
+    }
+
     // Un clic sur une commande grisée reçoit une réponse : la raison, en clair.
     Connections {
         target: CommandHelp
@@ -162,10 +181,10 @@ ApplicationWindow {
             }
             MenuItem { text: qsTr("Enregistrer sous…"); enabled: Live.serviceOpen; onTriggered: saveAsDialog.ask(qsTr("%1 (copie)").arg(Live.serviceName)) }
             MenuSeparator { }
-            MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 2 } }
+            MenuItem { text: qsTr("Importer une traduction biblique…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 3 } }
             MenuItem { text: qsTr("Espace Bible (Ctrl+B)"); onTriggered: window.openBible() }
             MenuItem { text: qsTr("Importer des paroles de chant…"); onTriggered: songDialog.edit("") }
-            MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 3 } }
+            MenuItem { text: qsTr("Importer un média…"); onTriggered: { window.libraryChoice = 1; library.currentTab = 4 } }
             MenuSeparator { }
             MenuItem { text: qsTr("Importer un service (.lyne-show)…"); onTriggered: importShowDialog.open() }
             MenuItem { text: qsTr("Exporter le service (.lyne-show)…"); enabled: Live.serviceOpen; onTriggered: exportShowDialog.open() }
@@ -489,6 +508,10 @@ ApplicationWindow {
                     qsTr("« %1 » sera supprimé de la bibliothèque. Les services qui l'utilisent déjà gardent leurs diapositives.").arg(title),
                     qsTr("Supprimer le chant"), () => Studio.deleteSong(songId))
                 onDevicesRequested: avDialog.open()
+                onRemoveKeptRequested: (id, title) => confirmDialog.ask(
+                    qsTr("Retirer cet élément de la bibliothèque ?"),
+                    qsTr("« %1 » ne sera plus proposé dans l'onglet Contenus. Les services qui l'utilisent déjà gardent leurs diapositives.").arg(title),
+                    qsTr("Retirer de la bibliothèque"), () => Catalog.removeKept(id))
                 onBibleRequested: (query) => {
                     if (query.trim().length > 0)
                         Bible.query = query

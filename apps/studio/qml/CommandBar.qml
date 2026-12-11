@@ -193,6 +193,23 @@ Rectangle {
                 }
             }
 
+            // --- Titres animés : en marche, coupés par l'opérateur, ou suspendus par le garde-fou ----
+            Group {
+                label: qsTr("Titres animés")
+                tone: Motion.degraded ? Theme.warn : Theme.textDim
+
+                LButton {
+                    objectName: "motionButton"
+                    text: Motion.degraded ? qsTr("Secours statique") : (Motion.enabled ? qsTr("Animations") : qsTr("Immobiles"))
+                    hint: Motion.statusText + " " + (Motion.degraded ? qsTr("Cliquez pour réessayer les animations.")
+                                                     : (Motion.enabled ? qsTr("Cliquez pour afficher les titres immobiles, sans animation.")
+                                                                       : qsTr("Cliquez pour réactiver les animations.")))
+                    active: Motion.enabled
+                    accent: Motion.degraded ? Theme.warn : Theme.ok
+                    onClicked: Motion.degraded ? Motion.restore() : Motion.enabled = !Motion.enabled
+                }
+            }
+
             // --- Matériel : seulement ce qui existe, le reste dit ce qui manque ---------------
             Group {
                 label: qsTr("Matériel (non piloté)")
