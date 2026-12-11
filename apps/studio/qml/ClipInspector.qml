@@ -235,7 +235,7 @@ ColumnLayout {
         spacing: 6
 
         Text {
-            Layout.preferredWidth: 62
+            Layout.preferredWidth: 72
             text: qsTr("Cadrage")
             color: Theme.textDim
             font.pixelSize: Theme.fontSmall

@@ -37,13 +37,13 @@ Le moteur est une bibliothèque statique (`lyne_studio_core`) que relient l'appl
 | --- | --- | --- |
 | `core` | Journal, version, recherche sans accents, modèles de liste, état du poste, raccourcis, archives ZIP, QR codes | `Journal`, `AppInfo`, `TextUtils`, `VariantListModel`, `SystemMonitor`, `ShortcutSettings`, `ZipStore`, `QrCode` |
 | `data` | Modèle, base locale, bibliothèque, paquets `.lyne-show` | `Model`, `Database`, `Library`, `ShowPackage` |
-| `content` | Thèmes intégrés, import des chants et des traductions, fabrication des diapositives | `BuiltinThemes`, `SongParser`, `Bible`, `SlideBuilder` |
+| `content` | Thèmes intégrés, import des chants et des traductions, fabrication des diapositives, texte mis en forme par parties | `BuiltinThemes`, `SongParser`, `Bible`, `SlideBuilder`, `RichText` |
 | `presentation` | Document de service avec annulation, session de direct, résolution d'une diapositive en image à dessiner, mesure du texte tel que la sortie le dessine | `ServiceDocument`, `LiveSession`, `SlideResolver`, `TextFit` |
 | `outputs` | Écrans, routage, fenêtres de sortie, image réelle des sorties, retour scène, configuration des écrans | `ScreenManager`, `OutputRouting`, `OutputController`, `OutputTap`, `OutputMirror`, `StageDisplay`, `ScreenConfig`, `NativeWindowTools` |
 | `media` | Capacités du poste, test de décodage, lecteur du direct, import et conversion | `MediaCapabilities`, `MediaProbe`, `MediaEngine`, `MediaImporter`, `NativeMediaInspector` |
 | `control` | Serveur de contrôle, serveur HTTP de Lyne Remote, QR code pour l'interface | `LocalControlServer`, `RemoteHttpServer`, `QrImageProvider` |
 | `hardware` | Base des adaptateurs, ports série, OBS | `DeviceAdapter`, `SerialPortScanner`, `encoders/ObsWebSocketAdapter` |
-| `app` | Façade appelée par l'interface | `StudioController` |
+| `app` | Façade appelée par l'interface, outils de l'éditeur de texte mis en forme | `StudioController`, `RichTextTools` |
 | `selftest` | Autotest de bout en bout intégré à l'application | `SelfTest` |
 
 ### Données
@@ -71,7 +71,7 @@ En direct, le programme suit le pointeur. En **mode répétition**, le pointeur 
 
 ### Rendu
 
-Une diapositive stockée décrit un contenu, pas une image. `SlideResolver` la combine avec le style du thème pour produire une description prête à dessiner (fond, bandeau, objets placés et stylés, médias résolus ou signalés manquants). `SlideLayer.qml` dessine cette description sur une scène de référence de 1920 × 1080 mise à l'échelle. La même description sert à la sortie Assemblée, aux aperçus de régie et au retour scène : l'aperçu « EN DIRECT » est par construction ce que voit l'assemblée.
+Une diapositive stockée décrit un contenu, pas une image. `SlideResolver` la combine avec le style du thème pour produire une description prête à dessiner (fond, bandeau, objets placés et stylés, médias résolus ou signalés manquants). `SlideLayer.qml` dessine cette description sur une scène de référence de 1920 × 1080 mise à l'échelle. Un texte mis en forme par parties (`runs`, voir `RichText`) est résolu en texte stylé simple (gras, italique, souligné, couleur) que le même calque dessine, contours compris ; le texte brut reste à côté pour la recherche, le retour scène et la télécommande. Dans l'inspecteur, `RichTextTools` relie la zone d'édition (un document Qt) à ce modèle : il applique un style à la sélection ou à tout le bloc et relit le résultat en morceaux. La même description sert à la sortie Assemblée, aux aperçus de régie et au retour scène : l'aperçu « EN DIRECT » est par construction ce que voit l'assemblée.
 
 ### Sorties et écrans
 
@@ -94,6 +94,7 @@ Sur macOS, la sortie publique est une fenêtre sans bordure aux dimensions de l'
 - `MediaImporter` enchaîne test, copie dans la bibliothèque et enregistrement ; si le format n'est pas lisible et que `ffmpeg` est présent sur le poste, il propose une conversion hors direct en H.264/AAC, en conservant l'original.
 - `MediaEngine` est le lecteur du direct. Un seul décodage alimente toutes les vues (sortie, aperçus, retour scène). Chaque média chargé reçoit un lecteur neuf : avec Qt 6.12 et le backend AVFoundation, un lecteur réutilisé après la fin d'un clip jouait le suivant sans livrer d'images.
 - `NativeMediaInspector` interroge AVFoundation et VideoToolbox pour le codec, la cadence et le décodage matériel, que Qt ne donne pas avec ce backend.
+- `MediaWaveform` dessine la forme d'onde des clips de la timeline, un fichier à la fois, hors du fil principal. Sur macOS, les niveaux sont lus par `NativeAudioPeaks` (AVAssetReader, tiré depuis le fil appelant) : le décodeur audio de Qt sur ce backend lit dans une file à lui qui pouvait encore tourner après sa destruction (plantage constaté pendant l'autotest). Ailleurs, le décodeur de Qt prend le relais.
 
 Limite connue : les images passent par le fil principal et la mémoire centrale (pas de chemin « zéro copie »). Mesuré suffisant en 720p à 30 i/s ; 1080p60 et 4K restent à mesurer.
 
@@ -131,7 +132,7 @@ Voir [synchronisation.md](synchronisation.md). Facultative, asynchrone, jamais s
 
 ### Enveloppes natives
 
-Quelques fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie, veille de l'écran), `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel), `EcdsaP256_mac.mm` (signatures d'appareils), `InstallationKey_mac.mm` (clé du poste dans le Trousseau) et `PowerAssertion_mac.mm` (écrans gardés allumés).
+Quelques fichiers Objective-C++ isolent ce que Qt ne couvre pas sur macOS ; chacun a un pendant neutre pour les autres plateformes : `NativeWindowTools_mac.mm` (niveau de fenêtre de la sortie, veille de l'écran), `NativeMediaInspector_mac.mm` (codec, cadence, décodage matériel), `NativeAudioPeaks_mac.mm` (niveaux sonores des formes d'onde), `EcdsaP256_mac.mm` (signatures d'appareils), `InstallationKey_mac.mm` (clé du poste dans le Trousseau) et `PowerAssertion_mac.mm` (écrans gardés allumés).
 
 ## Lyne Remote
 

@@ -14,6 +14,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QThreadPool>
 
 using namespace lyne;
 
@@ -176,6 +177,25 @@ private slots:
         const QImage drawn = MediaWaveformProvider::draw(tone, QSize(200, 40), Qt::white);
         QCOMPARE(drawn.size(), QSize(200, 40));
         QVERIFY(qAlpha(drawn.pixel(100, 20)) > 0);
+    }
+
+    void aWaveformReadCanBeCutShortAndRepeatedFromSeveralThreads()
+    {
+        // Lecture interrompue tout de suite, puis répétée en parallèle : rien ne doit survivre à l'appel
+        // (le décodeur de Qt sur macOS plantait quand on le détruisait en pleine lecture).
+        QThreadPool pool;
+        pool.setMaxThreadCount(4);
+        QAtomicInt done = 0;
+        for (int i = 0; i < 24; ++i) {
+            pool.start([&, i] {
+                MediaWaveformProvider::levels(sample(i % 2 ? "lyne-la-440.m4a" : "lyne-mire-h264-aac.mp4"), 64, i % 3 == 0 ? 0 : 1);
+                done.fetchAndAddRelaxed(1);
+            });
+        }
+        QVERIFY(pool.waitForDone(60000));
+        QCOMPARE(done.loadRelaxed(), 24);
+        // Et une lecture entière juste après reste juste.
+        QCOMPARE(MediaWaveformProvider::levels(sample("lyne-la-440.m4a"), 100).size(), 100);
     }
 
     void onAirTheRundownKeepsControlAndEditsWaitForTheOperator()

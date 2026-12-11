@@ -1,6 +1,7 @@
 #include "presentation/SlideResolver.h"
 
 #include "content/BuiltinThemes.h"
+#include "content/RichText.h"
 #include "content/Sequence.h"
 
 #include <QRectF>
@@ -258,10 +259,23 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             resolved.insert(QStringLiteral("scrimPadding"), qBound(0, scrim.value(QStringLiteral("padding")).toInt(28), 160));
             resolved.insert(QStringLiteral("uppercase"), object.value(QStringLiteral("uppercase")).toBool(false));
             resolved.insert(QStringLiteral("italic"), object.value(QStringLiteral("italic")).toBool(false));
+            resolved.insert(QStringLiteral("underline"), object.value(QStringLiteral("underline")).toBool(false));
             resolved.insert(QStringLiteral("letterSpacing"), qBound(0.0, object.value(QStringLiteral("letterSpacing")).toDouble(0.0), 60.0));
             if (type == QLatin1String("text")) {
                 const QString text = object.value(QStringLiteral("text")).toString();
                 resolved.insert(QStringLiteral("text"), text);
+                // Mise en forme d'une partie du texte : des morceaux qui redonnent exactement le texte, sinon rien
+                // (un texte retouché ailleurs sans ses morceaux s'affiche simplement avec le style du bloc).
+                const QList<RichText::Run> runs = RichText::fromJson(object.value(QStringLiteral("runs")).toArray());
+                if (!runs.isEmpty() && RichText::matches(runs, text)) {
+                    const int weight = style.value(QStringLiteral("weight")).toInt(600);
+                    const RichText::Block block { weight >= 700, object.value(QStringLiteral("italic")).toBool(false),
+                                                  object.value(QStringLiteral("underline")).toBool(false),
+                                                  style.value(QStringLiteral("color")).toString() };
+                    resolved.insert(QStringLiteral("richText"), RichText::styled(runs, block));
+                    resolved.insert(QStringLiteral("richOutline"), RichText::styled(runs, block, false));
+                    resolved.insert(QStringLiteral("richWeight"), RichText::baseWeight(weight));
+                }
                 if (!text.isEmpty())
                     plainText << text;
             } else {

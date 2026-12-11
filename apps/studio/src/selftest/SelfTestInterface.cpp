@@ -120,6 +120,28 @@ bool onScreen(const QQuickItem *item, QQuickWindow *window)
     return front && (isInside(front, item) || isInside(item, front));
 }
 
+// Les rangées d'une colonne qui débordent de leur colonne : un réglage qui refuse de rétrécir élargit toute la
+// zone, et ses bords (unités, boutons) sortent du cadre. Renvoie une description par débordement.
+QStringList widerThanTheirColumn(QQuickItem *root)
+{
+    QList<QQuickItem *> items;
+    collect(root, &items);
+    QStringList wide;
+    for (QQuickItem *item : std::as_const(items)) {
+        QQuickItem *parent = item->parentItem();
+        if (!item->isVisible() || !parent || !parent->inherits("QQuickColumnLayout") || item->width() <= parent->width() + 1)
+            continue;
+        QStringList texts;
+        for (QQuickItem *child : item->childItems()) {
+            const QString text = child->property("text").toString();
+            if (child->isVisible() && !text.isEmpty())
+                texts << text.left(40);
+        }
+        wide << QStringLiteral("%1 px dans %2 px (%3)").arg(item->width()).arg(parent->width()).arg(texts.join(QStringLiteral(" / ")).left(160));
+    }
+    return wide;
+}
+
 } // namespace
 
 bool SelfTest::eventFilter(QObject *watched, QEvent *event)
@@ -477,12 +499,21 @@ void SelfTest::stepInterface()
                 .arg(button->width()).arg(button->height()).arg(button->isVisible()).arg(centre.x()).arg(centre.y()).arg(chain.join(QStringLiteral(" < "))));
         }
     }
+    // On tape seulement quand le champ du dialogue a le clavier (le dialogue s'ouvre en fondu).
+    const auto promptHasFocus = [&] {
+        for (const QQuickItem *item = window->activeFocusItem(); item; item = item->parentItem()) {
+            if (item->objectName() == QLatin1String("promptField"))
+                return true;
+        }
+        return false;
+    };
     check(QStringLiteral("clic sur « Nouveau service »"), uiClick(uiItem(QStringLiteral("newServiceButton"))));
-    check(QStringLiteral("le dialogue demande un nom"), uiItem(QStringLiteral("promptField")) && uiItem(QStringLiteral("promptField"))->isVisible());
+    check(QStringLiteral("le dialogue demande un nom"), uiItem(QStringLiteral("promptField")) && uiItem(QStringLiteral("promptField"))->isVisible()
+                                                       && waitFor(promptHasFocus, 3000));
     uiType(QStringLiteral("Culte d'essai — interface"));
     check(QStringLiteral("clic sur « Créer »"), uiClick(uiButton(QStringLiteral("Créer"))));
     check(QStringLiteral("service ouvert sous le nom saisi"), live->isServiceOpen() && live->serviceName() == QStringLiteral("Culte d'essai — interface"));
-    check(QStringLiteral("clic sur « Renommer »"), uiClick(uiItem(QStringLiteral("renameServiceButton"))));
+    check(QStringLiteral("clic sur « Renommer »"), uiClick(uiItem(QStringLiteral("renameServiceButton"))) && waitFor(promptHasFocus, 3000));
     uiType(QStringLiteral("Culte renommé"));
     QQuickItem *confirmRename = nullptr;
     {
@@ -1605,6 +1636,9 @@ void SelfTest::stepInterface()
         enter();
         check(QStringLiteral("le point d'entrée est enregistré"), bgOf(videoItem).value(QStringLiteral("startMs")).toInt() == 1500);
         capture(window, QStringLiteral("i31-inspecteur-media.png"), &scratch);
+        const QStringList mediaOverflow = widerThanTheirColumn(uiItem(QStringLiteral("inspectorPanel")));
+        details.insert(QStringLiteral("inspectorOverflow"), mediaOverflow.join(QStringLiteral(" | ")));
+        check(QStringLiteral("l'inspecteur d'un média tient dans sa largeur"), mediaOverflow.isEmpty());
         // Au programme : le média part de son point d'entrée ; timeline, reprise et boucle répondent.
         check(QStringLiteral("l'élément vidéo est envoyé au programme"), uiClick(uiItem(QStringLiteral("sendLiveButton"))) && live->liveItem() == videoItem);
         const bool startedAtEntry = waitFor([&] { return m_ctx.media->isLoaded() && m_ctx.media->position() >= 1400; }, 8000);
@@ -1674,6 +1708,193 @@ void SelfTest::stepInterface()
         clean(QStringLiteral("présentation"), uiAudit());
     }
     end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
+
+    // --- Ergonomie de l'éditeur : couleurs, réglages à la souris, mise en forme d'une partie du texte ----------------
+    begin();
+    {
+        // L'inspecteur défile jusqu'au réglage voulu, comme à la molette.
+        // L'inspecteur entier défile (sa zone la plus extérieure, pas un champ qui défile lui-même).
+        const auto shown = [&](QQuickItem *target) {
+            QQuickItem *outer = nullptr;
+            for (QQuickItem *parent = target ? target->parentItem() : nullptr; parent; parent = parent->parentItem()) {
+                if (parent->inherits("QQuickFlickable"))
+                    outer = parent;
+            }
+            if (outer) {
+                if (QQuickItem *content = outer->property("contentItem").value<QQuickItem *>())
+                    outer->setProperty("contentY", qMax(0.0, target->mapToItem(content, QPointF(0, 0)).y() - outer->height() / 3));
+            }
+            settle(200);
+            return target;
+        };
+        // Glisser d'un point à un autre d'un élément (sélection d'un mot à la souris).
+        const auto dragWithin = [&](QQuickItem *item, QPointF from, QPointF to) {
+            if (!item)
+                return false;
+            const auto send = [&](QEvent::Type type, QPointF local, Qt::MouseButton button, Qt::MouseButtons buttons) {
+                const QPointF scene = item->mapToScene(local);
+                QMouseEvent event(type, scene, window->mapToGlobal(scene), button, buttons, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &event);
+                settle(30);
+            };
+            send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+            for (int step = 1; step <= 6; ++step)
+                send(QEvent::MouseMove, from + (to - from) * (step / 6.0), Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+            settle(250);
+            return true;
+        };
+        const QString sentence = QStringLiteral("Jésus est la lumière du monde");
+        live->selectItem(int(m_ctx.document->service().items.size()) - 1);
+        const int item = m_ctx.studio->addAnnouncement(QStringLiteral("Ergonomie"), sentence);
+        check(QStringLiteral("une annonce à retoucher, hors antenne"), item >= 0 && live->liveItem() != item);
+        const QVariantMap programBefore = live->programSlide();
+        const int liveBefore = live->liveItem();
+        live->selectSlide(item, 0);
+        settle(400);
+        // L'objet « corps » de l'annonce, choisi dans l'inspecteur.
+        QString bodyId;
+        for (const QVariant &object : m_ctx.studio->slideInfo(item, 0).value(QStringLiteral("objects")).toList()) {
+            if (object.toMap().value(QStringLiteral("text")).toString() == sentence)
+                bodyId = object.toMap().value(QStringLiteral("id")).toString();
+        }
+        uiItem(QStringLiteral("inspectorPanel"))->setProperty("selectedObjectId", bodyId);
+        settle(400);
+        const auto object = [&] {
+            for (const QVariant &value : m_ctx.document->service().items.value(item).slides.value(0).content.value(QStringLiteral("objects")).toArray().toVariantList()) {
+                if (value.toMap().value(QStringLiteral("id")).toString() == bodyId)
+                    return value.toMap();
+            }
+            return QVariantMap();
+        };
+        QQuickItem *area = shown(uiItem(QStringLiteral("richTextArea")));
+        check(QStringLiteral("le texte s'édite mis en forme dans l'inspecteur"), area && area->isVisible() && !bodyId.isEmpty());
+
+        // « la lumière » sélectionné à la souris, puis mis en gras et en couleur : le reste ne change pas.
+        const int from = int(sentence.indexOf(QStringLiteral("la lumière")));
+        const int to = from + 10;
+        QRectF start, end;
+        QMetaObject::invokeMethod(area, "positionToRectangle", Q_RETURN_ARG(QRectF, start), Q_ARG(int, from));
+        QMetaObject::invokeMethod(area, "positionToRectangle", Q_RETURN_ARG(QRectF, end), Q_ARG(int, to));
+        shown(area);
+        dragWithin(area, start.center(), end.center());
+        details.insert(QStringLiteral("selection"), QStringLiteral("%1–%2 (rectangles %3,%4 → %5,%6 ; focus %7 ; curseur %8)")
+            .arg(area->property("selectionStart").toInt()).arg(area->property("selectionEnd").toInt())
+            .arg(start.center().x()).arg(start.center().y()).arg(end.center().x()).arg(end.center().y())
+            .arg(area->hasActiveFocus()).arg(area->property("cursorPosition").toInt()));
+        check(QStringLiteral("« la lumière » sélectionné à la souris"),
+              area->property("selectionStart").toInt() == from && area->property("selectionEnd").toInt() == to
+                  && uiShowsText(QStringLiteral("Sur la sélection")));
+        if (area->property("selectionStart").toInt() != from || area->property("selectionEnd").toInt() != to)
+            QMetaObject::invokeMethod(area, "select", Q_ARG(int, from), Q_ARG(int, to));   // la suite s'essaie quand même
+        const auto editorState = [&] {
+            QQuickItem *editor = uiItem(QStringLiteral("objectTextEditor"));
+            if (!editor)
+                return QString();
+            return QStringLiteral("bloc %6, poids affiché %7 ; sélection %1–%2 (%3), gras « %4 », objet : %5")
+                .arg(editor->property("selectionStart").toInt()).arg(editor->property("selectionEnd").toInt())
+                .arg(editor->property("hasSelection").toBool()).arg(editor->property("state").toMap().value(QStringLiteral("bold")).toString())
+                .arg(QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(object())).toJson(QJsonDocument::Compact)).left(300))
+                .arg(QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(editor->property("block").toMap())).toJson(QJsonDocument::Compact)))
+                .arg(editor->property("object").toMap().value(QStringLiteral("weight")).toString());
+        };
+        details.insert(QStringLiteral("beforeBold"), editorState());
+        check(QStringLiteral("« G » met la sélection en gras"), uiClick(shown(uiItem(QStringLiteral("textBoldButton")))));
+        details.insert(QStringLiteral("afterBold"), editorState());
+        QVariantList runs = object().value(QStringLiteral("runs")).toList();
+        details.insert(QStringLiteral("runsAfterBold"), QJsonArray::fromVariantList(runs));
+        check(QStringLiteral("seule la sélection est grasse"), runs.size() == 3
+              && runs.at(1).toMap().value(QStringLiteral("text")).toString() == QStringLiteral("la lumière")
+              && runs.at(1).toMap().value(QStringLiteral("bold")).toBool()
+              && !runs.at(0).toMap().contains(QStringLiteral("bold")) && !object().contains(QStringLiteral("weight")));
+        check(QStringLiteral("le bouton « G » est allumé pour la sélection"), uiItem(QStringLiteral("textBoldButton"))->property("active").toBool());
+        check(QStringLiteral("sélecteur de couleur ouvert"), uiClick(shown(uiItem(QStringLiteral("textColorPickerButton")))));
+        check(QStringLiteral("couleur orange choisie dans la palette"), uiClick(uiItem(QStringLiteral("textColorPickerPalette-0-7"))));
+        check(QStringLiteral("transparence +5 % à la souris"), uiClick(shown(uiItem(QStringLiteral("plus-textColorPickerAlpha")))));
+        runs = object().value(QStringLiteral("runs")).toList();
+        const QString runColor = runs.value(1).toMap().value(QStringLiteral("color")).toString();
+        details.insert(QStringLiteral("runColor"), runColor);
+        check(QStringLiteral("la sélection seule est orange, à 95 %"), runColor == QStringLiteral("#f2f2a31b")
+              && !runs.at(0).toMap().contains(QStringLiteral("color")) && !runs.at(2).toMap().contains(QStringLiteral("color")));
+        capture(window, QStringLiteral("i40-mise-en-forme-selection.png"), &scratch);
+        check(QStringLiteral("sélecteur de couleur refermé"), uiClick(uiItem(QStringLiteral("textColorPickerButton"))));
+
+        // Sans sélection : l'italique va à tout le bloc.
+        QRectF tail;
+        QMetaObject::invokeMethod(area, "positionToRectangle", Q_RETURN_ARG(QRectF, tail), Q_ARG(int, int(sentence.size())));
+        shown(area);
+        dragWithin(area, tail.center(), tail.center());
+        check(QStringLiteral("plus de sélection : « Sur tout le texte »"), uiShowsText(QStringLiteral("Sur tout le texte")));
+        check(QStringLiteral("« I » met tout le texte en italique"), uiClick(shown(uiItem(QStringLiteral("textItalicButton"))))
+                                                                       && object().value(QStringLiteral("italic")).toBool());
+        check(QStringLiteral("la mise en forme de la sélection est gardée"),
+              object().value(QStringLiteral("runs")).toList().size() == 3);
+
+        // Chaque réglage numérique à la souris, avec sa valeur et son unité.
+        const int size = object().value(QStringLiteral("size")).toInt();
+        check(QStringLiteral("taille « + »"), uiClick(shown(uiItem(QStringLiteral("plus-textSize"))))
+                                             && object().value(QStringLiteral("size")).toInt() > 0);
+        details.insert(QStringLiteral("sizeAfter"), object().value(QStringLiteral("size")).toInt());
+        details.insert(QStringLiteral("sizeBefore"), size);
+        const double lineHeight = live->resolvedSlide(item, 0).value(QStringLiteral("objects")).toList().value(0).toMap().value(QStringLiteral("lineHeight")).toDouble();
+        check(QStringLiteral("interligne « + »"), uiClick(shown(uiItem(QStringLiteral("plus-textLineHeight"))))
+                                                 && object().value(QStringLiteral("lineHeight")).toDouble() > 0.8);
+        details.insert(QStringLiteral("lineHeight"), QStringLiteral("%1 → %2").arg(lineHeight).arg(object().value(QStringLiteral("lineHeight")).toDouble()));
+        check(QStringLiteral("espacement « + »"), uiClick(shown(uiItem(QStringLiteral("plus-textLetterSpacing"))))
+                                                 && object().value(QStringLiteral("letterSpacing")).toDouble() == 1.0);
+        check(QStringLiteral("opacité « − »"), uiClick(shown(uiItem(QStringLiteral("minus-objectOpacity"))))
+                                              && qAbs(object().value(QStringLiteral("opacity")).toDouble() - 0.95) < 1e-6);
+        check(QStringLiteral("alignement « Justifié »"), uiClick(shown(uiItem(QStringLiteral("align-justify"))))
+                                                        && object().value(QStringLiteral("align")).toString() == QLatin1String("justify"));
+        check(QStringLiteral("position « + »"), uiClick(shown(uiItem(QStringLiteral("plus-geometry-x"))))
+                                               && object().contains(QStringLiteral("x")));
+        check(QStringLiteral("contour « + »"), uiClick(shown(uiItem(QStringLiteral("plus-outline"))))
+                                              && object().value(QStringLiteral("outline")).toMap().value(QStringLiteral("width")).toDouble() == 0.5);
+        // La police, choisie dans la liste des polices du poste.
+        QQuickItem *fonts = shown(uiItem(QStringLiteral("fontBox")));
+        const QString family = fonts ? fonts->property("model").toStringList().value(1) : QString();
+        check(QStringLiteral("police choisie dans la liste"), uiClick(fonts) && (settle(300), uiClick(uiButton(family)))
+                                                              && object().value(QStringLiteral("font")).toString() == family);
+        details.insert(QStringLiteral("font"), family);
+        // La valeur s'affiche avec son unité.
+        const QStringList editorOverflow = widerThanTheirColumn(uiItem(QStringLiteral("inspectorPanel")));
+        details.insert(QStringLiteral("inspectorOverflow"), editorOverflow.join(QStringLiteral(" | ")));
+        check(QStringLiteral("l'inspecteur d'un texte tient dans sa largeur"), editorOverflow.isEmpty());
+        check(QStringLiteral("la valeur et son unité s'affichent"), uiItem(QStringLiteral("textSizeField"))
+              && uiItem(QStringLiteral("value-textSize")) && uiItem(QStringLiteral("value-textSize"))->property("text").toString() == QLatin1String("px"));
+
+        // L'aperçu montre exactement le résultat : la diapositive résolue porte le texte mis en forme, et la vignette
+        // de la zone Édition l'affiche tel quel.
+        const QVariantMap resolved = live->resolvedSlide(item, 0);
+        QString rich;
+        for (const QVariant &value : resolved.value(QStringLiteral("objects")).toList()) {
+            if (value.toMap().value(QStringLiteral("id")).toString() == bodyId)
+                rich = value.toMap().value(QStringLiteral("richText")).toString();
+        }
+        details.insert(QStringLiteral("richText"), rich);
+        check(QStringLiteral("la diapositive porte « la lumière » en gras et orange"),
+              rich.contains(QStringLiteral("<font color=\"#f2f2a31b\"><b><i>la lumière</i></b></font>")));
+        bool previewShowsIt = false;
+        {
+            QList<QQuickItem *> texts;
+            collect(uiItem(QStringLiteral("editionPanel")), &texts);
+            for (QQuickItem *text : std::as_const(texts)) {
+                if (text->inherits("QQuickText") && text->isVisible() && text->property("text").toString() == rich)
+                    previewShowsIt = text->property("textFormat").toInt() == 4 /* Text.StyledText */;
+            }
+        }
+        check(QStringLiteral("la vignette de la zone Édition affiche ce texte mis en forme"), previewShowsIt);
+        capture(window, QStringLiteral("i41-mise-en-forme-apercu.png"), &scratch);
+        // Rien n'est parti à l'antenne.
+        check(QStringLiteral("rien n'est envoyé en direct"), live->liveItem() == liveBefore && live->programSlide() == programBefore);
+
+        // Annuler : la dernière retouche (la police) se défait.
+        check(QStringLiteral("⌘Z défait la dernière retouche"), m_ctx.studio->undo() && !object().contains(QStringLiteral("font")));
+        clean(QStringLiteral("éditeur"), uiAudit());
+        check(QStringLiteral("annonce d'essai retirée"), m_ctx.studio->removeItem(item));
+    }
+    end(QStringLiteral("Interface : éditeur — couleur (palette, transparence), réglages à la souris avec unités, police, gras et couleur sur une partie "
+                       "du texte seulement, italique sur tout le bloc, aperçu exact, rien envoyé en direct"));
 
     // --- Séquence de montage : pistes, clips à la souris, coupe, réglages, image clé, verrou, aperçu, antenne -----
     begin();

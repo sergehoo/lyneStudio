@@ -71,7 +71,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 32 suites, 389 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 33 suites, 395 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -107,7 +107,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest (59 essais, dont un « non essayé » sans API d'essai) dure environ huit minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (60 essais, dont un « non essayé » sans API d'essai) dure environ huit minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 

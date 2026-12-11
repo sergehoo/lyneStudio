@@ -27,6 +27,8 @@ Panel {
         function onSelectedObjectIdChanged() { root.selectedObjectId = RegieView.selectedObjectId }
     }
     readonly property var bg: slideInfo.background || ({})
+    // Les couleurs du thème de l'élément, proposées dans chaque palette.
+    readonly property var themeColors: (Live.revision, item >= 0 ? Studio.themeColorsFor(item) : [])
     readonly property var selectedObject: objects.find(object => object.id === selectedObjectId) || null
     readonly property var current: selectedObject || ({})
     readonly property bool currentTextual: current.type === "text" || current.type === "countdown"
@@ -71,6 +73,11 @@ Panel {
         const motion = { "in": now["in"] || "none", out: now.out || "none", durationMs: now.durationMs || 600,
                          delayMs: now.delayMs || 0, holdMs: now.holdMs || 0 }
         root.setObject({ motion: Object.assign(motion, changes) })
+    }
+
+    // Ce réglage a-t-il été fait à la main sur cet objet (sinon il vient du thème) ?
+    function explicit(key) {
+        return ((root.current.explicit) || []).indexOf(key) >= 0
     }
 
     function setObject(changes) {
@@ -164,6 +171,7 @@ Panel {
                 }
 
                 LCheck {
+                    Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
                     visible: root.itemInfo.kind !== "section"
                     text: qsTr("Masquer : « Suivant » saute cet élément")
                     checked: root.itemInfo.hidden === true
@@ -171,6 +179,7 @@ Panel {
                 }
 
                 LCheck {
+                    Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
                     visible: root.itemInfo.kind === "media" && root.itemInfo.mediaKind !== "image"
                     text: qsTr("Lecture automatique à l'envoi au programme")
                     checked: root.itemInfo.autoplay === true
@@ -178,6 +187,7 @@ Panel {
                 }
 
                 LCheck {
+                    Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
                     visible: root.itemInfo.kind === "media" && root.itemInfo.mediaKind !== "image"
                     text: qsTr("Lire en boucle")
                     checked: root.itemInfo.loop === true
@@ -365,56 +375,56 @@ Panel {
                 }
 
                 // Couleur unie.
-                RowLayout {
+                ColorPicker {
+                    objectName: "backgroundColorPicker"
                     visible: root.slideInfo.backgroundType === "color"
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    Caption { Layout.fillWidth: false; text: qsTr("Couleur") }
-                    BoundField {
-                        objectName: "backgroundColorField"
-                        Layout.preferredWidth: 96
-                        value: root.bg.color || "#000000"
-                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "color", text)
-                    }
-                    Rectangle { width: 28; height: 28; radius: 4; color: root.bg.color || "#000000"; border.width: 1; border.color: Theme.border }
+                    label: qsTr("Couleur")
+                    color: root.bg.color || "#000000"
+                    allowTheme: false
+                    allowAlpha: false
+                    themeColors: root.themeColors
+                    onPicked: (color) => Studio.setBackgroundOption(root.item, root.slide, "color", color)
                 }
 
                 // Dégradé : deux couleurs, de haut en bas ou de gauche à droite.
-                RowLayout {
+                ColorPicker {
+                    objectName: "gradientFrom"
                     visible: root.slideInfo.backgroundType === "gradient"
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    BoundField {
-                        objectName: "gradientFromField"
-                        Layout.preferredWidth: 88
-                        value: root.bg.from || "#000000"
-                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "from", text)
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 28
-                        radius: 4
-                        border.width: 1
-                        border.color: Theme.border
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: root.bg.from || "#000000" }
-                            GradientStop { position: 1; color: root.bg.to || "#000000" }
-                        }
-                    }
-                    BoundField {
-                        objectName: "gradientToField"
-                        Layout.preferredWidth: 88
-                        value: root.bg.to || "#000000"
-                        validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "to", text)
+                    label: root.bg.horizontal === true ? qsTr("À gauche") : qsTr("En haut")
+                    color: root.bg.from || "#000000"
+                    allowTheme: false
+                    allowAlpha: false
+                    themeColors: root.themeColors
+                    onPicked: (color) => Studio.setBackgroundOption(root.item, root.slide, "from", color)
+                }
+                Rectangle {
+                    visible: root.slideInfo.backgroundType === "gradient"
+                    Layout.fillWidth: true
+                    height: 14
+                    radius: 4
+                    border.width: 1
+                    border.color: Theme.border
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: root.bg.from || "#000000" }
+                        GradientStop { position: 1; color: root.bg.to || "#000000" }
                     }
                 }
+                ColorPicker {
+                    objectName: "gradientTo"
+                    visible: root.slideInfo.backgroundType === "gradient"
+                    Layout.fillWidth: true
+                    label: root.bg.horizontal === true ? qsTr("À droite") : qsTr("En bas")
+                    color: root.bg.to || "#000000"
+                    allowTheme: false
+                    allowAlpha: false
+                    themeColors: root.themeColors
+                    onPicked: (color) => Studio.setBackgroundOption(root.item, root.slide, "to", color)
+                }
                 LCheck {
+                    Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
                     visible: root.slideInfo.backgroundType === "gradient"
                     text: qsTr("De gauche à droite")
                     checked: root.bg.horizontal === true
@@ -438,19 +448,21 @@ Panel {
                 }
 
                 // Lecture d'une vidéo ou d'un son : point d'entrée, et ce qui se passe à la fin du clip.
+                ValueControl {
+                    objectName: "mediaStart"
+                    entryName: "mediaStartField"
+                    visible: root.slideInfo.backgroundType === "media" && (root.bg.kind === "video" || root.bg.kind === "audio")
+                    Layout.fillWidth: true
+                    label: qsTr("Début")
+                    value: (root.bg.startMs || 0) / 1000
+                    from: 0; to: Math.max(1, Math.ceil((root.bg.durationMs || 60000) / 1000)); step: 0.5; decimals: 1; unit: "s"
+                    onEdited: (v) => Studio.setBackgroundOption(root.item, root.slide, "startMs", Math.round(v * 1000))
+                }
                 RowLayout {
                     visible: root.slideInfo.backgroundType === "media" && (root.bg.kind === "video" || root.bg.kind === "audio")
                     Layout.fillWidth: true
                     spacing: 6
 
-                    Caption { Layout.fillWidth: false; text: qsTr("Début (s)") }
-                    BoundField {
-                        objectName: "mediaStartField"
-                        Layout.preferredWidth: 60
-                        value: String(Math.round((root.bg.startMs || 0) / 100) / 10)
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "startMs",
-                                                                       Math.max(0, Math.round((parseFloat(text.replace(",", ".")) || 0) * 1000)))
-                    }
                     LComboBox {
                         objectName: "mediaEndBox"
                         Layout.fillWidth: true
@@ -465,25 +477,22 @@ Panel {
                         onActivated: Studio.setBackgroundOption(root.item, root.slide, "endAction", currentValue)
                     }
                 }
-                RowLayout {
+                ValueControl {
+                    objectName: "backgroundOpacity"
+                    entryName: "backgroundOpacityField"
                     visible: root.slideInfo.backgroundType === "media"
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    Caption { Layout.fillWidth: false; text: qsTr("Opacité (%)") }
-                    BoundField {
-                        objectName: "backgroundOpacityField"
-                        Layout.preferredWidth: 60
-                        value: String(Math.round((root.bg.opacity === undefined ? 1 : root.bg.opacity) * 100))
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "opacity",
-                                                                       Math.max(5, Math.min(100, parseFloat(text) || 100)) / 100)
-                    }
-                    LCheck {
-                        visible: root.bg.kind === "video"
-                        text: qsTr("En boucle")
-                        checked: root.bg.loop === true
-                        onToggled: Studio.setBackgroundOption(root.item, root.slide, "loop", checked)
-                    }
+                    label: qsTr("Opacité")
+                    value: Math.round((root.bg.opacity === undefined ? 1 : root.bg.opacity) * 100)
+                    from: 5; to: 100; step: 5; unit: "%"
+                    onEdited: (v) => Studio.setBackgroundOption(root.item, root.slide, "opacity", v / 100)
+                }
+                LCheck {
+                    Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
+                    visible: root.slideInfo.backgroundType === "media" && root.bg.kind === "video"
+                    text: qsTr("En boucle")
+                    checked: root.bg.loop === true
+                    onToggled: Studio.setBackgroundOption(root.item, root.slide, "loop", checked)
                 }
 
                 // Assombrir : pour tout fond propre à la diapositive.
@@ -492,15 +501,19 @@ Panel {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    Caption { Layout.fillWidth: false; text: qsTr("Assombrir (%)") }
-                    BoundField {
-                        objectName: "backgroundDimField"
-                        Layout.preferredWidth: 60
-                        value: String(Math.round((root.bg.dim || 0) * 100))
-                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "dim",
-                                                                       Math.max(0, Math.min(95, parseFloat(text) || 0)) / 100)
+                    ValueControl {
+                        objectName: "backgroundDim"
+                        entryName: "backgroundDimField"
+                        Layout.fillWidth: true
+                        label: qsTr("Assombrir")
+                        value: Math.round((root.bg.dim || 0) * 100)
+                        from: 0; to: 95; step: 5; unit: "%"
+                        onEdited: (v) => Studio.setBackgroundOption(root.item, root.slide, "dim", v / 100)
                     }
-                    Caption { text: qsTr("Un voile noir qui garde le texte lisible sur une image claire.") }
+                }
+                Caption {
+                    visible: root.slideInfo.backgroundType !== undefined && root.slideInfo.backgroundType !== "theme"
+                    text: qsTr("Assombrir : un voile noir qui garde le texte lisible sur une image claire.")
                 }
 
                 // --- Objets -----------------------------------------------------------------
@@ -631,102 +644,157 @@ Panel {
                     Layout.fillWidth: true
                     spacing: 6
 
+                    // Texte : mis en forme comme il s'affichera ; gras, italique, souligné et couleur sur la sélection.
                     Caption { visible: root.current.type === "text"; text: qsTr("Texte") }
-                    BoundArea {
+                    RichTextEditor {
+                        objectName: "objectTextEditor"
                         visible: root.current.type === "text"
                         Layout.fillWidth: true
-                        implicitHeight: 96
-                        value: root.current.text || ""
-                        onCommit: (text) => root.setObject({ text: text })
+                        object: Object.assign({}, root.current, { color: root.explicit("color") ? root.current.color : "" })
+                        objectId: root.selectedObjectId
+                        themeColor: root.current.color || "#ffffff"
+                        themeColors: root.themeColors
+                        onChanged: (changes) => root.setObject(changes)
                     }
 
+                    // Couleur d'un compte à rebours ou d'une forme.
+                    ColorPicker {
+                        objectName: "objectColor"
+                        visible: root.current.type === "countdown" || root.current.type === "shape"
+                        Layout.fillWidth: true
+                        label: qsTr("Couleur")
+                        color: root.explicit("color") ? (root.current.color || "") : ""
+                        themeColor: root.current.color || "#ffffff"
+                        allowTheme: root.current.type !== "shape"
+                        themeColors: root.themeColors
+                        onPicked: (color) => root.setObject({ color: color.length > 0 ? color : null })
+                    }
+                    ValueControl {
+                        objectName: "shapeRadius"
+                        visible: root.current.type === "shape"
+                        Layout.fillWidth: true
+                        label: qsTr("Coins")
+                        value: Math.round(root.current.radius || 0)
+                        from: 0; to: 300; step: 4; unit: "px"
+                        onEdited: (v) => root.setObject({ radius: v })
+                    }
+
+                    // Police, taille, graisse, alignement, interligne, espacement : pour tout le bloc.
                     RowLayout {
                         visible: root.currentTextual
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 4
 
-                        ColumnLayout {
-                            spacing: 2
-                            Caption { text: qsTr("Taille") }
-                            BoundField {
-                                Layout.preferredWidth: 64
-                                value: String(root.current.size || "")
-                                validator: IntValidator { bottom: 8; top: 600 }
-                                onCommit: (text) => root.setObject({ size: parseInt(text) })
-                            }
+                        FullText {
+                            Layout.preferredWidth: 72
+                            text: qsTr("Police")
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSmall
+                            elide: Text.ElideRight
                         }
-
-                        ColumnLayout {
+                        LComboBox {
+                            objectName: "fontBox"
                             Layout.fillWidth: true
-                            spacing: 2
-                            Caption { text: qsTr("Graisse") }
-                            LComboBox {
-                                Layout.fillWidth: true
-                                textRole: "label"
-                                valueRole: "weight"
-                                model: [
-                                    { weight: 400, label: qsTr("Normal") },
-                                    { weight: 600, label: qsTr("Demi-gras") },
-                                    { weight: 700, label: qsTr("Gras") },
-                                    { weight: 800, label: qsTr("Extra-gras") }
-                                ]
-                                readonly property int wanted: root.current.weight || 600
-                                onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted <= 500 ? 400 : (wanted < 700 ? 600 : (wanted < 800 ? 700 : 800))))
-                                onActivated: root.setObject({ weight: currentValue })
-                            }
+                            model: [qsTr("Police du thème")].concat(Qt.fontFamilies().filter((family) => !family.startsWith(".")))
+                            readonly property string wanted: root.explicit("font") ? (root.current.font || "") : ""
+                            onWantedChanged: currentIndex = wanted.length > 0 ? Math.max(0, find(wanted)) : 0
+                            Component.onCompleted: currentIndex = wanted.length > 0 ? Math.max(0, find(wanted)) : 0
+                            onActivated: (index) => root.setObject({ font: index === 0 ? null : currentText })
                         }
                     }
-
+                    ValueControl {
+                        objectName: "textSize"
+                        entryName: "textSizeField"
+                        visible: root.currentTextual
+                        Layout.fillWidth: true
+                        label: qsTr("Taille")
+                        value: root.current.size || 72
+                        from: 8; to: 400; step: 2; unit: "px"
+                        onEdited: (v) => root.setObject({ size: Math.round(v) })
+                    }
                     RowLayout {
                         visible: root.currentTextual
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 4
+
+                        FullText {
+                            Layout.preferredWidth: 72
+                            text: qsTr("Graisse")
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSmall
+                            elide: Text.ElideRight
+                        }
+                        LComboBox {
+                            objectName: "weightBox"
+                            Layout.fillWidth: true
+                            textRole: "label"
+                            valueRole: "weight"
+                            model: [
+                                { weight: 300, label: qsTr("Léger") },
+                                { weight: 400, label: qsTr("Normal") },
+                                { weight: 600, label: qsTr("Demi-gras") },
+                                { weight: 700, label: qsTr("Gras") },
+                                { weight: 800, label: qsTr("Extra-gras") }
+                            ]
+                            readonly property int wanted: root.current.weight || 600
+                            onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted < 350 ? 300 : (wanted <= 500 ? 400 : (wanted < 700 ? 600 : (wanted < 800 ? 700 : 800)))))
+                            onActivated: root.setObject({ weight: currentValue })
+                        }
+                    }
+                    RowLayout {
+                        visible: root.currentTextual
+                        Layout.fillWidth: true
+                        spacing: 4
 
                         Repeater {
                             model: [
                                 { key: "left", label: qsTr("Gauche") },
                                 { key: "center", label: qsTr("Centre") },
-                                { key: "right", label: qsTr("Droite") }
+                                { key: "right", label: qsTr("Droite") },
+                                { key: "justify", label: qsTr("Justifié") }
                             ]
 
                             LButton {
                                 required property var modelData
+                                objectName: "align-" + modelData.key
                                 Layout.fillWidth: true
+                                implicitHeight: 26
+                                leftPadding: 4
+                                rightPadding: 4
+                                font.pixelSize: Theme.fontSmall
                                 text: modelData.label
-                                active: (root.selectedObject || {}).align === modelData.key
+                                hint: qsTr("Aligner le texte : %1").arg(modelData.label.toLowerCase())
+                                active: (root.current.align || "center") === modelData.key
                                 onClicked: root.setObject({ align: modelData.key })
                             }
                         }
                     }
-
-                    RowLayout {
+                    ValueControl {
+                        objectName: "textLineHeight"
+                        visible: root.currentTextual
                         Layout.fillWidth: true
-                        spacing: 6
+                        label: qsTr("Interligne")
+                        value: root.current.lineHeight || 1.2
+                        from: 0.8; to: 3; step: 0.05; decimals: 2; unit: "×"
+                        onEdited: (v) => root.setObject({ lineHeight: v })
+                    }
+                    ValueControl {
+                        objectName: "textLetterSpacing"
+                        visible: root.currentTextual
+                        Layout.fillWidth: true
+                        label: qsTr("Espacement")
+                        value: root.current.letterSpacing || 0
+                        from: 0; to: 60; step: 1; unit: "px"
+                        onEdited: (v) => root.setObject({ letterSpacing: v > 0 ? v : null })
+                    }
 
-                        ColumnLayout {
-                            visible: root.current.type !== "image" && root.current.type !== "video"
-                            spacing: 2
-                            Caption { text: qsTr("Couleur") }
-                            BoundField {
-                                Layout.preferredWidth: 92
-                                value: root.current.color || ""
-                                validator: RegularExpressionValidator { regularExpression: /^#[0-9a-fA-F]{6}$/ }
-                                onCommit: (text) => root.setObject({ color: text })
-                            }
-                        }
-
-                        ColumnLayout {
-                            spacing: 2
-                            Caption { text: qsTr("Opacité (%)") }
-                            BoundField {
-                                Layout.preferredWidth: 72
-                                value: root.percent(root.current.opacity === undefined ? 1 : root.current.opacity)
-                                validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                onCommit: (text) => root.setObject({ opacity: Math.max(0, Math.min(100, parseFloat(text.replace(",", ".")))) / 100 })
-                            }
-                        }
-
-                        Item { Layout.fillWidth: true }
+                    ValueControl {
+                        objectName: "objectOpacity"
+                        Layout.fillWidth: true
+                        label: qsTr("Opacité")
+                        value: Math.round((root.current.opacity === undefined ? 1 : root.current.opacity) * 100)
+                        from: 0; to: 100; step: 5; unit: "%"
+                        onEdited: (v) => root.setObject({ opacity: v / 100 })
                     }
 
                     // Image ou vidéo posée : mise à l'échelle et cadrage dans son cadre ; une vidéo peut tourner en boucle.
@@ -742,34 +810,31 @@ Panel {
                             root.setObject(change)
                         }
                     }
-                    RowLayout {
-                        visible: root.current.type === "image" || root.current.type === "video"
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        LCheck {
-                            visible: root.current.type === "video"
-                            text: qsTr("En boucle")
-                            checked: root.current.loop !== false
-                            onToggled: root.setObject({ loop: checked })
-                        }
+                    LCheck {
+                        Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
+                        visible: root.current.type === "video"
+                        text: qsTr("En boucle")
+                        checked: root.current.loop !== false
+                        onToggled: root.setObject({ loop: checked })
                     }
 
-                    Caption { text: qsTr("Position et taille (% de l'écran) : X, Y, largeur, hauteur") }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: ["x", "y", "w", "h"]
-
-                            BoundField {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                value: root.percent((root.selectedObject || {})[modelData])
-                                validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                onCommit: (text) => root.setGeometry(modelData, text)
-                            }
+                    // Position et taille, en % de l'écran ; régler l'une fige les quatre (fin du placement du thème).
+                    Caption { text: qsTr("Position et taille (% de l'écran)") }
+                    Repeater {
+                        model: [
+                            { key: "x", label: qsTr("Gauche") },
+                            { key: "y", label: qsTr("Haut") },
+                            { key: "w", label: qsTr("Largeur") },
+                            { key: "h", label: qsTr("Hauteur") }
+                        ]
+                        ValueControl {
+                            required property var modelData
+                            objectName: "geometry-" + modelData.key
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            value: Math.round(((root.selectedObject || {})[modelData.key] || 0) * 1000) / 10
+                            from: 0; to: 100; step: 0.5; decimals: 1; unit: "%"
+                            onEdited: (v) => root.setGeometry(modelData.key, String(v))
                         }
                     }
 
@@ -805,58 +870,80 @@ Panel {
                             onActivated: root.setMotion({ out: currentValue })
                         }
                     }
-
-                    Caption { text: qsTr("Durée, délai, tenue (secondes). Tenue 0 : l'objet reste jusqu'à la diapositive suivante.") }
-                    RowLayout {
+                    ValueControl {
+                        objectName: "motionDuration"
+                        entryName: "motionDurationField"
                         Layout.fillWidth: true
-                        spacing: 6
-
-                        BoundField {
-                            objectName: "motionDurationField"
-                            Layout.fillWidth: true
-                            value: root.seconds((root.current.motion || {}).durationMs)
-                            onCommit: (text) => root.setMotion({ durationMs: root.milliseconds(text) })
-                        }
-                        BoundField {
-                            Layout.fillWidth: true
-                            value: root.seconds((root.current.motion || {}).delayMs)
-                            onCommit: (text) => root.setMotion({ delayMs: root.milliseconds(text) })
-                        }
-                        BoundField {
-                            Layout.fillWidth: true
-                            value: root.seconds((root.current.motion || {}).holdMs)
-                            onCommit: (text) => root.setMotion({ holdMs: root.milliseconds(text) })
-                        }
+                        label: qsTr("Durée")
+                        value: ((root.current.motion || {}).durationMs || 600) / 1000
+                        from: 0.1; to: 4; step: 0.1; decimals: 1; unit: "s"
+                        onEdited: (v) => root.setMotion({ durationMs: Math.round(v * 1000) })
                     }
+                    ValueControl {
+                        objectName: "motionDelay"
+                        Layout.fillWidth: true
+                        label: qsTr("Délai")
+                        value: ((root.current.motion || {}).delayMs || 0) / 1000
+                        from: 0; to: 10; step: 0.1; decimals: 1; unit: "s"
+                        onEdited: (v) => root.setMotion({ delayMs: Math.round(v * 1000) })
+                    }
+                    ValueControl {
+                        objectName: "motionHold"
+                        Layout.fillWidth: true
+                        label: qsTr("Tenue")
+                        value: ((root.current.motion || {}).holdMs || 0) / 1000
+                        from: 0; to: 60; step: 0.5; decimals: 1; unit: "s"
+                        onEdited: (v) => root.setMotion({ holdMs: Math.round(v * 1000) })
+                    }
+                    Caption { text: qsTr("Tenue 0 : l'objet reste jusqu'à la diapositive suivante.") }
 
                     // --- Lisibilité du texte sur une image ou une vidéo -----------------------------------
-                    Caption { visible: root.currentTextual; text: qsTr("Lisibilité : contour (points), fond sombre derrière le texte (%)") }
-                    RowLayout {
+                    Caption { visible: root.currentTextual; text: qsTr("Lisibilité") }
+                    ValueControl {
+                        objectName: "outline"
+                        entryName: "outlineField"
                         visible: root.currentTextual
                         Layout.fillWidth: true
-                        spacing: 6
-
-                        BoundField {
-                            objectName: "outlineField"
-                            Layout.fillWidth: true
-                            value: String(root.current.outlineWidth || 0)
-                            onCommit: (text) => {
-                                const width = Math.max(0, Math.min(12, parseFloat(String(text).replace(",", ".")) || 0))
-                                root.setObject({ outline: width > 0 ? { width: width, color: root.current.outlineColor || "#000000" } : null })
-                            }
-                        }
-                        BoundField {
-                            objectName: "scrimField"
-                            Layout.fillWidth: true
-                            value: String(Math.round((root.current.scrimOpacity || 0) * 100))
-                            onCommit: (text) => {
-                                const percent = Math.max(0, Math.min(100, parseFloat(String(text).replace(",", ".")) || 0))
-                                root.setObject({ scrim: percent > 0 ? { opacity: percent / 100, padding: root.current.scrimPadding || 28 } : null })
-                            }
-                        }
+                        label: qsTr("Contour")
+                        value: root.current.outlineWidth || 0
+                        from: 0; to: 12; step: 0.5; decimals: 1; unit: "px"
+                        onEdited: (v) => root.setObject({ outline: v > 0 ? { width: v, color: root.current.outlineColor || "#000000" } : null })
+                    }
+                    ColorPicker {
+                        objectName: "outlineColor"
+                        visible: root.currentTextual && (root.current.outlineWidth || 0) > 0
+                        Layout.fillWidth: true
+                        label: qsTr("Couleur du contour")
+                        color: root.current.outlineColor || "#000000"
+                        allowTheme: false
+                        themeColors: root.themeColors
+                        onPicked: (color) => root.setObject({ outline: { width: root.current.outlineWidth, color: color } })
+                    }
+                    ValueControl {
+                        objectName: "scrim"
+                        entryName: "scrimField"
+                        visible: root.currentTextual
+                        Layout.fillWidth: true
+                        label: qsTr("Fond sombre")
+                        value: Math.round((root.current.scrimOpacity || 0) * 100)
+                        from: 0; to: 100; step: 5; unit: "%"
+                        onEdited: (v) => root.setObject({ scrim: v > 0 ? { opacity: v / 100, padding: root.current.scrimPadding || 28,
+                                                                           color: root.current.scrimColor || "#000000" } : null })
+                    }
+                    ColorPicker {
+                        objectName: "scrimColor"
+                        visible: root.currentTextual && (root.current.scrimOpacity || 0) > 0
+                        Layout.fillWidth: true
+                        label: qsTr("Couleur du fond")
+                        color: root.current.scrimColor || "#000000"
+                        allowTheme: false
+                        allowAlpha: false
+                        themeColors: root.themeColors
+                        onPicked: (color) => root.setObject({ scrim: { opacity: root.current.scrimOpacity, padding: root.current.scrimPadding || 28, color: color } })
                     }
 
                     LCheck {
+                        Layout.fillWidth: true   // le libellé passe à la ligne plutôt que d'élargir l'inspecteur
                         visible: root.current.type === "text"
                         text: qsTr("Capitales")
                         checked: root.current.uppercase === true
@@ -879,10 +966,10 @@ Panel {
                         LButton {
                             Layout.fillWidth: true
                             text: qsTr("Style du thème")
-                            hint: qsTr("Rend taille, graisse, couleur et alignement au thème")
+                            hint: qsTr("Rend police, taille, graisse, couleur, alignement, interligne et espacement au thème ; retire la mise en forme des parties du texte")
                             visible: root.currentTextual
-                            onClicked: root.setObject({ size: null, weight: null, color: null,
-                                                        align: null, font: null, lineHeight: null })
+                            onClicked: root.setObject({ size: null, weight: null, color: null, align: null, font: null, lineHeight: null,
+                                                        italic: null, underline: null, letterSpacing: null, runs: null })
                         }
                     }
                 }

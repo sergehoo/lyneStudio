@@ -142,6 +142,16 @@ La rapidité de la recherche est mesurée sur un corpus de référence publié :
 - « Zones » affiche les zones de sécurité ; « Vignettes » revient à la vue d'ensemble.
 - Tout se rattrape avec **Annuler** (cent dernières modifications), et dupliquer une diapositive garde ses objets.
 
+**Mettre en forme un texte.** Choisissez l'objet texte dans l'inspecteur (liste « Objets ») :
+
+- La zone de texte montre la mise en forme telle qu'elle sera projetée. **Sélectionnez une partie** du texte à la souris, puis **G** (gras), **I** (italique), **S** (souligné) ou **Couleur** : seule la sélection change. **Sans sélection**, le style va à tout le bloc. La ligne à côté des boutons dit où il s'applique (« Sur la sélection (10 caractère(s)) » ou « Sur tout le texte ») ; un bouton allumé signale un style présent partout, « ≈ » un style présent sur une partie seulement.
+- **Police** (liste des polices du poste, ou celle du thème), **Graisse**, **alignement** (gauche, centre, droite, justifié), **Capitales**.
+- Chaque valeur chiffrée — taille, interligne, espacement des lettres, opacité, position et taille, durées du mouvement, contour, aplat, cadrage, opacité et assombrissement du fond — se règle **à la souris** : − et + avancent d'un pas, le curseur va plus vite. La valeur s'affiche avec son unité (px, %, ×, s) ; on peut aussi la taper (virgule ou point), sans obligation. Au minimum ou au maximum, le bouton concerné se grise et dit pourquoi.
+- **Couleurs.** Le bouton de couleur ouvre un sélecteur : couleurs de base, couleurs du thème, couleurs récentes, réglage rouge / vert / bleu et **transparence**, code HEX (`#RRGGBB`, ou `#AARRGGBB` avec transparence), et « Couleur du thème » pour revenir à celle du thème. Le damier sous l'échantillon montre la transparence.
+- « Style du thème » retire d'un coup la mise en forme propre à l'objet.
+
+Chaque réglage s'enregistre aussitôt et redessine la vignette, la scène et l'aperçu ; **rien ne part à l'antenne** sans « Envoyer en direct » ou « Appliquer au direct ».
+
 **Retoucher la diapositive au programme.** Une retouche — dans la scène, l'inspecteur ou les fonds — reste **hors antenne** : la sortie garde la version envoyée.
 
 - Dès que vous regardez la diapositive au programme, une bande le rappelle dans la zone Édition. Après une retouche, le cadre de sortie porte *RETOUCHES EN ATTENTE*.
@@ -160,7 +170,7 @@ Les retouches des autres diapositives ne touchent jamais l'antenne, et la lectur
 | **Thème** | Le fond du thème du service ou de l'élément |
 | **Couleur** | Une couleur unie |
 | **Dégradé** | Deux couleurs, de haut en bas ou de gauche à droite |
-| **Média** | Une image ou une vidéo de la bibliothèque (onglet Médias, « Utiliser en fond de diapositive ») : cadrage (remplir l'écran ou montrer en entier), opacité, lecture en boucle pour une vidéo |
+| **Média** | Une image ou une vidéo de la bibliothèque (onglet Médias, « Utiliser en fond de diapositive ») : cadrage (remplir l'écran ou montrer en entier, partie montrée, zoom), point d'entrée et fin d'une vidéo, opacité, lecture en boucle |
 | **Assombrir** | Pour tout fond propre à la diapositive : un voile noir qui garde le texte lisible |
 
 Un thème personnel se crée en dupliquant un thème intégré (onglet Thèmes). Les médias utilisés voyagent dans le paquet `.lyne-show` du service.

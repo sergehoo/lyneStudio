@@ -17,6 +17,7 @@
 #include "core/VariantListModel.h"
 #include "app/AirStatus.h"
 #include "app/KeyboardHome.h"
+#include "app/RichTextTools.h"
 #include "media/MediaWaveform.h"
 #include "presentation/SequencePlayer.h"
 #include "app/PresentationImporter.h"
@@ -249,6 +250,7 @@ int main(int argc, char *argv[])
     live.setMediaEngine(&media);
     // Séquences de montage : le lecteur du programme (ce que voient les sorties) et celui de l'aperçu (préparer
     // sans diffuser, sans son tant qu'on ne le demande pas).
+    RichTextTools richText;   // l'éditeur de texte mis en forme de l'inspecteur
     SequencePlayer programSequence;
     SequencePlayer previewSequence;
     previewSequence.setLogCategory(QStringLiteral("aperçu"));
@@ -380,6 +382,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaEngine", &media);
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewEngine", &previewMedia);
     qmlRegisterSingletonInstance(uri, 1, 0, "ProgramSequence", &programSequence);
+    qmlRegisterSingletonInstance(uri, 1, 0, "RichText", &richText);
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QImage>
+#include <QList>
+#include <QPair>
 #include <QQuickAsyncImageProvider>
 #include <QString>
 #include <QThreadPool>
@@ -29,6 +31,9 @@ public:
     static QImage draw(const QVector<float> &levels, const QSize &size, const QColor &color);
 
 private:
+    // Hors macOS : le décodeur de Qt, attendu dans le fil appelant. Faux si le fichier est illisible.
+    static bool decodeWithQt(const QString &filePath, int timeoutMs, QList<QPair<qint64, float>> *peaks);
+
     QThreadPool m_pool;
 };
 

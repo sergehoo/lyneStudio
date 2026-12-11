@@ -83,7 +83,7 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 
 | `type` | Champs propres |
 | --- | --- |
-| `text` | `role` (`title`, `body`, `caption`), `text` |
+| `text` | `role` (`title`, `body`, `caption`), `text`, `runs` (mise en forme d'une partie du texte, facultatif) |
 | `countdown` | `role`, `seconds` |
 | `image` | `mediaId`, `fit` (`contain` par défaut, `cover`, `stretch` ou `blur`), `focusX`, `focusY`, `zoom` |
 | `video` | `mediaId`, `fit`, `focusX`, `focusY`, `zoom` (comme une image), `loop` (vrai par défaut). Une seule par diapositive, et pas à côté d'un fond vidéo ou son : le direct n'a qu'un lecteur |
@@ -94,7 +94,17 @@ Lyne Studio crée des objets `text` et `shape` (inspecteur ou scène), et des ob
 Champs facultatifs communs :
 
 - **Géométrie** `x`, `y`, `w`, `h` — fractions de la scène, de 0 à 1 (la scène de référence fait 1920 × 1080). Les quatre doivent être présents ; sinon l'objet est placé par le thème et la mise en page.
-- **Style de texte** `font`, `size` (en pixels sur la scène de référence), `weight`, `color`, `align` (`left`, `center`, `right`), `lineHeight`, `valign` (`top`, `center`, `bottom`), `shadow`. Un champ présent prime sur le thème ; un champ absent le suit. « Revenir au thème » dans l'inspecteur retire ces champs.
+- **Style de texte** `font`, `size` (en pixels sur la scène de référence), `weight`, `italic`, `underline`, `color`, `align` (`left`, `center`, `right`, `justify`), `lineHeight`, `valign` (`top`, `center`, `bottom`), `shadow`. Une couleur s'écrit `#rrggbb`, ou `#aarrggbb` quand elle est en partie transparente (`aa` : opacité, de `00` à `ff`). Un champ présent prime sur le thème ; un champ absent le suit. « Style du thème » dans l'inspecteur retire ces champs, et la mise en forme des parties du texte.
+- **Mise en forme d'une partie du texte** `runs` — le texte découpé en morceaux qui, mis bout à bout, redonnent exactement `text`. Chaque morceau ne porte que ce qui diffère du style du bloc : `bold`, `italic`, `underline` (vrai ou faux) et `color`.
+
+  ```json
+  { "type": "text", "role": "body", "text": "Jésus est la lumière du monde", "italic": true,
+    "runs": [ { "text": "Jésus est " },
+              { "text": "la lumière", "bold": true, "color": "#f2f2a31b" },
+              { "text": " du monde" } ] }
+  ```
+
+  Des morceaux qui ne redonnent pas `text` (fichier retouché à la main) sont ignorés : le texte s'affiche avec le seul style du bloc. `text` reste toujours le texte complet, sans balises : la recherche, le retour scène et la télécommande le lisent tel quel.
 - `opacity` — de 0 à 1.
 - **Mouvement** `motion` — comment l'objet arrive, combien de temps il reste, comment il repart :
 

@@ -203,6 +203,8 @@ public:
     Q_INVOKABLE bool deleteTheme(const QString &themeId);
     Q_INVOKABLE bool setThemeValue(const QString &themeId, const QString &path, const QVariant &value);
     Q_INVOKABLE QVariantMap themeDetails(const QString &themeId) const;
+    // Les couleurs du thème d'un élément (textes, fond, bandeau…), sans doublon : la palette « du thème ».
+    Q_INVOKABLE QVariantList themeColorsFor(int item) const;
     Q_INVOKABLE QVariantMap themePreview(const QString &themeId) const;
 
     // --- Annulation ----------------------------------------------------------------------------

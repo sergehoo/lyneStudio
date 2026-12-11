@@ -3,8 +3,9 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Un réglage numérique à la souris : − / +, curseur, valeur et son unité ; la saisie au clavier n'est jamais
-// nécessaire. Avec `animatable`, un bouton pose ou retire une image clé à l'instant du curseur de lecture.
+// Un réglage numérique à la souris : − / +, curseur, puis la valeur et son unité. La valeur se tape aussi au
+// clavier si on le souhaite (virgule ou point), jamais par obligation. Avec `animatable`, un bouton pose ou
+// retire une image clé à l'instant du curseur de lecture.
 RowLayout {
     id: control
 
@@ -18,14 +19,26 @@ RowLayout {
     property string animatable: ""    // propriété animable : bouton d'image clé
     property bool keyed: false
     property bool canEdit: true
+    property string disabledReason: qsTr("Réglage indisponible ici")
+    // Nom du champ de saisie (essais) ; par défaut « entry-<nom du réglage> ».
+    property string entryName: "entry-" + control.objectName
+    property int labelWidth: 72
     signal edited(real value)
     signal keyframeToggled()
+
+    function clamp(value) {
+        const stepped = Math.round(value / control.step) * control.step
+        return Math.max(control.from, Math.min(control.to, Number(stepped.toFixed(Math.max(control.decimals, 2)))))
+    }
+    function shown(value) {
+        return Number(value).toFixed(control.decimals).replace(".", ",")
+    }
 
     spacing: 3
     enabled: canEdit
 
     FullText {
-        Layout.preferredWidth: 62
+        Layout.preferredWidth: control.labelWidth
         text: control.label
         color: Theme.textDim
         font.pixelSize: Theme.fontSmall
@@ -38,10 +51,10 @@ RowLayout {
         implicitHeight: 22
         leftPadding: 0
         rightPadding: 0
-        hint: qsTr("%1 : moins %2 %3").arg(control.label).arg(control.step).arg(control.unit)
+        hint: qsTr("%1 : moins %2 %3").arg(control.label).arg(control.shown(control.step)).arg(control.unit)
         enabled: control.canEdit && control.value > control.from
-        disabledReason: control.canEdit ? qsTr("Déjà au minimum") : qsTr("Piste verrouillée")
-        onClicked: control.edited(Math.max(control.from, control.value - control.step))
+        disabledReason: control.canEdit ? qsTr("Déjà au minimum (%1 %2)").arg(control.shown(control.from)).arg(control.unit) : control.disabledReason
+        onClicked: control.edited(control.clamp(control.value - control.step))
     }
     Slider {
         id: slider
@@ -53,7 +66,7 @@ RowLayout {
         to: control.to
         stepSize: control.step
         value: control.value
-        onPressedChanged: if (!pressed && Math.abs(value - control.value) > 1e-9) control.edited(value)
+        onPressedChanged: if (!pressed && Math.abs(value - control.value) > 1e-9) control.edited(control.clamp(value))
     }
     LButton {
         objectName: "plus-" + control.objectName
@@ -62,19 +75,38 @@ RowLayout {
         implicitHeight: 22
         leftPadding: 0
         rightPadding: 0
-        hint: qsTr("%1 : plus %2 %3").arg(control.label).arg(control.step).arg(control.unit)
+        hint: qsTr("%1 : plus %2 %3").arg(control.label).arg(control.shown(control.step)).arg(control.unit)
         enabled: control.canEdit && control.value < control.to
-        disabledReason: control.canEdit ? qsTr("Déjà au maximum") : qsTr("Piste verrouillée")
-        onClicked: control.edited(Math.min(control.to, control.value + control.step))
+        disabledReason: control.canEdit ? qsTr("Déjà au maximum (%1 %2)").arg(control.shown(control.to)).arg(control.unit) : control.disabledReason
+        onClicked: control.edited(control.clamp(control.value + control.step))
+    }
+    // La valeur, qu'on peut aussi taper (facultatif).
+    BoundField {
+        objectName: control.entryName
+        Layout.preferredWidth: 42
+        implicitHeight: 22
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 4
+        rightPadding: 4
+        horizontalAlignment: TextInput.AlignRight
+        font.family: Theme.mono
+        font.pixelSize: Theme.fontSmall
+        value: control.shown(slider.pressed ? slider.value : control.value)
+        // Un clic dans la valeur la sélectionne : ce qu'on tape la remplace.
+        onActiveFocusChanged: if (activeFocus) Qt.callLater(selectAll)
+        onCommit: (text) => {
+            const typed = parseFloat(String(text).replace(",", "."))
+            if (!isNaN(typed))
+                control.edited(control.clamp(typed))
+        }
     }
     Text {
         objectName: "value-" + control.objectName
-        Layout.preferredWidth: 46
-        horizontalAlignment: Text.AlignRight
-        text: (slider.pressed ? slider.value : control.value).toFixed(control.decimals) + " " + control.unit
-        color: Theme.text
+        Layout.preferredWidth: 18
+        text: control.unit
+        color: Theme.textDim
         font.pixelSize: Theme.fontSmall
-        font.family: Theme.mono
     }
     LButton {
         objectName: "keyframe-" + control.objectName

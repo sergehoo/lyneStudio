@@ -59,6 +59,8 @@ set(LYNE_CORE_SOURCES
     src/content/SlideBuilder.h
     src/content/SlideBuilder.cpp
     src/content/Sequence.cpp
+    src/content/RichText.cpp
+    src/content/RichText.h
     src/content/Sequence.h
     src/outputs/ScreenManager.h
     src/outputs/ScreenManager.cpp
@@ -98,6 +100,7 @@ set(LYNE_CORE_SOURCES
     src/media/MediaImporter.h
     src/media/MediaImporter.cpp
     src/media/NativeMediaInspector.h
+    src/media/NativeAudioPeaks.h
     src/media/MediaPoster.h
     src/media/MediaPoster.cpp
     src/media/MediaWaveform.cpp
@@ -115,6 +118,8 @@ set(LYNE_CORE_SOURCES
     src/app/PresentationImporter.h
     src/app/PresentationImporter.cpp
     src/app/KeyboardHome.cpp
+    src/app/RichTextTools.cpp
+    src/app/RichTextTools.h
     src/app/KeyboardHome.h
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
@@ -138,6 +143,7 @@ if(APPLE)
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_mac.mm
         src/media/NativeMediaInspector_mac.mm
+        src/media/NativeAudioPeaks_mac.mm
         src/core/EcdsaP256_mac.mm
         src/cloud/InstallationKey_mac.mm
         src/core/PowerAssertion_mac.mm
@@ -147,6 +153,7 @@ else()
     set(LYNE_NATIVE_SOURCES
         src/outputs/NativeWindowTools_generic.cpp
         src/media/NativeMediaInspector_generic.cpp
+        src/media/NativeAudioPeaks_generic.cpp
         src/core/EcdsaP256_generic.cpp
         src/cloud/InstallationKey_generic.cpp
         src/core/PowerAssertion_generic.cpp
@@ -233,6 +240,8 @@ set(LYNE_QML_FILES
     qml/SequenceEditor.qml
     qml/ClipInspector.qml
     qml/ValueControl.qml
+    qml/ColorPicker.qml
+    qml/RichTextEditor.qml
     qml/SlideView.qml
     qml/SlidesPanel.qml
     qml/StateChip.qml

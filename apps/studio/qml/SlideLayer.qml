@@ -108,6 +108,8 @@ Item {
             return Text.AlignLeft
         if (name === "right")
             return Text.AlignRight
+        if (name === "justify")
+            return Text.AlignJustify
         return Text.AlignHCenter
     }
 
@@ -408,7 +410,8 @@ Item {
                             y: Math.sin(index * Math.PI / 4) * spread
                             width: inner.width
                             height: inner.height
-                            text: label.text
+                            // Le contour ne reprend pas les couleurs des morceaux : il garde la sienne.
+                            text: label.rich ? holder.modelData.richOutline : label.text
                             textFormat: label.textFormat
                             color: holder.modelData.outlineColor || "#000000"
                             font: label.font
@@ -427,15 +430,19 @@ Item {
                         readonly property string plain: holder.modelData.type === "countdown" ? root.countdownText(holder.modelData.seconds || 0)
                                                                                            : (holder.modelData.text || "")
                         readonly property bool revealing: holder.effect === "words" || holder.effect === "lines"
-                        textFormat: revealing ? Text.StyledText : Text.PlainText
-                        text: revealing ? root.revealedText(plain, holder.effect, holder.reveal) : plain
+                        // Une partie du texte mise en forme : texte stylé ; le style de base reste neutre, chaque
+                        // morceau porte le sien (gras, italique, souligné, couleur).
+                        readonly property bool rich: !revealing && (holder.modelData.richText || "").length > 0
+                        textFormat: revealing || rich ? Text.StyledText : Text.PlainText
+                        text: revealing ? root.revealedText(plain, holder.effect, holder.reveal) : (rich ? holder.modelData.richText : plain)
                         color: holder.modelData.color || "#ffffff"
                         font.family: holder.modelData.font && holder.modelData.font.length > 0 ? holder.modelData.font
                                                                                               : Qt.application.font.family
                         font.pixelSize: Math.max(8, holder.modelData.size || 72)
-                        font.weight: holder.modelData.weight || 600
+                        font.weight: rich ? holder.modelData.richWeight : (holder.modelData.weight || 600)
                         font.capitalization: holder.modelData.uppercase === true ? Font.AllUppercase : Font.MixedCase
-                        font.italic: holder.modelData.italic === true
+                        font.italic: !rich && holder.modelData.italic === true
+                        font.underline: !rich && holder.modelData.underline === true
                         font.letterSpacing: holder.modelData.letterSpacing || 0
                         horizontalAlignment: root.alignment(holder.modelData.align)
                         verticalAlignment: root.verticalAlignment(holder.modelData.valign)

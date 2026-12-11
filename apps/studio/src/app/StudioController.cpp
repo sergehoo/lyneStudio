@@ -15,6 +15,9 @@
 #include "presentation/TextFit.h"
 
 #include <QCryptographicHash>
+#include <QRegularExpression>
+
+#include <functional>
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
@@ -1182,8 +1185,12 @@ QVariantMap StudioController::slideInfo(int item, int slide) const
     QVariantList objects;
     for (int i = 0; i < resolvedObjects.size() && i < rawObjects.size(); ++i) {
         QVariantMap object = resolvedObjects.at(i).toMap();
-        QStringList explicitKeys = rawObjects.at(i).toObject().keys();
+        const QJsonObject raw = rawObjects.at(i).toObject();
+        QStringList explicitKeys = raw.keys();
         object.insert(QStringLiteral("explicit"), explicitKeys);
+        // Les morceaux d'un texte mis en forme en partie : l'éditeur de l'inspecteur les montre.
+        if (raw.contains(QStringLiteral("runs")))
+            object.insert(QStringLiteral("runs"), raw.value(QStringLiteral("runs")).toArray().toVariantList());
         objects.append(object);
     }
 
@@ -1740,6 +1747,34 @@ QVariantMap StudioController::themeDetails(const QString &themeId) const
         { QStringLiteral("builtin"), theme.builtin },
         { QStringLiteral("style"), theme.style.toVariantMap() },
     };
+}
+
+QVariantList StudioController::themeColorsFor(int index) const
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size())
+        return {};
+    QStringList colors;
+    const std::function<void(const QJsonValue &)> collect = [&](const QJsonValue &value) {
+        if (value.isObject()) {
+            const QJsonObject object = value.toObject();
+            for (auto it = object.constBegin(); it != object.constEnd(); ++it)
+                collect(it.value());
+        } else if (value.isArray()) {
+            for (const QJsonValue &entry : value.toArray())
+                collect(entry);
+        } else if (value.isString()) {
+            const QString text = value.toString().toLower();
+            static const QRegularExpression hex(QStringLiteral("^#([0-9a-f]{6}|[0-9a-f]{8})$"));
+            if (hex.match(text).hasMatch() && !colors.contains(text))
+                colors << text;
+        }
+    };
+    collect(m_live->themeStyleFor(items.at(index)));
+    QVariantList list;
+    for (const QString &color : std::as_const(colors).mid(0, 12))
+        list << color;
+    return list;
 }
 
 QVariantMap StudioController::themePreview(const QString &themeId) const

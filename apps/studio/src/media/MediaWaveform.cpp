@@ -1,6 +1,7 @@
 #include "media/MediaWaveform.h"
 
 #include "media/MediaPoster.h"
+#include "media/NativeAudioPeaks.h"
 
 #include <QAudioBuffer>
 #include <QAudioDecoder>
@@ -103,35 +104,13 @@ QVector<float> MediaWaveformProvider::levels(const QString &filePath, int column
 {
     if (filePath.isEmpty() || !QFileInfo(filePath).isFile() || columns <= 0)
         return {};
-    // Le décodeur vit dans ce fil, avec sa propre boucle d'événements.
-    QAudioDecoder decoder;
-    QAudioFormat wanted;
-    wanted.setSampleFormat(QAudioFormat::Float);
-    wanted.setChannelCount(1);
-    wanted.setSampleRate(8000);    // assez pour un niveau par tranche, bien moins de calcul
-    decoder.setAudioFormat(wanted);
-    decoder.setSource(QUrl::fromLocalFile(filePath));
-
     QList<QPair<qint64, float>> peaks;   // (début du tampon en µs, niveau)
-    QEventLoop loop;
-    bool failed = false;
-    QObject::connect(&decoder, &QAudioDecoder::bufferReady, &loop, [&] {
-        while (decoder.bufferAvailable()) {
-            const QAudioBuffer buffer = decoder.read();
-            if (buffer.isValid())
-                peaks.append({ buffer.startTime(), peakOf(buffer) });
-        }
-    });
-    QObject::connect(&decoder, &QAudioDecoder::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&decoder, qOverload<QAudioDecoder::Error>(&QAudioDecoder::error), &loop, [&] {
-        failed = true;
-        loop.quit();
-    });
-    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
-    decoder.start();
-    loop.exec();
-    decoder.stop();
-    if (failed || peaks.isEmpty())
+    if (const auto native = native::audioPeaks(filePath, timeoutMs)) {
+        peaks = *native;     // lecteur du système, synchrone : rien ne lui survit
+    } else if (!decodeWithQt(filePath, timeoutMs, &peaks)) {
+        return {};
+    }
+    if (peaks.isEmpty())
         return {};
 
     const qint64 end = std::max<qint64>(1, peaks.constLast().first + 1);
@@ -146,6 +125,38 @@ QVector<float> MediaWaveformProvider::levels(const QString &filePath, int column
             levels[i] = levels[i - 1];
     }
     return levels;
+}
+
+bool MediaWaveformProvider::decodeWithQt(const QString &filePath, int timeoutMs, QList<QPair<qint64, float>> *peaks)
+{
+    // Le décodeur vit dans ce fil, avec sa propre boucle d'événements.
+    QAudioDecoder decoder;
+    QAudioFormat wanted;
+    wanted.setSampleFormat(QAudioFormat::Float);
+    wanted.setChannelCount(1);
+    wanted.setSampleRate(8000);    // assez pour un niveau par tranche, bien moins de calcul
+    decoder.setAudioFormat(wanted);
+    decoder.setSource(QUrl::fromLocalFile(filePath));
+
+    QEventLoop loop;
+    bool failed = false;
+    QObject::connect(&decoder, &QAudioDecoder::bufferReady, &loop, [&] {
+        while (decoder.bufferAvailable()) {
+            const QAudioBuffer buffer = decoder.read();
+            if (buffer.isValid())
+                peaks->append({ buffer.startTime(), peakOf(buffer) });
+        }
+    });
+    QObject::connect(&decoder, &QAudioDecoder::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&decoder, qOverload<QAudioDecoder::Error>(&QAudioDecoder::error), &loop, [&] {
+        failed = true;
+        loop.quit();
+    });
+    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    decoder.start();
+    loop.exec();
+    decoder.stop();
+    return !failed;
 }
 
 QImage MediaWaveformProvider::draw(const QVector<float> &levels, const QSize &size, const QColor &color)

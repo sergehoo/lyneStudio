@@ -35,39 +35,39 @@ ColumnLayout {
         onActivated: root.changed("fit", currentValue)
     }
 
-    Text {
+    ValueControl {
+        objectName: root.prefix + "FocusX"
+        entryName: root.prefix + "FocusXField"
         Layout.fillWidth: true
-        text: qsTr("Cadrage : partie gardée à l'horizontale et à la verticale (%), zoom (%)")
-        color: Theme.textDim
-        font.pixelSize: Theme.fontSmall
-        wrapMode: Text.WordWrap
+        label: qsTr("Partie ↔")
+        value: Math.round((root.values.focusX === undefined ? 0.5 : root.values.focusX) * 100)
+        from: 0; to: 100; step: 5; unit: "%"
+        onEdited: (v) => root.changed("focusX", v / 100)
+    }
+    ValueControl {
+        objectName: root.prefix + "FocusY"
+        entryName: root.prefix + "FocusYField"
+        Layout.fillWidth: true
+        label: qsTr("Partie ↕")
+        value: Math.round((root.values.focusY === undefined ? 0.5 : root.values.focusY) * 100)
+        from: 0; to: 100; step: 5; unit: "%"
+        onEdited: (v) => root.changed("focusY", v / 100)
+    }
+    ValueControl {
+        objectName: root.prefix + "Zoom"
+        entryName: root.prefix + "ZoomField"
+        Layout.fillWidth: true
+        label: qsTr("Zoom")
+        value: Math.round((root.values.zoom === undefined ? 1 : root.values.zoom) * 100)
+        from: 100; to: 400; step: 10; unit: "%"
+        onEdited: (v) => root.changed("zoom", v / 100)
     }
 
     RowLayout {
         Layout.fillWidth: true
         spacing: 6
 
-        BoundField {
-            objectName: root.prefix + "FocusXField"
-            Layout.preferredWidth: 52
-            value: root.percent(root.values.focusX, 0.5)
-            validator: IntValidator { bottom: 0; top: 100 }
-            onCommit: (text) => root.changed("focusX", Math.max(0, Math.min(100, parseInt(text) || 0)) / 100)
-        }
-        BoundField {
-            objectName: root.prefix + "FocusYField"
-            Layout.preferredWidth: 52
-            value: root.percent(root.values.focusY, 0.5)
-            validator: IntValidator { bottom: 0; top: 100 }
-            onCommit: (text) => root.changed("focusY", Math.max(0, Math.min(100, parseInt(text) || 0)) / 100)
-        }
-        BoundField {
-            objectName: root.prefix + "ZoomField"
-            Layout.preferredWidth: 60
-            value: root.percent(root.values.zoom, 1)
-            validator: IntValidator { bottom: 100; top: 400 }
-            onCommit: (text) => root.changed("zoom", Math.max(100, Math.min(400, parseInt(text) || 100)) / 100)
-        }
+        Item { Layout.fillWidth: true }
         LButton {
             objectName: root.prefix + "RecenterButton"
             text: qsTr("Recentrer")

@@ -13,4 +13,11 @@ QtObject {
     property string selectedObjectId: ""
     // Clip choisi dans la timeline d'une séquence : le même dans l'éditeur et dans l'inspecteur.
     property string selectedClipId: ""
+    // Couleurs choisies pendant la séance, les plus récentes d'abord (palette « Récentes »).
+    property var recentColors: []
+    function rememberColor(color) {
+        if (!color)
+            return
+        recentColors = [color].concat(recentColors.filter(c => c !== color)).slice(0, 8)
+    }
 }

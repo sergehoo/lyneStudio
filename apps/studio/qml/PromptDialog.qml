@@ -20,6 +20,13 @@ LDialog {
         field.forceActiveFocus()
         field.selectAll()
     }
+    // Une fois le dialogue entièrement ouvert, le champ reprend le clavier : ce qu'on tape va toujours au nom.
+    onOpened: {
+        if (!field.activeFocus) {
+            field.forceActiveFocus()
+            field.selectAll()
+        }
+    }
 
     function submit() {
         const value = field.text.trim()
