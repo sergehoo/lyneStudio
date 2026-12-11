@@ -13,6 +13,7 @@ Panel {
     badge: Live.serviceOpen ? qsTr("%n élément(s)", "", Live.rundown.count) : ""
 
     signal removeRequested(int index, string title)
+    signal presentationRequested()
 
     function kindColor(kind) {
         switch (kind) {
@@ -21,6 +22,7 @@ Panel {
         case "announcement": return "#ffb86b"
         case "media": return "#5fd3a2"
         case "countdown": return "#ff8fa3"
+        case "presentation": return "#e8c547"
         case "section": return Theme.textDim
         default: return "#b8c0cc"
         }
@@ -58,6 +60,15 @@ Panel {
                 enabled: Live.serviceOpen
                 disabledReason: qsTr("Ouvrez ou créez d'abord un service")
                 onClicked: Studio.addFreeItem(qsTr("Élément libre"))
+            }
+
+            LButton {
+                objectName: "importPresentationButton"
+                text: qsTr("+ Présentation…")
+                hint: qsTr("Importer une présentation PowerPoint (.pptx) : rapport d'abord, puis import modifiable ou aplati")
+                enabled: Live.serviceOpen
+                disabledReason: qsTr("Ouvrez ou créez d'abord un service")
+                onClicked: root.presentationRequested()
             }
 
             LButton {

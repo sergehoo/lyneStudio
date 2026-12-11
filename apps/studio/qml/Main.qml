@@ -328,6 +328,7 @@ ApplicationWindow {
     ScreenConfigDialog { id: screenDialog }
     AvDialog { id: avDialog }
     ShortcutsDialog { id: shortcutsDialog }
+    PresentationImportDialog { id: presentationDialog }
 
     LDialog {
         id: remoteDialog
@@ -539,6 +540,7 @@ ApplicationWindow {
             }
 
             RundownPanel {
+                onPresentationRequested: presentationDialog.start()
                 id: rundown
                 objectName: "rundownPanel"
                 SplitView.preferredWidth: window.narrow ? 270 : 300

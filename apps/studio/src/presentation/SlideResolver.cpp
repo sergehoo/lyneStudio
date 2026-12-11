@@ -256,6 +256,7 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             resolved.insert(QStringLiteral("scrimColor"), scrim.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
             resolved.insert(QStringLiteral("scrimPadding"), qBound(0, scrim.value(QStringLiteral("padding")).toInt(28), 160));
             resolved.insert(QStringLiteral("uppercase"), object.value(QStringLiteral("uppercase")).toBool(false));
+            resolved.insert(QStringLiteral("italic"), object.value(QStringLiteral("italic")).toBool(false));
             resolved.insert(QStringLiteral("letterSpacing"), qBound(0.0, object.value(QStringLiteral("letterSpacing")).toDouble(0.0), 60.0));
             if (type == QLatin1String("text")) {
                 const QString text = object.value(QStringLiteral("text")).toString();

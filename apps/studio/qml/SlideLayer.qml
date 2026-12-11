@@ -435,6 +435,7 @@ Item {
                         font.pixelSize: Math.max(8, holder.modelData.size || 72)
                         font.weight: holder.modelData.weight || 600
                         font.capitalization: holder.modelData.uppercase === true ? Font.AllUppercase : Font.MixedCase
+                        font.italic: holder.modelData.italic === true
                         font.letterSpacing: holder.modelData.letterSpacing || 0
                         horizontalAlignment: root.alignment(holder.modelData.align)
                         verticalAlignment: root.verticalAlignment(holder.modelData.valign)

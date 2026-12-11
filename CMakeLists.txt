@@ -19,7 +19,7 @@ endif()
 # compatibilité limitée entre versions ; le choix est fait sciemment, l'avertissement de CMake est donc tu.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS
-    Core Gui GuiPrivate Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Concurrent Test)
+    Core CorePrivate Gui GuiPrivate Qml Quick QuickControls2 Multimedia SerialPort WebSockets Network Sql Concurrent Test Xml)
 
 qt_standard_project_setup(REQUIRES 6.8)
 

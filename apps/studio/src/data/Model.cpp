@@ -271,6 +271,8 @@ QString itemKindLabel(const QString &kind)
         return tr("Compte à rebours");
     if (kind == QLatin1String("title"))
         return tr("Titre");
+    if (kind == QLatin1String("presentation"))
+        return tr("Présentation");
     return tr("Élément libre");
 }
 

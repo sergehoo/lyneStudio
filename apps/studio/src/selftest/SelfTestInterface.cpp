@@ -1567,6 +1567,53 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : médias — vignette, fiche, dossier, aperçu hors antenne, liste enchaînée, mise à l'échelle, point d'entrée, reprise, boucle"));
 
+    // --- Présentation PowerPoint : rapport d'abord, puis import modifiable -----------------------------------
+    begin();
+    {
+        const QQuickItem *button = uiItem(QStringLiteral("importPresentationButton"));
+        check(QStringLiteral("« + Présentation… » dans le déroulé"), button && onScreen(button, window) && button->isEnabled());
+        // Le sélecteur de fichiers du système ne se pilote pas : la boîte s'ouvre directement sur la présentation d'essai.
+        QObject *dialog = window->findChild<QObject *>(QStringLiteral("presentationDialog"));
+        check(QStringLiteral("boîte d'import trouvée"), dialog != nullptr);
+        if (dialog)
+            QMetaObject::invokeMethod(dialog, "openWith", Q_ARG(QVariant, QUrl::fromLocalFile(sample(QStringLiteral("presentations/lyne-exemple.pptx")))));
+        const bool analysed = waitFor([&] {
+            const QQuickItem *summary = uiItem(QStringLiteral("presentationSummary"));
+            return summary && summary->isVisible() && summary->property("text").toString().contains(QStringLiteral("4 diapositive"));
+        }, 10000);
+        check(QStringLiteral("le rapport s'affiche : 4 diapositives"), analysed);
+        settle(400);
+        const QQuickItem *report = uiItem(QStringLiteral("presentationReport"));
+        details.insert(QStringLiteral("reportRows"), report ? report->property("count").toInt() : 0);
+        check(QStringLiteral("le rapport détaille chaque élément"), report && report->property("count").toInt() > 10);
+        check(QStringLiteral("les quatre comptes : repris, convertis, à vérifier, ignorés"),
+              uiItem(QStringLiteral("presentationCount-kept")) && uiItem(QStringLiteral("presentationCount-ignored"))
+                  && uiItem(QStringLiteral("presentationCount-fallback")) && uiItem(QStringLiteral("presentationCount-converted")));
+        check(QStringLiteral("le rapport nomme ce qui est ignoré (tableau, ellipse, animations)"),
+              uiShowsText(QStringLiteral("Tableau"), QStringLiteral("presentationReport")) || uiShowsText(QStringLiteral("Animations"), QStringLiteral("presentationReport"))
+                  || uiShowsText(QStringLiteral("Forme « ellipse »"), QStringLiteral("presentationReport")));
+        const QQuickItem *flat = uiItem(QStringLiteral("presentationFlatButton"));
+        details.insert(QStringLiteral("flatReason"), flat ? flat->property("disabledReason").toString().left(120) : QString());
+        check(QStringLiteral("« Importer aplatie » dit pourquoi elle est indisponible (LibreOffice absent)"),
+              flat && (flat->isEnabled() || flat->property("disabledReason").toString().contains(QStringLiteral("LibreOffice"))));
+        capture(window, QStringLiteral("i33-import-pptx-rapport.png"), &scratch);
+        const int before = int(service.items.size());
+        check(QStringLiteral("« Importer modifiable »"), uiClick(uiItem(QStringLiteral("presentationEditableButton"))));
+        const bool imported = waitFor([&] { return service.items.size() == before + 1; }, 20000);
+        check(QStringLiteral("la présentation est au déroulé, 4 diapositives"),
+              imported && service.items.value(live->selectedItem()).kind == QLatin1String("presentation")
+                  && service.items.value(live->selectedItem()).slides.size() == 4);
+        settle(600);
+        check(QStringLiteral("la boîte se ferme après l'import"), dialog && !dialog->property("visible").toBool());
+        check(QStringLiteral("ses diapositives s'affichent dans la zone Édition"), uiShowsText(QStringLiteral("Annonces de la semaine"), QStringLiteral("editionPanel")));
+        capture(window, QStringLiteral("i34-import-pptx-diapositives.png"), &scratch);
+        // L'essai rend le déroulé comme il l'a trouvé.
+        m_ctx.studio->undo();
+        settle(300);
+        clean(QStringLiteral("présentation"), uiAudit());
+    }
+    end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
+
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();
     {

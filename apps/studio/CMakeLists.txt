@@ -100,6 +100,12 @@ set(LYNE_CORE_SOURCES
     src/app/ContentCatalog.cpp
     src/app/AirStatus.h
     src/app/AirStatus.cpp
+    src/content/PptxReader.h
+    src/content/PptxReader.cpp
+    src/content/PdfPages.h
+    src/content/OfficeRenderer.cpp
+    src/app/PresentationImporter.h
+    src/app/PresentationImporter.cpp
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
@@ -124,7 +130,8 @@ if(APPLE)
         src/media/NativeMediaInspector_mac.mm
         src/core/EcdsaP256_mac.mm
         src/cloud/InstallationKey_mac.mm
-        src/core/PowerAssertion_mac.mm)
+        src/core/PowerAssertion_mac.mm
+        src/content/PdfPages_mac.mm)
     set_source_files_properties(${LYNE_NATIVE_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     set(LYNE_NATIVE_SOURCES
@@ -132,7 +139,8 @@ else()
         src/media/NativeMediaInspector_generic.cpp
         src/core/EcdsaP256_generic.cpp
         src/cloud/InstallationKey_generic.cpp
-        src/core/PowerAssertion_generic.cpp)
+        src/core/PowerAssertion_generic.cpp
+        src/content/PdfPages_generic.cpp)
 endif()
 list(APPEND LYNE_CORE_SOURCES ${LYNE_NATIVE_SOURCES})
 
@@ -142,7 +150,9 @@ target_compile_definitions(lyne_studio_core PUBLIC LYNE_VERSION="${PROJECT_VERSI
 target_link_libraries(lyne_studio_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent
     # Relecture de l'image rendue par une sortie (QRhi : API de Qt Gui à compatibilité limitée, voir OutputTap).
-    Qt6::GuiPrivate)
+    Qt6::GuiPrivate
+    # Lecture des présentations PowerPoint : paquet ZIP (QZipReader, privé à Qt Core) et XML.
+    Qt6::CorePrivate Qt6::Xml)
 if(APPLE)
     target_link_libraries(lyne_studio_core PUBLIC
         "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework VideoToolbox"
@@ -202,6 +212,7 @@ set(LYNE_QML_FILES
     qml/FullText.qml
     qml/MediaFrame.qml
     qml/MediaFraming.qml
+    qml/PresentationImportDialog.qml
     qml/ProgramBadge.qml
     qml/RundownPanel.qml
     qml/SceneEditor.qml

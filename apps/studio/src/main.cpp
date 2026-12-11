@@ -16,6 +16,7 @@
 #include "core/SystemMonitor.h"
 #include "core/VariantListModel.h"
 #include "app/AirStatus.h"
+#include "app/PresentationImporter.h"
 #include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
 #include "hardware/encoders/ObsWebSocketAdapter.h"
@@ -247,6 +248,8 @@ int main(int argc, char *argv[])
     BibleDesk bible(&library, &studio, &live);
     MotionGuard motion(&library);
     ContentCatalog catalog(&library, &studio, &document, &live);
+    // Import des présentations PowerPoint : analyse, rapport, import modifiable ou aplati.
+    PresentationImporter presentations(&library, &studio);
     StageDisplay stageDisplay(&library);
     ShortcutSettings shortcuts(&library);
     SerialPortScanner serialPorts;
@@ -346,6 +349,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "Bible", &bible);
     qmlRegisterSingletonInstance(uri, 1, 0, "Motion", &motion);
     qmlRegisterSingletonInstance(uri, 1, 0, "Catalog", &catalog);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Presentations", &presentations);
     qmlRegisterSingletonInstance(uri, 1, 0, "AudienceOutput", &audienceOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "StageOutput", &stageOutput);
     qmlRegisterSingletonInstance(uri, 1, 0, "TestOutput", &testOutput);

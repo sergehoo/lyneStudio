@@ -28,5 +28,6 @@ tools/make-samples.sh
 | `lyne-la-440.m4a`, `lyne-la-440.mp3` | Audio seul |
 | `lyne-mire.png` | Image fixe |
 | `lyne-corrompu.mp4` | Octets pseudo-aléatoires : doit être refusé proprement |
+| `presentations/lyne-exemple.pptx` | Présentation PowerPoint de quatre diapositives au texte original (titres, puces, formes, tableau, groupe, image et vidéo synthétiques de `media/`, notes, fondu, animation) ; générée par `tools/make-pptx-sample.py`. Elle sert à essayer l'[import PowerPoint](../docs/formats/import-pptx.md) |
 
 Les résultats obtenus avec ces fichiers figurent dans la [matrice de compatibilité](../docs/compatibilite/matrice.md).

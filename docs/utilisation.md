@@ -184,6 +184,16 @@ Le **cadrage** choisit la partie gardée quand le média dépasse (horizontale, 
 - **Début (s)** : le point d'entrée — le média démarre là, et « Arrêt » y revient ;
 - **À la fin** : *noir* (par défaut pour un élément média : pas d'image figée), *garder la dernière image* (par défaut pour un fond), ou *passer au suivant* (enchaîne l'élément suivant du déroulé). La barre de commande rappelle ce qui est prévu (« fin : noir ») ; un clip terminé se relit avec « Lecture ».
 
+## Importer une présentation PowerPoint
+
+Dans le déroulé, **+ Présentation…** puis choisissez un fichier **.pptx**. Lyne l'**analyse d'abord** et affiche un rapport : pour chaque diapositive, ce qui sera **repris**, **converti** (adapté sans changer l'apparence : puces, groupes…), **à vérifier** (repris, mais l'apparence change : rotation, mise en forme mixte, police absente…) ou **ignoré** (tableau, graphique, forme sans équivalent, animations…). Rien n'est importé avant ce rapport, et le fichier d'origine n'est jamais modifié.
+
+- **Importer modifiable** : un élément « Présentation » au déroulé, une diapositive Lyne par diapositive, avec ses textes, images, formes, vidéo, fond, transition en fondu et notes (notes de scène). Tout se retouche dans l'éditeur ; les images et la vidéo rejoignent la bibliothèque, avec la provenance et les droits choisis dans la boîte. Une vidéo n'est reprise qu'après un test de décodage réussi.
+- **Importer aplatie** : une image par diapositive, dessinée par LibreOffice — l'apparence est gardée, le texte n'est plus modifiable. Il faut **LibreOffice** sur le poste ; sans lui, le bouton est grisé et le dit.
+- Une copie du fichier d'origine est gardée dans la bibliothèque du poste. L'import s'annule en une étape.
+
+Le détail de ce qui est repris, et de ce qui a été vérifié, est dans [la matrice de compatibilité](formats/import-pptx.md).
+
 ## Titres et sous-titres animés
 
 Onglet **Titres** de la bibliothèque. Huit modèles de Lyne : *Paroles — ligne à ligne*, *Sous-titre*, *Bandeau — nom et fonction*, *Annonce — titre et détail*, *Verset — mot à mot*, *Compte à rebours*, *Bumper — titre plein écran*, *Ouverture de prédication*.
