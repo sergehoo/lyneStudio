@@ -10,6 +10,8 @@ Rectangle {
     id: root
 
     property string title: ""
+    // Une zone de la régie : le clavier d'un champ y reste tant qu'on clique dans la zone (KeyboardHome).
+    readonly property bool keyboardZone: true
     property string subtitle: ""
     property string badge: ""
     property color badgeColor: Theme.textDim

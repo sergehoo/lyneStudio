@@ -11,7 +11,9 @@
 
 #include "app/AirStatus.h"
 #include "app/CommandHelp.h"
+#include "app/KeyboardHome.h"
 #include "app/StudioController.h"
+#include "core/ShortcutSettings.h"
 #include "data/Library.h"
 #include "media/MediaEngine.h"
 #include "media/NativeMediaInspector.h"
@@ -31,6 +33,10 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
+#include <QKeySequence>
+#include <qpa/qwindowsysteminterface.h>
+
+#include <functional>
 #include <QStyleHints>
 #include <QThread>
 #include <QUrl>
@@ -1667,6 +1673,129 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
 
+    // --- Calques et raccourcis du direct --------------------------------------------------------------------
+    begin();
+    {
+        const auto indexOf = [&](const std::function<bool(const ServiceItem &)> &wanted) {
+            const auto &items = m_ctx.document->service().items;
+            for (int i = 0; i < items.size(); ++i) {
+                if (wanted(items.at(i)))
+                    return i;
+            }
+            return -1;
+        };
+        // Deux annonces au bout du déroulé (retirées à la fin de l'essai), un chant au programme.
+        live->selectItem(int(m_ctx.document->service().items.size()) - 1);
+        const int firstAnnouncement = m_ctx.studio->addAnnouncement(QStringLiteral("Repas partagé"), QStringLiteral("Dimanche à midi, grande salle"));
+        const int secondAnnouncement = m_ctx.studio->addAnnouncement(QStringLiteral("Chorale"), QStringLiteral("Répétition jeudi à 19 h"));
+        const int song = indexOf([](const ServiceItem &item) { return item.kind == QLatin1String("song"); });
+        check(QStringLiteral("un chant au programme"), song >= 0 && live->goTo(song, 0));
+        settle(300);
+        check(QStringLiteral("« Annonces › Lancer » fait passer les annonces par-dessus le programme, sans le changer"),
+              uiClick(uiItem(QStringLiteral("announcementsButton"))) && live->isAnnouncementsOn() && live->liveItem() == song && live->liveSlide() == 0);
+        settle(300);
+        check(QStringLiteral("le moniteur du programme dit « ANNONCES »"), uiShowsText(QStringLiteral("ANNONCES"), QStringLiteral("previewMonitors")));
+        capture(window, QStringLiteral("i36-annonces.png"), &scratch);
+        check(QStringLiteral("« Annonce suivante »"), uiClick(uiItem(QStringLiteral("announcementsButton")))
+                                                      && live->announcementLabel().endsWith(QStringLiteral("2/2")));
+        check(QStringLiteral("« Effacer › Annonces » rend le programme tel qu'il était"),
+              uiClick(uiItem(QStringLiteral("clearAnnouncementsButton"))) && !live->isAnnouncementsOn() && live->liveItem() == song);
+        check(QStringLiteral("sans annonce à l'antenne, « Effacer › Annonces » est grisé avec sa raison"),
+              uiItem(QStringLiteral("clearAnnouncementsButton")) && !uiItem(QStringLiteral("clearAnnouncementsButton"))->isEnabled());
+
+        // Chaque raccourci du direct, tapé au clavier (par le chemin des vraies touches, raccourcis compris),
+        // agit comme son bouton.
+        const auto press = [&](const QString &action) {
+            const QKeySequence sequence = QKeySequence::fromString(m_ctx.shortcuts->sequence(action), QKeySequence::PortableText);
+            if (sequence.isEmpty())
+                return false;
+            const QKeyCombination combination = sequence[0];
+            const int key = int(combination.key());
+            const Qt::KeyboardModifiers modifiers = combination.keyboardModifiers();
+            // Comme le fait macOS pour une vraie touche : d'abord la table des raccourcis, puis la fenêtre.
+            if (!QWindowSystemInterface::handleShortcutEvent(window, 0, key, modifiers, 0, 0, 0)) {
+                QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(window, QEvent::KeyPress, key, modifiers);
+                QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(window, QEvent::KeyRelease, key, modifiers);
+            }
+            settle(250);
+            return true;
+        };
+        // Comme un opérateur : il cherche un chant (le champ prend le clavier), puis clique ailleurs dans la
+        // régie. Le clavier revient à la régie : sans cela, → déplacerait le curseur du champ.
+        uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel")));
+        const bool typing = uiClick(uiItem(QStringLiteral("songSearch")))
+            && KeyboardHome::isTextInput(window->activeFocusItem());
+        const bool givenBack = uiClick(uiItem(QStringLiteral("liveMonitor")))
+            && window->activeFocusItem() && window->activeFocusItem()->objectName() == QLatin1String("keyboardHome");
+        details.insert(QStringLiteral("keyboardAfterClickOutsideField"),
+                       window->activeFocusItem() ? QString::fromLatin1(window->activeFocusItem()->metaObject()->className())
+                                                       + QLatin1Char(' ') + window->activeFocusItem()->objectName() : QString());
+        check(QStringLiteral("un clic hors du champ de recherche rend le clavier à la régie"), typing && givenBack);
+        QStringList working;
+        QStringList failing;
+        const auto shortcut = [&](const QString &action, const std::function<bool()> &effect) {
+            const bool works = press(action) && effect();
+            (works ? working : failing) << action + QStringLiteral(" (") + m_ctx.shortcuts->sequence(action) + QLatin1Char(')');
+        };
+        QJsonArray trace;
+        const auto where = [&](const QString &action) {
+            trace.append(QStringLiteral("%1 → élément %2, diapositive %3").arg(action).arg(live->liveItem()).arg(live->liveSlide()));
+        };
+        where(QStringLiteral("départ"));
+        shortcut(QStringLiteral("next"), [&] { where(QStringLiteral("next")); return live->liveItem() == song && live->liveSlide() == 1; });
+        shortcut(QStringLiteral("nextAlt"), [&] { where(QStringLiteral("nextAlt")); return live->liveItem() == song && live->liveSlide() == 2; });
+        shortcut(QStringLiteral("previous"), [&] { where(QStringLiteral("previous")); return live->liveItem() == song && live->liveSlide() == 1; });
+        shortcut(QStringLiteral("previousAlt"), [&] { where(QStringLiteral("previousAlt")); return live->liveItem() == song && live->liveSlide() == 0; });
+        details.insert(QStringLiteral("navigation"), trace);
+        shortcut(QStringLiteral("black"), [&] { return live->isBlack(); });
+        shortcut(QStringLiteral("black"), [&] { return !live->isBlack(); });
+        shortcut(QStringLiteral("safety"), [&] { return live->isSafety(); });
+        shortcut(QStringLiteral("safety"), [&] { return !live->isSafety(); });
+        shortcut(QStringLiteral("clearText"), [&] { return live->isTextCleared(); });
+        shortcut(QStringLiteral("clearText"), [&] { return !live->isTextCleared(); });
+        shortcut(QStringLiteral("clearMedia"), [&] { return live->isMediaCleared(); });
+        shortcut(QStringLiteral("clearMedia"), [&] { return !live->isMediaCleared(); });
+        shortcut(QStringLiteral("announcements"), [&] { return live->isAnnouncementsOn(); });
+        shortcut(QStringLiteral("clearAnnouncements"), [&] { return !live->isAnnouncementsOn(); });
+        shortcut(QStringLiteral("rehearsal"), [&] { return live->isRehearsal(); });
+        shortcut(QStringLiteral("rehearsal"), [&] { return !live->isRehearsal(); });
+        const int other = indexOf([](const ServiceItem &item) { return item.kind == QLatin1String("bible"); });
+        live->selectItem(other);
+        shortcut(QStringLiteral("sendLive"), [&] { return other >= 0 && live->liveItem() == other; });
+        shortcut(QStringLiteral("clearAll"), [&] { return live->isTextCleared() && live->isMediaCleared(); });
+        live->setTextCleared(false);
+        live->setMediaCleared(false);
+        const int video = indexOf([](const ServiceItem &item) {
+            return item.kind == QLatin1String("media") && item.payload.value(QStringLiteral("mediaKind")).toString() == QLatin1String("video");
+        });
+        if (video >= 0 && live->goToItem(video) && waitFor([&] { return m_ctx.media->isPlaying(); }, 4000)) {
+            shortcut(QStringLiteral("playPause"), [&] { return waitFor([&] { return !m_ctx.media->isPlaying(); }, 2000); });
+            shortcut(QStringLiteral("playPause"), [&] { return waitFor([&] { return m_ctx.media->isPlaying(); }, 2000); });
+        } else {
+            failing << QStringLiteral("playPause (aucune vidéo jouée au programme)");
+        }
+        details.insert(QStringLiteral("shortcutsWorking"), QJsonArray::fromStringList(working));
+        details.insert(QStringLiteral("shortcutsFailing"), QJsonArray::fromStringList(failing));
+        // Toutes les actions de la liste des raccourcis ont été essayées.
+        QStringList untried;
+        for (const QVariant &action : m_ctx.shortcuts->actions()) {
+            const QString key = action.toMap().value(QStringLiteral("key")).toString();
+            if (!(working + failing).join(QLatin1Char(' ')).contains(key + QStringLiteral(" (")))
+                untried << key;
+        }
+        details.insert(QStringLiteral("shortcutsUntried"), QJsonArray::fromStringList(untried));
+        check(QStringLiteral("chaque raccourci du direct agit"), failing.isEmpty() && untried.isEmpty());
+
+        // L'essai rend le déroulé comme il l'a trouvé.
+        live->clearAll();
+        live->setTextCleared(false);
+        live->setMediaCleared(false);
+        check(QStringLiteral("annonces d'essai retirées"),
+              m_ctx.studio->removeItem(secondAnnouncement) && m_ctx.studio->removeItem(firstAnnouncement));
+        clean(QStringLiteral("calques et raccourcis"), uiAudit());
+    }
+    end(QStringLiteral("Interface : annonces par-dessus le programme, effacées sans le changer ; chaque raccourci du direct agit"));
+
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();
     {
@@ -1701,8 +1830,22 @@ void SelfTest::stepInterface()
         check(QStringLiteral("retour de la bibliothèque"), uiClick(uiItem(QStringLiteral("libraryRail"))) && library && library->isVisible());
         clean(QStringLiteral("fenêtre 1470 x 880"), uiAudit());
         capture(window, QStringLiteral("i08-fenetre-1470.png"), &scratch);
+        // D'autres tailles : aucun libellé de commande coupé, aucune commande hors de sa zone, rien de coupé sans
+        // texte entier au survol. La taille réellement obtenue est notée (le système peut la borner à l'écran).
+        QJsonArray sizes;
+        for (const QSize wanted : { QSize(1280, 800), QSize(1600, 1000), QSize(1920, 1080) }) {
+            uiResize(wanted.width(), wanted.height());
+            settle(300);
+            const QString label = QStringLiteral("%1 x %2").arg(window->width()).arg(window->height());
+            sizes.append(label);
+            clean(QStringLiteral("fenêtre ") + label, uiAudit());
+            capture(window, QStringLiteral("i37-fenetre-%1x%2.png").arg(window->width()).arg(window->height()), &scratch);
+        }
+        details.insert(QStringLiteral("windowSizes"), sizes);
+        uiResize(1470, 880);
+        settle(300);
     }
-    end(QStringLiteral("Interface : fenêtre étroite sans libellé de commande coupé, zones repliables"));
+    end(QStringLiteral("Interface : fenêtre de 1180 x 720 à 1920 x 1080 sans libellé de commande coupé, zones repliables"));
 
     // --- 9. Réglages : les pastilles et les boutons ouvrent le bon dialogue --------------------------------
     begin();

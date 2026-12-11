@@ -22,6 +22,7 @@ class MediaEngine;
 class MotionGuard;
 class ObsWebSocketAdapter;
 class OutputController;
+class PresentationImporter;
 class ScreenConfig;
 class ScreenManager;
 class SerialPortScanner;
@@ -85,6 +86,7 @@ public:
         MotionGuard *motion = nullptr;
         AirStatus *air = nullptr;
         MediaEngine *preview = nullptr;   // lecteur d'aperçu de la bibliothèque
+        PresentationImporter *presentations = nullptr;
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -119,6 +121,10 @@ private:
     void stepCloseAndReopenInProcess();
     void stepScreenConfiguration();
     void stepPreviewAndLive();
+    void stepVerifyAfterClose();
+    void stepEveryKindLive();
+    void stepAnnouncementsLayer();
+    void stepOutputResolutions();
     void stepDisplayAwake();
     void stepBlackAndSafety();
     void stepStageDisplay();

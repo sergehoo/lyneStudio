@@ -16,6 +16,7 @@
 #include "core/SystemMonitor.h"
 #include "core/VariantListModel.h"
 #include "app/AirStatus.h"
+#include "app/KeyboardHome.h"
 #include "app/PresentationImporter.h"
 #include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
@@ -96,7 +97,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption obsPasswordOption(QStringLiteral("selftest-obs-password"),
         QStringLiteral("Autotest : mot de passe OBS WebSocket (jamais journalisé)."), QStringLiteral("mot-de-passe"));
     const QCommandLineOption phaseOption(QStringLiteral("selftest-phase"),
-        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte), « reopen » (rouvre et vérifie), "
+        QStringLiteral("Autotest : « all » (défaut), « prepare » (crée le service puis quitte), « reopen » (rouvre et vérifie après un arrêt brutal, puis se ferme normalement), « reopen-closed » (vérifie après cette fermeture normale), "
                        "« cloud » (Lyne Admin seulement) ou « interface » (parcours de la régie par de vrais clics)."),
         QStringLiteral("phase"), QStringLiteral("all"));
     const QCommandLineOption apiUrlOption(QStringLiteral("selftest-api-url"),
@@ -296,13 +297,16 @@ int main(int argc, char *argv[])
     // déroulé, les moniteurs, les puces, la barre d'état, le journal et la télécommande disent tous ce qu'il dit.
     AirStatus air([&] {
         AirInputs in;
-        in.programLoaded = live.isOnAir();
+        // Les annonces passent sur les sorties même sans rien au programme : la salle voit du contenu.
+        in.programLoaded = live.isOnAir() || live.isAnnouncementsOn();
         in.rehearsal = live.isRehearsal();
         in.black = live.isBlack();
         in.safety = live.isSafety();
         in.programSince = live.programSince();
         in.programTitle = live.liveSlideLabel().isEmpty() ? live.liveItemTitle()
                                                           : live.liveItemTitle() + QStringLiteral(" — ") + live.liveSlideLabel();
+        if (live.isAnnouncementsOn())
+            in.programTitle = QCoreApplication::translate("main", "Annonces — %1").arg(live.announcementLabel());
         in.room = audienceOutput.stateKey();
         in.roomScreen = audienceOutput.targetScreenName();
         in.roomDetail = audienceOutput.statusText();
@@ -381,6 +385,7 @@ int main(int argc, char *argv[])
         return 1;
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    KeyboardHome keyboardHome(mainWindow, mainWindow ? mainWindow->findChild<QQuickItem *>(QStringLiteral("keyboardHome")) : nullptr);
     commandHelp.watch(mainWindow);
     audienceOutput.setControlWindow(mainWindow);
     stageOutput.setControlWindow(mainWindow);
@@ -395,7 +400,7 @@ int main(int argc, char *argv[])
         shortcuts.load();
         // Reprise : dernier service ouvert. La phase « reopen » de l'autotest
         // passe par ce même chemin, comme un vrai redémarrage.
-        if (!selfTesting || selfTestPhase == QLatin1String("reopen"))
+        if (!selfTesting || selfTestPhase == QLatin1String("reopen") || selfTestPhase == QLatin1String("reopen-closed"))
             studio.reopenLastService();
         if (!selfTesting) {
             QTimer::singleShot(600, &screenConfig, &ScreenConfig::restoreAtStartup);
@@ -438,6 +443,7 @@ int main(int argc, char *argv[])
         context.motion = &motion;
         context.air = &air;
         context.preview = &previewMedia;
+        context.presentations = &presentations;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

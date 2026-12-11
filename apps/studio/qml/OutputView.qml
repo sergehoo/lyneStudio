@@ -46,6 +46,7 @@ Item {
         safetySlide: Live.safetySlide
         textCleared: Live.textCleared
         mediaCleared: Live.mediaCleared || Live.mediaEnded
+        announcementSlide: Live.announcementSlide
         liveSince: Live.programSince
         showVideo: true
         animated: true

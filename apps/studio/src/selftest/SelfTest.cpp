@@ -1,6 +1,7 @@
 #include "selftest/SelfTest.h"
 
 #include "app/AirStatus.h"
+#include "app/PresentationImporter.h"
 #include "app/StudioController.h"
 #include "cloud/CloudSync.h"
 #include "control/LocalControlServer.h"
@@ -266,6 +267,11 @@ void SelfTest::run()
         finish();
         return;
     }
+    if (m_options.phase == QLatin1String("reopen-closed")) {
+        stepVerifyAfterClose();
+        finish();
+        return;
+    }
 
     // L'autotest garde lui-même l'écran allumé du début à la fin : écran en veille, le système ne livre
     // aucune image vidéo. Cette demande porte un autre nom que celle de l'application, vérifiée plus loin.
@@ -304,6 +310,9 @@ void SelfTest::run()
     stepCloseAndReopenInProcess();
     stepScreenConfiguration();
     stepPreviewAndLive();
+    stepEveryKindLive();
+    stepAnnouncementsLayer();
+    stepOutputResolutions();
     stepDisplayAwake();
     stepBlackAndSafety();
     stepStageDisplay();
@@ -513,11 +522,44 @@ void SelfTest::stepBuildService()
     details.insert(QStringLiteral("badReferencesRefused"), refusedUnknown && refusedAbsent);
     ok = ok && refusedUnknown && refusedAbsent && m_ctx.document->service().items.size() == 8;
 
+    // Présentation PowerPoint d'essai (contenu original), analysée puis importée modifiable, en dernier.
+    bool presentationOk = false;
+    if (m_ctx.presentations) {
+        bool analyzed = false;
+        bool analyzedOk = false;
+        bool imported = false;
+        bool importedOk = false;
+        const auto onAnalyzed = connect(m_ctx.presentations, &PresentationImporter::analyzed, this, [&](bool success, const QString &) {
+            analyzed = true;
+            analyzedOk = success;
+        });
+        const auto onFinished = connect(m_ctx.presentations, &PresentationImporter::finished, this, [&](bool success, const QString &message, int) {
+            imported = true;
+            importedOk = success;
+            details.insert(QStringLiteral("presentationImport"), message);
+        });
+        m_ctx.live->selectItem(7);
+        m_ctx.presentations->analyze(QUrl::fromLocalFile(sample(QStringLiteral("presentations/lyne-exemple.pptx"))));
+        waitUntil([&] { return analyzed; }, 20000);
+        if (analyzedOk) {
+            m_ctx.presentations->importEditable(QStringLiteral("owned"));
+            waitUntil([&] { return imported; }, 30000);
+        }
+        disconnect(onAnalyzed);
+        disconnect(onFinished);
+        m_ctx.presentations->reset();
+        presentationOk = analyzedOk && importedOk && m_ctx.document->service().items.size() == 9
+            && m_ctx.document->service().items.at(8).kind == QLatin1String("presentation")
+            && m_ctx.document->service().items.at(8).slides.size() == 4;
+    }
+    details.insert(QStringLiteral("presentationImported"), presentationOk);
+    ok = ok && presentationOk;
+
     m_ctx.live->selectItem(3);
     showLibraryTab(2);   // Chants
     capture(m_ctx.mainWindow, QStringLiteral("01-regie-service.png"), &details);
 
-    record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce et compte à rebours"), ok, details);
+    record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce, présentation PowerPoint et compte à rebours"), ok, details);
     m_serviceBuilt = ok;
 }
 
@@ -661,6 +703,163 @@ void SelfTest::stepPreviewAndLive()
                && difference(first, second) > kDifferentImage && difference(first, third) < kSameImage
                && m_ctx.live->serviceStatus() == QLatin1String("live"),
            details);
+}
+
+// --- Stabilisation : chaque sorte d'élément se prévisualise, passe à l'antenne, et l'on revient en arrière ----------
+
+void SelfTest::stepEveryKindLive()
+{
+    QJsonObject details;
+    const bool showing = waitUntil([this] { return m_ctx.audienceOutput->isShowing(); }, 5000);
+    QList<int> order;
+    for (int i = 0; i < m_ctx.document->service().items.size(); ++i) {
+        if (m_ctx.document->service().items.at(i).kind != QLatin1String("section"))
+            order << i;
+    }
+    bool ok = showing && order.size() == 7;
+    QJsonArray rows;
+    QImage previous;
+    QString previousKind;
+    QHash<int, QImage> shownOf;
+    for (const int index : std::as_const(order)) {
+        const ServiceItem item = m_ctx.document->service().items.at(index);
+        // Prévisualiser : sélectionner ne change ni le programme ni la sortie.
+        const int liveBefore = m_ctx.live->liveItem();
+        const QString kindBefore = liveBefore >= 0 ? m_ctx.document->service().items.at(liveBefore).kind : QString();
+        QJsonObject scratch;
+        const QImage before = capture(audienceWindow(), {}, &scratch);
+        m_ctx.live->selectItem(index);
+        pump(250);
+        const QImage during = capture(audienceWindow(), {}, &scratch);
+        // Une vidéo ou un compte à rebours au programme bouge d'eux-mêmes : on ne compare alors que la position.
+        const bool moving = kindBefore == QLatin1String("countdown") || kindBefore == QLatin1String("media");
+        const bool previewOnly = m_ctx.live->liveItem() == liveBefore && m_ctx.live->selectedItem() == index
+            && !m_ctx.live->resolvedSlide(index, 0).isEmpty() && (moving || difference(before, during) < kSameImage);
+        // À l'antenne : la sortie montre réellement l'élément.
+        const bool sent = m_ctx.live->goToItem(index) && m_ctx.live->liveItem() == index && m_ctx.live->liveSlide() == 0;
+        pump(item.kind == QLatin1String("media") || item.kind == QLatin1String("presentation") ? 1200 : 500);
+        const QImage shown = capture(audienceWindow(), QStringLiteral("p5-%1-%2.png").arg(index).arg(item.kind), &scratch);
+        const bool visible = !shown.isNull() && brightest(shown) > kContentThreshold;
+        const double change = previous.isNull() ? 255.0 : difference(previous, shown);
+        // Deux mires à la suite (image puis vidéo de la même mire) peuvent se ressembler : seul compte qu'elles s'affichent.
+        const bool changed = (previousKind == QLatin1String("media") && item.kind == QLatin1String("media")) || change > kDifferentImage;
+        rows.append(QJsonObject {
+            { QStringLiteral("index"), index }, { QStringLiteral("kind"), item.kind }, { QStringLiteral("title"), item.title },
+            { QStringLiteral("previewOnly"), previewOnly }, { QStringLiteral("sent"), sent }, { QStringLiteral("visible"), visible },
+            { QStringLiteral("brightest"), brightest(shown) }, { QStringLiteral("differenceFromPrevious"), change },
+            { QStringLiteral("airState"), m_ctx.air->program() },
+        });
+        ok = ok && previewOnly && sent && visible && changed && m_ctx.air->isLive();
+        previous = shown;
+        previousKind = item.kind;
+        shownOf.insert(index, shown);
+    }
+    details.insert(QStringLiteral("items"), rows);
+
+    // Revenir en arrière : depuis la présentation, « Précédent » rend l'annonce telle qu'elle était à l'antenne.
+    const int last = order.value(order.size() - 1);
+    const int beforeLast = order.value(order.size() - 2);
+    const bool back = m_ctx.live->previous() && m_ctx.live->liveItem() == beforeLast;
+    pump(500);
+    QJsonObject scratch;
+    const QImage returned = capture(audienceWindow(), QStringLiteral("p5-retour.png"), &scratch);
+    const double sameAsBefore = difference(returned, shownOf.value(beforeLast));
+    details.insert(QStringLiteral("backFrom"), m_ctx.document->service().items.value(last).kind);
+    details.insert(QStringLiteral("backTo"), m_ctx.document->service().items.value(beforeLast).kind);
+    details.insert(QStringLiteral("differenceAfterReturn"), sameAsBefore);
+    ok = ok && back && sameAsBefore < kDifferentImage;
+
+    record(QStringLiteral("Chaque sorte d'élément (compte à rebours, chant, passage, image, vidéo, annonce, présentation) prévisualisée sans "
+                          "toucher l'antenne, mise en direct et vue sur la sortie, puis retour en arrière"), ok, details);
+}
+
+// --- Stabilisation : le calque des annonces passe par-dessus le programme et le rend intact ------------------------
+
+void SelfTest::stepAnnouncementsLayer()
+{
+    QJsonObject details;
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    bool ok = m_ctx.live->goTo(song, 1);
+    pump(500);
+    const QImage program = capture(audienceWindow(), {}, &details);
+    const QString programTitle = m_ctx.air->inputs().programTitle;
+
+    const bool started = m_ctx.live->startAnnouncements() && m_ctx.live->isAnnouncementsOn();
+    pump(500);
+    const QImage over = capture(audienceWindow(), QStringLiteral("p5-annonces.png"), &details);
+    const bool covers = difference(program, over) > kDifferentImage && brightest(over) > kContentThreshold;
+    const bool programKept = m_ctx.live->liveItem() == song && m_ctx.live->liveSlide() == 1;
+    const bool airSaysIt = m_ctx.air->isLive() && m_ctx.air->inputs().programTitle.startsWith(QStringLiteral("Annonces"));
+    details.insert(QStringLiteral("airTitleDuringAnnouncements"), m_ctx.air->inputs().programTitle);
+
+    // Noir reste au-dessus des annonces.
+    m_ctx.live->setBlack(true);
+    pump(300);
+    const bool blackOver = brightest(capture(audienceWindow(), {}, &details)) <= kBlackThreshold;
+    m_ctx.live->setBlack(false);
+
+    // Effacer les annonces rend le programme tel qu'il était.
+    m_ctx.live->clearAnnouncements();
+    pump(500);
+    const QImage after = capture(audienceWindow(), {}, &details);
+    const double restored = difference(program, after);
+    const bool titleBack = m_ctx.air->inputs().programTitle == programTitle;
+    // « Effacer tout » les retire aussi.
+    const bool clearedByAll = m_ctx.live->startAnnouncements() && (m_ctx.live->clearAll(), !m_ctx.live->isAnnouncementsOn());
+    m_ctx.live->setTextCleared(false);
+    m_ctx.live->setMediaCleared(false);
+
+    details.insert(QStringLiteral("started"), started);
+    details.insert(QStringLiteral("coversProgram"), covers);
+    details.insert(QStringLiteral("programUnchanged"), programKept);
+    details.insert(QStringLiteral("blackAboveAnnouncements"), blackOver);
+    details.insert(QStringLiteral("differenceAfterClear"), restored);
+    ok = ok && started && covers && programKept && airSaysIt && blackOver && restored < kSameImage * 2 && titleBack && clearedByAll;
+    record(QStringLiteral("Calque des annonces : par-dessus le programme sans le changer, sous le noir, effacé pour rendre le programme intact"),
+           ok, details);
+}
+
+// --- Stabilisation : même composition sur une sortie en 1920 × 1080 et en 1280 × 720 ------------------------------
+
+void SelfTest::stepOutputResolutions()
+{
+    QJsonObject details;
+    const QString audienceId = screenIdMatching(m_options.screenFilter);
+    const QString stageId = screenIdMatching(m_options.stageScreenFilter);
+    if (audienceId.isEmpty() || stageId.isEmpty()) {
+        skip(QStringLiteral("Sortie de l'Assemblée à deux résolutions"), QStringLiteral("il faut deux écrans (virtuels) de résolutions différentes"));
+        return;
+    }
+    const int bible = itemIndexOfKind(QStringLiteral("bible"));
+    bool ok = m_ctx.live->goTo(bible, 0);
+    pump(500);
+    const QImage large = capture(audienceWindow(), QStringLiteral("p5-sortie-ecran-1.png"), &details);
+    const QSize largeSize = audienceWindow() ? audienceWindow()->size() * audienceWindow()->devicePixelRatio() : QSize();
+
+    // L'Assemblée passe sur l'autre écran, de résolution différente, par la configuration des écrans.
+    m_ctx.screenConfig->setRole(audienceId, QStringLiteral("none"));
+    m_ctx.screenConfig->setRole(stageId, QStringLiteral("audience"));
+    ok = ok && m_ctx.screenConfig->apply();
+    ok = ok && waitUntil([this, stageId] { return m_ctx.audienceOutput->isShowing() && m_ctx.audienceOutput->targetScreenId() == stageId; }, 8000);
+    pump(900);
+    const QImage small = capture(audienceWindow(), QStringLiteral("p5-sortie-ecran-2.png"), &details);
+    const QSize smallSize = audienceWindow() ? audienceWindow()->size() * audienceWindow()->devicePixelRatio() : QSize();
+    const double gap = difference(large, small);
+
+    // Retour à la configuration d'avant.
+    const bool restored = m_ctx.screenConfig->restorePrevious()
+        && waitUntil([this, audienceId] { return m_ctx.audienceOutput->isShowing() && m_ctx.audienceOutput->targetScreenId() == audienceId; }, 8000);
+    pump(900);
+
+    details.insert(QStringLiteral("firstOutput"), QStringLiteral("%1 x %2").arg(largeSize.width()).arg(largeSize.height()));
+    details.insert(QStringLiteral("secondOutput"), QStringLiteral("%1 x %2").arg(smallSize.width()).arg(smallSize.height()));
+    details.insert(QStringLiteral("difference"), gap);
+    details.insert(QStringLiteral("restored"), restored);
+    ok = ok && largeSize != smallSize && !large.isNull() && !small.isNull() && brightest(small) > kContentThreshold
+        && gap < kDifferentImage && restored;
+    record(QStringLiteral("Sortie de l'Assemblée à deux résolutions (%1 et %2) : même composition, texte entier, configuration rétablie")
+               .arg(details.value(QStringLiteral("firstOutput")).toString(), details.value(QStringLiteral("secondOutput")).toString()),
+           ok, details);
 }
 
 // --- Critère 5 : noir et sécurité -------------------------------------------------------------
@@ -2179,6 +2378,41 @@ void SelfTest::stepPrepareForRestart()
            { { QStringLiteral("devices"), m_ctx.control->deviceCount() } });
 }
 
+void SelfTest::stepVerifyAfterClose()
+{
+    QJsonObject details;
+    QFile file(QDir(m_options.outputDir).filePath(QStringLiteral("attendu-fermeture.json")));
+    if (!file.open(QIODevice::ReadOnly)) {
+        record(QStringLiteral("Après une fermeture normale : déroulé retrouvé"), false,
+               { { QStringLiteral("error"), QStringLiteral("attendu-fermeture.json introuvable : lancer d'abord la phase « reopen »") } });
+        return;
+    }
+    const QJsonObject expected = QJsonDocument::fromJson(file.readAll()).object();
+    pump(600);
+    const Service &service = m_ctx.document->service();
+    const bool reopened = m_ctx.live->isServiceOpen();
+    const bool identical = service.toJson() == expected.value(QStringLiteral("service")).toObject();
+    QStringList kinds;
+    for (const ServiceItem &item : service.items)
+        kinds << item.kind;
+    const bool everyKind = kinds.contains(QStringLiteral("song")) && kinds.contains(QStringLiteral("bible"))
+        && kinds.contains(QStringLiteral("media")) && kinds.contains(QStringLiteral("announcement"))
+        && kinds.contains(QStringLiteral("presentation")) && kinds.contains(QStringLiteral("countdown"));
+    const bool offered = m_ctx.live->isResumeAvailable() && !m_ctx.live->isOnAir()
+        && m_ctx.live->resumeLabel() == expected.value(QStringLiteral("resumeLabel")).toString();
+    const bool resumed = offered && m_ctx.live->resume() && m_ctx.live->liveItem() == expected.value(QStringLiteral("item")).toInt()
+        && m_ctx.live->liveSlide() == expected.value(QStringLiteral("slide")).toInt();
+    details.insert(QStringLiteral("reopenedAutomatically"), reopened);
+    details.insert(QStringLiteral("identical"), identical);
+    details.insert(QStringLiteral("kinds"), QJsonArray::fromStringList(kinds));
+    details.insert(QStringLiteral("resumeOffered"), offered);
+    details.insert(QStringLiteral("resumedAtSamePosition"), resumed);
+    capture(m_ctx.mainWindow, QStringLiteral("21-regie-apres-fermeture.png"), &details);
+    record(QStringLiteral("Après une fermeture normale puis une relance : même déroulé (chant, passage, médias, annonce, présentation), "
+                          "reprise proposée à la même position"),
+           reopened && identical && everyKind && offered && resumed, details);
+}
+
 void SelfTest::stepVerifyAfterRestart()
 {
     QJsonObject details;
@@ -2231,6 +2465,18 @@ void SelfTest::stepVerifyAfterRestart()
             deviceRole = device.toMap().value(QStringLiteral("role")).toString();
         }
     }
+    // Cette phase se termine par une fermeture normale du programme : la phase « reopen-closed » vérifie
+    // qu'à la relance suivante le déroulé et la position sont là.
+    const QJsonObject afterClose {
+        { QStringLiteral("service"), m_ctx.document->service().toJson() },
+        { QStringLiteral("resumeLabel"), QStringLiteral("%1 — %2").arg(m_ctx.live->liveItemTitle(), m_ctx.live->liveSlideLabel()) },
+        { QStringLiteral("item"), m_ctx.live->liveItem() },
+        { QStringLiteral("slide"), m_ctx.live->liveSlide() },
+    };
+    QFile closeFile(QDir(m_options.outputDir).filePath(QStringLiteral("attendu-fermeture.json")));
+    if (closeFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        closeFile.write(QJsonDocument(afterClose).toJson());
+
     record(QStringLiteral("Après redémarrage : la télécommande jumelée est toujours autorisée, avec son rôle"),
            !deviceName.isEmpty() && deviceRole == QLatin1String("assistant") && m_ctx.control->sessionCount() == 0
                && m_ctx.control->store().openSessionCount() == 0,

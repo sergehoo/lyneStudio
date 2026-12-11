@@ -15,6 +15,9 @@ Item {
     property var safetySlide: ({})
     property bool textCleared: false
     property bool mediaCleared: false
+    // Calque des annonces, par-dessus le programme (sous Sécurité et Noir) ; vide : pas d'annonces.
+    property var announcementSlide: ({})
+    readonly property bool announcing: (announcementSlide.objects || []).length > 0 || announcementSlide.background !== undefined
     property bool showVideo: false
     property real liveSince: 0
     property bool operatorView: false
@@ -100,6 +103,15 @@ Item {
                 back.opacity = 0
                 back.slide = ({})
             }
+        }
+
+        // Annonces : recouvrent le programme sans le modifier ; leur fond vidéo reste immobile.
+        SlideLayer {
+            objectName: "announcementLayer"
+            visible: root.announcing
+            slide: root.announcing ? root.announcementSlide : ({})
+            operatorView: root.operatorView
+            animated: root.animated
         }
 
         // Diapositive de sécurité : recouvre le contenu sans le modifier.

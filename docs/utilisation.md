@@ -51,7 +51,7 @@ Le moniteur de gauche montre **l'image que la sortie vient réellement d'affiche
 
 **Un texte coupé se lit en entier au survol.** Titres longs, noms de médias, références bibliques : quand la place manque, le texte se termine par « … » et le survol l'affiche en entier. Les titres du déroulé, de la bibliothèque et des moniteurs prennent deux lignes avant d'être coupés. Dans une fenêtre basse, l'onglet Médias défile en entier pour que la liste reste visible.
 
-**Une commande grisée dit pourquoi.** Survolez-la : la raison s'affiche en bas de la fenêtre. Cliquez dessus : la raison apparaît en bandeau. Les fonctions qui demandent un matériel que Lyne Studio ne pilote pas (« Muet programme », « Caméra secours ») l'indiquent de la même façon.
+**Une commande grisée dit pourquoi.** Survolez-la : la raison s'affiche en bas de la fenêtre. Cliquez dessus : la raison apparaît en bandeau. Les fonctions qui demandent un matériel que Lyne Studio ne pilote pas (le bouton « Audio · caméra » du groupe Matériel) l'indiquent de la même façon.
 
 ## Les trois repères du direct
 
@@ -255,16 +255,24 @@ Dans la même fenêtre : ce que voit l'orateur — diapositive en cours, suivant
 | Noir | F12 | Écran noir immédiat ; rappuyer restaure exactement l'image |
 | Sécurité | F9 | Diapositive de sécurité aux couleurs du thème ; idem |
 | Effacer texte | Ctrl+T | Retire le texte, garde le fond |
-| Effacer média | — | Retire le média et arrête sa lecture |
-| Effacer tout | Ctrl+Maj+Retour arrière | Vide la sortie ; le déroulé et la position ne changent pas |
+| Effacer média | Ctrl+Maj+M | Retire le média et arrête sa lecture |
+| Annonces › Lancer, puis Suivante | Ctrl+Maj+A | Fait passer les annonces du déroulé en boucle **par-dessus** le programme, sans le changer ; un nouvel appui passe à la suivante |
+| Effacer annonces | Ctrl+Alt+A | Retire le calque des annonces : le programme revient tel qu'il était |
+| Effacer tout | Ctrl+Maj+Retour arrière | Vide la sortie (texte, média, annonces) ; le déroulé et la position ne changent pas |
 | Lecture / pause du média | Ctrl+Espace | Sur le média au programme |
 | Mode répétition | Ctrl+R | Les diapositives défilent en régie **sans atteindre la sortie publique** |
 
 Sur macOS, Ctrl correspond à ⌘. Tous les raccourcis se modifient dans **Aide › Raccourcis clavier…** ; un doublon est refusé avec le nom de l'action qui l'utilise déjà.
 
+**Le clavier revient à la régie.** Un champ de saisie (recherche, titre, notes…) garde le clavier tant qu'on clique dans sa zone. Un clic dans une autre zone — le déroulé, les moniteurs, la barre de commande — rend le clavier à la régie : → passe alors à la diapositive suivante au lieu de déplacer le curseur du champ.
+
+**Les calques du programme**, de bas en haut : le média de fond, le texte de la diapositive, les annonces, puis la diapositive de sécurité et le noir. Chacun s'efface sans toucher aux autres ni au déroulé ; « Effacer tout » retire texte, média et annonces et lève Noir et Sécurité.
+
+**Annonces.** « Annonces › Lancer » fait passer les éléments « annonce » visibles du déroulé, l'un après l'autre et en boucle, par-dessus ce qui est au programme. Chacun reste la durée de son élément (de 3 à 120 secondes), sinon 8 secondes. Le pointeur ne bouge pas : « Suivant » continue d'avancer dans le déroulé dessous. Le moniteur du programme affiche « ANNONCES ». Une annonce retouchée est montrée retouchée ; masquée ou retirée, la boucle passe à la suivante, et s'il n'en reste plus le calque s'efface de lui-même. Le fond vidéo d'une annonce y reste immobile.
+
 Une vidéo ou un son démarre à l'envoi au programme. Un **média introuvable** est signalé par un bandeau rouge et dans le déroulé ; la diapositive s'affiche sans lui et l'application continue. « Relier » dans la bibliothèque de médias permet d'indiquer où se trouve le fichier.
 
-Les boutons **Muet programme** et **Caméra secours** sont grisés : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio. Ils le disent au survol et au clic.
+Le bouton **Audio · caméra** (groupe Matériel, non piloté) est grisé : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio — ni « muet programme », ni « caméra de secours ». Il le dit au survol et au clic.
 
 ## Télécommande
 

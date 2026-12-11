@@ -244,6 +244,7 @@ QString LocalControlServer::requiredScope(const QString &command)
         { QStringLiteral("output.clear_text"), QStringLiteral("output.clear") },
         { QStringLiteral("output.clear_media"), QStringLiteral("output.clear") },
         { QStringLiteral("output.clear_all"), QStringLiteral("output.clear") },
+        { QStringLiteral("output.clear_announcements"), QStringLiteral("output.clear") },
         { QStringLiteral("media.play"), QStringLiteral("media.control") },
         { QStringLiteral("media.pause"), QStringLiteral("media.control") },
         { QStringLiteral("media.stop"), QStringLiteral("media.control") },
@@ -1518,6 +1519,10 @@ bool LocalControlServer::executeCommand(const QString &name, const QJsonObject &
         m_live->clearAll();
         return true;
     }
+    if (name == QLatin1String("output.clear_announcements")) {
+        m_live->clearAnnouncements();
+        return true;
+    }
     return fail("unknown_command", tr("commande inconnue"));
 }
 
@@ -1569,6 +1574,7 @@ QJsonObject LocalControlServer::fullState() const
         { QStringLiteral("safety"), live.value(QStringLiteral("safety")) },
         { QStringLiteral("text_cleared"), live.value(QStringLiteral("textCleared")) },
         { QStringLiteral("media_cleared"), live.value(QStringLiteral("mediaCleared")) },
+        { QStringLiteral("announcements"), live.value(QStringLiteral("announcements")) },
         { QStringLiteral("media"), QJsonObject {
             { QStringLiteral("loaded"), m_media && m_media->isLoaded() },
             { QStringLiteral("state"), m_media ? m_media->stateName() : QStringLiteral("stopped") },
@@ -1586,7 +1592,7 @@ QJsonObject LocalControlServer::stateFor(const QStringList &scopes) const
             state.remove(QLatin1String(key));
     }
     if (!scopes.contains(QStringLiteral("outputs.read"))) {
-        for (const char *key : { "black", "safety", "text_cleared", "media_cleared", "media", "room", "room_screen", "stream" })
+        for (const char *key : { "black", "safety", "text_cleared", "media_cleared", "announcements", "media", "room", "room_screen", "stream" })
             state.remove(QLatin1String(key));
     }
     return state;

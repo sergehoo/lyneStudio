@@ -163,7 +163,7 @@ Chaque commande exige une capacité. Un rôle n'est qu'un jeu de capacités par 
 | `output.black` | `output.black` | | oui | oui |
 | `output.safety` | `output.safety` | | oui | oui |
 | `show.jump` | `show.start`, `show.goto` | | | oui |
-| `output.clear` | `output.clear_text`, `output.clear_media`, `output.clear_all` | | | oui |
+| `output.clear` | `output.clear_text`, `output.clear_media`, `output.clear_announcements`, `output.clear_all` | | | oui |
 | `media.control` | `media.play`, `media.pause`, `media.stop` | | | oui |
 
 Aucune capacité ne touche à l'administration du poste (écrans, certificat, appareils jumelés). Le contrôle est fait par le poste, quoi qu'affiche la télécommande. Sans `show.read` ou `outputs.read`, les champs correspondants ne sont pas envoyés.
@@ -215,7 +215,8 @@ Un client n'affiche « réussi » que sur `applied`. Sans réponse, le sort de l
 | `output.safety` | `on` | Diapositive de sécurité | `no_service` |
 | `output.clear_text` | `on` | Efface le calque texte | `no_service` |
 | `output.clear_media` | `on` | Efface le média | `no_service` |
-| `output.clear_all` | — | Efface texte et média, lève noir et sécurité | `no_service` |
+| `output.clear_announcements` | — | Retire le calque des annonces ; le programme revient tel qu'il était | `no_service` |
+| `output.clear_all` | — | Efface texte, média et annonces, lève noir et sécurité | `no_service` |
 | `media.play`, `media.pause`, `media.stop` | — | Lecture du média à l'antenne | `no_media` |
 
 Les commandes d'audio, de caméras et de diffusion n'existent pas encore ; elles n'apparaîtront que lorsqu'un adaptateur compatible et une capacité seront actifs.
@@ -251,6 +252,7 @@ Après l'ouverture de session, le poste envoie `state.snapshot`, puis `state.cha
     "safety": false,
     "text_cleared": false,
     "media_cleared": false,
+    "announcements": false,
     "media": { "loaded": false, "state": "stopped", "name": "" }
   }
 }
@@ -266,6 +268,8 @@ Après l'ouverture de session, le poste envoie `state.snapshot`, puis `state.cha
 | `rehearsal` | Répétition : les sorties publiques ne bougent pas |
 | `program` | Au programme, mais la sortie de l'Assemblée ne l'affiche pas (voir `room`) |
 | `live` | Au programme **et** affiché : le moteur du poste a confirmé l'image sur l'écran demandé |
+
+`announcements` dit si le calque des annonces passe par-dessus le programme (il est réservé, comme `black`, `safety` et les effacements, aux appareils qui ont la capacité `outputs.read`).
 
 `room` vaut `closed`, `opening` (sortie demandée, image pas encore confirmée), `showing` ou `lost` (écran déconnecté) ; `room_screen` nomme l'écran. `stream` est l'état de la diffusion en ligne lu auprès de l'encodeur (`unlinked`, `failed`, `unknown`, `idle`, `live`), sans rapport avec la projection. `room`, `room_screen` et `stream` ne sont envoyés qu'aux appareils qui ont la capacité `outputs.read`. Un client n'écrit « en direct » que sur `program_state: "live"` ; si le champ est absent ou inconnu, il s'en tient à « au programme ».
 

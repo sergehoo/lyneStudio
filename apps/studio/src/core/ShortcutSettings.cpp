@@ -28,6 +28,9 @@ ShortcutSettings::ShortcutSettings(Library *library, QObject *parent)
     add("sendLive", tr("Envoyer la sélection en direct"), "Ctrl+Return");
     add("rehearsal", tr("Mode répétition"), "Ctrl+R");
     add("clearText", tr("Effacer le calque texte"), "Ctrl+T");
+    add("clearMedia", tr("Effacer le calque média"), "Ctrl+Shift+M");
+    add("announcements", tr("Lancer les annonces, puis annonce suivante"), "Ctrl+Shift+A");
+    add("clearAnnouncements", tr("Effacer les annonces"), "Ctrl+Alt+A");
     add("clearAll", tr("Effacer tout"), "Ctrl+Shift+Backspace");
     add("playPause", tr("Lecture / pause du média"), "Ctrl+Space");
 }

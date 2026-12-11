@@ -56,7 +56,7 @@ Rectangle {
 
         Flow {
             Layout.fillWidth: true
-            spacing: 18
+            spacing: 14
 
             // --- Enchaîner ------------------------------------------------------------
             Group {
@@ -107,6 +107,7 @@ Rectangle {
                     disabledReason: qsTr("Aucun service ouvert")
                     onClicked: Live.rehearsal = !Live.rehearsal
                 }
+
             }
 
             // --- Média à l'antenne -----------------------------------------------------
@@ -226,11 +227,39 @@ Rectangle {
                 LButton {
                     objectName: "clearMediaButton"
                     text: qsTr("Média")
-                    hint: qsTr("Masque l'image ou la vidéo au programme ; le texte reste")
+                    hint: qsTr("Masque l'image ou la vidéo au programme ; le texte reste (%1)").arg(Shortcuts.labels.clearMedia)
                     active: Live.mediaCleared
                     enabled: Live.onAir
                     disabledReason: qsTr("Rien au programme")
                     onClicked: Live.setMediaCleared(!Live.mediaCleared)
+                }
+
+                LButton {
+                    objectName: "clearAnnouncementsButton"
+                    text: qsTr("Annonces")
+                    hint: qsTr("Retire le calque des annonces : le programme revient tel qu'il était (%1)").arg(Shortcuts.labels.clearAnnouncements)
+                    enabled: Live.announcementsOn
+                    disabledReason: qsTr("Aucune annonce à l'antenne : lancez-les avec « Annonces › Lancer »")
+                    onClicked: Live.clearAnnouncements()
+                }
+            }
+
+            // --- Annonces : en boucle par-dessus le programme, sans le changer ---------------
+            Group {
+                label: qsTr("Annonces")
+                tone: Live.announcementsOn ? Theme.preview : Theme.textDim
+
+                LButton {
+                    objectName: "announcementsButton"
+                    text: Live.announcementsOn ? qsTr("Suivante ▶") : qsTr("Lancer ▶")
+                    hint: Live.announcementsOn
+                          ? qsTr("Annonces à l'antenne : %1. Passe à la suivante (%2) ; « Effacer › Annonces » rend le programme.").arg(Live.announcementLabel).arg(Shortcuts.labels.announcements)
+                          : qsTr("Fait passer les %n annonce(s) du déroulé en boucle par-dessus le programme, sans le changer (%1)", "", Live.announcementCount).arg(Shortcuts.labels.announcements)
+                    active: Live.announcementsOn
+                    accent: Theme.preview
+                    enabled: Live.announcementCount > 0
+                    disabledReason: qsTr("Aucune annonce visible dans le déroulé : ajoutez-en depuis la bibliothèque (onglet Annonces)")
+                    onClicked: Live.startAnnouncements()
                 }
             }
 
@@ -255,18 +284,12 @@ Rectangle {
             Group {
                 label: qsTr("Matériel (non piloté)")
 
+                // Un seul bouton pour tout le matériel non piloté : il dit ce qui manque, sans prendre la place du direct.
                 LButton {
-                    objectName: "muteProgramButton"
-                    text: qsTr("Muet programme")
+                    objectName: "hardwareButton"
+                    text: qsTr("Audio · caméra")
                     enabled: false
-                    disabledReason: qsTr("Non pris en charge : aucune console audio ni aucun encodeur n'est piloté par Lyne Studio. Le volume du média se règle dans « Média au programme ».")
-                }
-
-                LButton {
-                    objectName: "backupCameraButton"
-                    text: qsTr("Caméra secours")
-                    enabled: false
-                    disabledReason: qsTr("Non pris en charge : aucun commutateur vidéo n'est piloté par Lyne Studio.")
+                    disabledReason: qsTr("Non pris en charge : aucune console audio, aucun encodeur ni aucun commutateur vidéo n'est piloté par Lyne Studio (pas de « muet programme », pas de « caméra de secours »). Le volume du média se règle dans « Média au programme ».")
                 }
             }
         }

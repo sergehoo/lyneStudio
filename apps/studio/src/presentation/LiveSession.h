@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QTimer>
 #include <QVariantMap>
 
 namespace lyne {
@@ -63,6 +64,11 @@ class LiveSession : public QObject
     Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
     Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
     Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
+    // Calque des annonces : les annonces du service, l'une après l'autre en boucle, par-dessus le programme.
+    Q_PROPERTY(bool announcementsOn READ isAnnouncementsOn NOTIFY changed)
+    Q_PROPERTY(QVariantMap announcementSlide READ announcementSlide NOTIFY changed)
+    Q_PROPERTY(QString announcementLabel READ announcementLabel NOTIFY changed)
+    Q_PROPERTY(int announcementCount READ announcementCount NOTIFY changed)
 
     Q_PROPERTY(int selectedItem READ selectedItem NOTIFY changed)
     Q_PROPERTY(int selectedSlide READ selectedSlide NOTIFY changed)
@@ -148,6 +154,21 @@ public:
     Q_INVOKABLE void clearAll();
     void setRehearsal(bool on);
 
+    // --- Calque des annonces ------------------------------------------------------------
+    // Les diapositives des éléments « annonce » visibles du déroulé passent l'une après l'autre, en boucle,
+    // par-dessus le programme, sans le changer ni déplacer le pointeur ; Noir et Sécurité restent au-dessus.
+    // Chacune reste la durée de son élément (entre 3 et 120 s), sinon kAnnouncementSeconds.
+    // « Effacer annonces » (ou « Effacer tout ») rend le programme tel qu'il était.
+    static constexpr int kAnnouncementSeconds = 8;
+    bool isAnnouncementsOn() const { return m_announcementsOn; }
+    QVariantMap announcementSlide() const;
+    QString announcementLabel() const;
+    int announcementCount() const { return int(announcementSequence().size()); }
+    // Lance la boucle, ou passe à l'annonce suivante si elle tourne déjà. Faux s'il n'y a aucune annonce.
+    Q_INVOKABLE bool startAnnouncements();
+    Q_INVOKABLE void nextAnnouncement();
+    Q_INVOKABLE void clearAnnouncements();
+
     // --- Sélection ----------------------------------------------------------------------
     Q_INVOKABLE void selectItem(int item);
     Q_INVOKABLE void selectSlide(int item, int slide);
@@ -186,6 +207,9 @@ private:
     void rebuildModels();
     void updateMedia();
     void persistSession();
+    QList<Position> announcementSequence() const;
+    void showAnnouncement(const Position &position);
+    void followAnnouncements();
     QVariantMap resolveAt(const Position &position) const;
     MediaAsset lookupMedia(const QString &mediaId) const;
     void notify();
@@ -225,6 +249,12 @@ private:
     bool m_textCleared = false;
     bool m_mediaCleared = false;
     bool m_autoplayPending = false;
+
+    bool m_announcementsOn = false;
+    QString m_announcementItemId;
+    QString m_announcementSlideId;
+    QVariantMap m_announcementResolved;
+    QTimer m_announcementTimer;
 };
 
 } // namespace lyne

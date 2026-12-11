@@ -429,6 +429,69 @@ private slots:
         QVERIFY(m_live->safetySlide().value("objects").toList().size() >= 1);
     }
 
+    void announcementsPlayOverTheProgramWithoutChangingIt()
+    {
+        buildService();
+        // Une annonce masquée ne passe pas : rien à lancer.
+        QCOMPARE(m_live->announcementCount(), 0);
+        QVERIFY(!m_live->startAnnouncements());
+        QVERIFY(!m_live->isAnnouncementsOn());
+
+        ServiceItem meal = SlideBuilder::announcementItem("Repas commun", "Après le culte, salle du bas");
+        meal.durationSec = 3;
+        QCOMPARE(m_document->addItem(meal), 7);
+        QCOMPARE(m_document->addItem(SlideBuilder::announcementItem("Chorale", "Répétition jeudi")), 8);
+        QCOMPARE(m_live->announcementCount(), 2);
+
+        QVERIFY(m_live->goTo(1, 2));
+        const QVariantMap program = m_live->programSlide();
+        QVERIFY(m_live->startAnnouncements());
+        QVERIFY(m_live->isAnnouncementsOn());
+        QVERIFY(m_live->announcementSlide().value("plainText").toString().contains("Repas commun"));
+        QCOMPARE(m_live->announcementLabel(), QString("Repas commun · 1/2"));
+        // Le programme et le pointeur ne bougent pas.
+        QCOMPARE(m_live->programSlide(), program);
+        QCOMPARE(m_live->liveItem(), 1);
+        QCOMPARE(m_live->liveSlide(), 2);
+        QVERIFY(m_live->snapshot().value("announcements").toBool());
+
+        // Chaque annonce reste la durée de son élément, puis la suivante vient, en boucle.
+        QTRY_COMPARE_WITH_TIMEOUT(m_live->announcementLabel(), QString("Chorale · 2/2"), 4500);
+        m_live->nextAnnouncement();
+        QCOMPARE(m_live->announcementLabel(), QString("Repas commun · 1/2"));
+        QVERIFY(m_live->startAnnouncements());                                  // déjà lancées : annonce suivante
+        QCOMPARE(m_live->announcementLabel(), QString("Chorale · 2/2"));
+
+        // Le programme continue dessous ; Noir et Sécurité restent indépendants.
+        QVERIFY(m_live->next());
+        QCOMPARE(m_live->liveSlide(), 3);
+        QVERIFY(m_live->isAnnouncementsOn());
+        m_live->setBlack(true);
+        QVERIFY(m_live->isAnnouncementsOn());
+        m_live->setBlack(false);
+
+        // L'annonce affichée suit ses retouches ; masquée ou retirée, la boucle passe à la suivante.
+        ServiceItem choir = m_document->service().items.at(8);
+        choir.slides = SlideBuilder::announcementItem("Chorale", "Répétition vendredi").slides;
+        QVERIFY(m_document->updateItem(8, choir));
+        QVERIFY(m_live->announcementSlide().value("plainText").toString().contains("vendredi"));
+        QVERIFY(m_document->setItemHidden(8, true));
+        QCOMPARE(m_live->announcementLabel(), QString("Repas commun · 1/1"));
+        QVERIFY(m_document->removeItem(7));
+        QVERIFY(!m_live->isAnnouncementsOn());                                   // plus aucune annonce : calque retiré
+        QVERIFY(m_live->announcementSlide().isEmpty());
+
+        // « Effacer annonces » et « Effacer tout » rendent le programme tel qu'il était.
+        QVERIFY(m_document->setItemHidden(7, false));
+        QVERIFY(m_live->startAnnouncements());
+        m_live->clearAnnouncements();
+        QVERIFY(!m_live->isAnnouncementsOn());
+        QVERIFY(m_live->startAnnouncements());
+        m_live->clearAll();
+        QVERIFY(!m_live->isAnnouncementsOn());
+        QCOMPARE(m_live->liveSlide(), 3);
+    }
+
     void rehearsalNeverReachesThePublicOutputs()
     {
         buildService();

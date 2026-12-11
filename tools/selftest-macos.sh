@@ -127,6 +127,9 @@ if grep -q "ARRÊT BRUTAL" "$RESTART/prepare.log"; then
 fi
 "$APP" --selftest "$RESTART" --selftest-phase reopen > "$RESTART/reopen.log" 2>&1
 STATUS_REOPEN=$?
+# La phase « reopen » se termine par une fermeture normale : à la relance, le déroulé et la position sont là.
+"$APP" --selftest "$RESTART" --selftest-phase reopen-closed > "$RESTART/reopen-closed.log" 2>&1
+STATUS_REOPEN_CLOSED=$?
 
 # --- Parcours de la régie par de vrais clics, dans sa propre bibliothèque --------------
 # Pendant cette phase, la fenêtre d'essai écarte la souris et le clavier réels : seuls comptent
@@ -138,7 +141,7 @@ mkdir -p "$INTERFACE"
 STATUS_INTERFACE=$?
 
 echo
-grep -hE "^\[(OK|ÉCHEC|NON ESSAYÉ)\]|essais," "$LOG" "$RESTART/prepare.log" "$RESTART/reopen.log" "$INTERFACE/interface.log"
+grep -hE "^\[(OK|ÉCHEC|NON ESSAYÉ)\]|essais," "$LOG" "$RESTART/prepare.log" "$RESTART/reopen.log" "$RESTART/reopen-closed.log" "$INTERFACE/interface.log"
 echo "Captures et rapports : $OUT"
 
-[ "$STATUS_MAIN" -eq 0 ] && [ "$STATUS_PREPARE" -eq 0 ] && [ "$STATUS_REOPEN" -eq 0 ] && [ "$STATUS_INTERFACE" -eq 0 ]
+[ "$STATUS_MAIN" -eq 0 ] && [ "$STATUS_PREPARE" -eq 0 ] && [ "$STATUS_REOPEN" -eq 0 ] && [ "$STATUS_REOPEN_CLOSED" -eq 0 ] && [ "$STATUS_INTERFACE" -eq 0 ]

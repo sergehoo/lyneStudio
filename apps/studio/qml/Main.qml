@@ -161,6 +161,13 @@ ApplicationWindow {
         }
     }
 
+    // Le clavier de la régie : il revient ici dès qu'on clique hors d'un champ de saisie (KeyboardHome),
+    // pour que les raccourcis du direct agissent.
+    Item {
+        objectName: "keyboardHome"
+        focus: true
+    }
+
     // --- Raccourcis de régie, personnalisables (Aide > Raccourcis) --------------------
     Shortcut { sequences: [Shortcuts.sequences.next, Shortcuts.sequences.nextAlt]; context: Qt.ApplicationShortcut; onActivated: Live.next() }
     Shortcut { sequences: [Shortcuts.sequences.previous, Shortcuts.sequences.previousAlt]; context: Qt.ApplicationShortcut; onActivated: Live.previous() }
@@ -170,6 +177,9 @@ ApplicationWindow {
     Shortcut { sequence: Shortcuts.sequences.rehearsal; context: Qt.ApplicationShortcut; onActivated: Live.rehearsal = !Live.rehearsal }
     Shortcut { sequence: Shortcuts.sequences.clearText; context: Qt.ApplicationShortcut; onActivated: Live.setTextCleared(!Live.textCleared) }
     Shortcut { sequence: Shortcuts.sequences.clearAll; context: Qt.ApplicationShortcut; onActivated: Live.clearAll() }
+    Shortcut { sequence: Shortcuts.sequences.clearMedia; context: Qt.ApplicationShortcut; onActivated: Live.setMediaCleared(!Live.mediaCleared) }
+    Shortcut { sequence: Shortcuts.sequences.announcements; context: Qt.ApplicationShortcut; onActivated: Live.startAnnouncements() }
+    Shortcut { sequence: Shortcuts.sequences.clearAnnouncements; context: Qt.ApplicationShortcut; onActivated: Live.clearAnnouncements() }
     Shortcut {
         sequence: Shortcuts.sequences.playPause
         context: Qt.ApplicationShortcut

@@ -17,6 +17,7 @@ Item {
         spacing: 8
 
         LField {
+            objectName: "songSearch"
             Layout.fillWidth: true
             placeholderText: qsTr("Titre, auteur ou paroles…")
             onTextChanged: Studio.songSearch = text

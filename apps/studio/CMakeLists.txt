@@ -108,6 +108,8 @@ set(LYNE_CORE_SOURCES
     src/content/OfficeRenderer.cpp
     src/app/PresentationImporter.h
     src/app/PresentationImporter.cpp
+    src/app/KeyboardHome.cpp
+    src/app/KeyboardHome.h
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h

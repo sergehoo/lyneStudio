@@ -9,6 +9,8 @@
 #include <QDateTime>
 #include <QUrl>
 
+#include <algorithm>
+
 namespace lyne {
 
 namespace {
@@ -34,6 +36,8 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
     , m_programResolved(SlideResolver::empty())
 {
     connect(m_document, &ServiceDocument::changed, this, &LiveSession::refreshAfterDocumentChange);
+    m_announcementTimer.setSingleShot(true);
+    connect(&m_announcementTimer, &QTimer::timeout, this, &LiveSession::nextAnnouncement);
     connect(m_library, &Library::themesChanged, this, &LiveSession::refreshAfterDocumentChange);
     connect(m_library, &Library::mediaChanged, this, &LiveSession::refreshAfterDocumentChange);
 
@@ -49,6 +53,8 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
         m_programSince = 0;
         m_lastPointer = {};
         m_rehearsal = m_black = m_safety = m_textCleared = m_mediaCleared = false;
+        m_announcementsOn = false;
+        m_announcementTimer.stop();
 
         // Reprise : si ce service était à l'antenne lors de la dernière
         // fermeture, on retient la position pour la proposer à l'opérateur.
@@ -570,9 +576,119 @@ void LiveSession::clearAll()
     m_mediaCleared = true;
     m_black = false;
     m_safety = false;
+    m_announcementsOn = false;
+    m_announcementTimer.stop();
     logInfo(kCategory, tr("Effacer tout : sortie vidée, déroulé et position conservés."));
     updateMedia();
     notify();
+}
+
+// --- Calque des annonces ------------------------------------------------------------------
+
+QList<LiveSession::Position> LiveSession::announcementSequence() const
+{
+    QList<Position> positions;
+    const auto &items = service().items;
+    for (int i = 0; i < items.size(); ++i) {
+        const ServiceItem &item = items.at(i);
+        if (item.hidden || item.kind != QLatin1String("announcement"))
+            continue;
+        for (int s = 0; s < item.slides.size(); ++s)
+            positions.append({ i, s });
+    }
+    return positions;
+}
+
+QVariantMap LiveSession::announcementSlide() const
+{
+    return m_announcementsOn ? m_announcementResolved : QVariantMap();
+}
+
+QString LiveSession::announcementLabel() const
+{
+    if (!m_announcementsOn)
+        return {};
+    const QList<Position> all = announcementSequence();
+    const Position current = positionOf(m_announcementItemId, m_announcementSlideId);
+    const qsizetype index = all.indexOf(current);
+    const QString title = current.isValid() ? service().items.at(current.item).title : QString();
+    return tr("%1 · %2/%3").arg(title).arg(index + 1).arg(all.size());
+}
+
+void LiveSession::showAnnouncement(const Position &position)
+{
+    const ServiceItem &item = service().items.at(position.item);
+    m_announcementItemId = item.id;
+    m_announcementSlideId = item.slides.at(position.slide).id;
+    m_announcementResolved = resolveAt(position);
+    const int seconds = item.durationSec >= 3 && item.durationSec <= 120 ? item.durationSec : kAnnouncementSeconds;
+    m_announcementTimer.start(seconds * 1000);
+}
+
+bool LiveSession::startAnnouncements()
+{
+    if (m_announcementsOn) {
+        nextAnnouncement();
+        return true;
+    }
+    const QList<Position> all = announcementSequence();
+    if (all.isEmpty()) {
+        logWarning(kCategory, tr("Aucune annonce dans le déroulé : rien à lancer."));
+        return false;
+    }
+    m_announcementsOn = true;
+    showAnnouncement(all.constFirst());
+    logInfo(kCategory, tr("Annonces lancées par-dessus le programme : %n annonce(s) en boucle.", "", int(all.size())));
+    notify();
+    return true;
+}
+
+void LiveSession::nextAnnouncement()
+{
+    if (!m_announcementsOn)
+        return;
+    const QList<Position> all = announcementSequence();
+    if (all.isEmpty()) {
+        clearAnnouncements();
+        return;
+    }
+    const qsizetype index = all.indexOf(positionOf(m_announcementItemId, m_announcementSlideId));
+    showAnnouncement(all.at((index + 1) % all.size()));
+    notify();
+}
+
+void LiveSession::clearAnnouncements()
+{
+    if (!m_announcementsOn)
+        return;
+    m_announcementsOn = false;
+    m_announcementTimer.stop();
+    m_announcementResolved.clear();
+    logInfo(kCategory, tr("Annonces effacées : le programme est rendu tel qu'il était."));
+    notify();
+}
+
+void LiveSession::followAnnouncements()
+{
+    // Le déroulé a changé : l'annonce affichée suit ses retouches ; retirée, masquée ou changée de nature,
+    // la boucle passe à la première annonce restante, ou s'arrête s'il n'y en a plus.
+    if (!m_announcementsOn)
+        return;
+    const QList<Position> all = announcementSequence();
+    const Position current = positionOf(m_announcementItemId, m_announcementSlideId);
+    if (all.isEmpty()) {
+        m_announcementsOn = false;
+        m_announcementTimer.stop();
+        m_announcementResolved.clear();
+        logWarning(kCategory, tr("Plus aucune annonce dans le déroulé : calque des annonces effacé."));
+    } else if (all.contains(current)) {
+        m_announcementResolved = resolveAt(current);
+    } else {
+        // Diapositive remplacée dans la même annonce : on y reste ; sinon, première annonce restante.
+        const int item = service().indexOfItem(m_announcementItemId);
+        const auto sameItem = std::find_if(all.cbegin(), all.cend(), [item](const Position &p) { return p.item == item; });
+        showAnnouncement(sameItem != all.cend() ? *sameItem : all.constFirst());
+    }
 }
 
 void LiveSession::setRehearsal(bool on)
@@ -733,6 +849,7 @@ void LiveSession::refreshAfterDocumentChange()
     }
 
     updateMedia();
+    followAnnouncements();
     rebuildModels();
     notify();
 }
@@ -835,6 +952,8 @@ QJsonObject LiveSession::snapshot() const
         { QStringLiteral("safety"), m_safety },
         { QStringLiteral("textCleared"), m_textCleared },
         { QStringLiteral("mediaCleared"), m_mediaCleared },
+        { QStringLiteral("announcements"), m_announcementsOn },
+        { QStringLiteral("announcementLabel"), announcementLabel() },
         { QStringLiteral("rundown"), rundownArray },
     };
 }

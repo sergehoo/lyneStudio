@@ -70,6 +70,9 @@ Panel {
             flags.push({ label: qsTr("TEXTE EFFACÉ"), tone: Theme.textDim })
         if (Live.mediaCleared)
             flags.push({ label: qsTr("MÉDIA EFFACÉ"), tone: Theme.textDim })
+        // Les annonces recouvrent le programme : le titre dit ce qui est dessous, l'étiquette ce qui se voit.
+        if (Live.announcementsOn)
+            flags.push({ label: qsTr("ANNONCES"), tone: Theme.preview })
         return flags
     }
 
@@ -295,6 +298,7 @@ Panel {
                     safetySlide: Live.safetySlide
                     textCleared: Live.textCleared
                     mediaCleared: !Live.rehearsal && (Live.mediaCleared || Live.mediaEnded)
+                    announcementSlide: Live.rehearsal ? ({}) : Live.announcementSlide
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     showVideo: !Live.rehearsal
                     operatorView: true
