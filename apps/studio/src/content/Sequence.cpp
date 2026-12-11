@@ -110,7 +110,8 @@ QJsonObject clipToJson(const SequenceClip &clip)
         { QStringLiteral("id"), clip.id }, { QStringLiteral("kind"), clip.kind },
         { QStringLiteral("start"), clip.start }, { QStringLiteral("duration"), clip.duration }, { QStringLiteral("in"), clip.in },
         { QStringLiteral("x"), clip.x }, { QStringLiteral("y"), clip.y }, { QStringLiteral("w"), clip.w }, { QStringLiteral("h"), clip.h },
-        { QStringLiteral("fit"), clip.fit }, { QStringLiteral("opacity"), clip.opacity }, { QStringLiteral("scale"), clip.scale },
+        { QStringLiteral("fit"), clip.fit }, { QStringLiteral("zoom"), clip.zoom }, { QStringLiteral("focusX"), clip.focusX },
+        { QStringLiteral("focusY"), clip.focusY }, { QStringLiteral("opacity"), clip.opacity }, { QStringLiteral("scale"), clip.scale },
         { QStringLiteral("volume"), clip.volume }, { QStringLiteral("fadeIn"), clip.fadeIn }, { QStringLiteral("fadeOut"), clip.fadeOut },
         { QStringLiteral("loop"), clip.loop },
     };
@@ -137,10 +138,12 @@ SequenceClip clipFromJson(const QJsonObject &object)
     clip.in = qMax<qint64>(0, object.value(QStringLiteral("in")).toInteger());
     clip.mediaId = object.value(QStringLiteral("mediaId")).toString();
     clip.text = object.value(QStringLiteral("text")).toString();
-    clip.style = defaultStyle(clip.kind);
-    const QJsonObject style = object.value(QStringLiteral("style")).toObject();
-    for (auto it = style.constBegin(); it != style.constEnd(); ++it)
-        clip.style.insert(it.key(), it.value());
+    if (clip.isTextual()) {
+        clip.style = defaultStyle(clip.kind);
+        const QJsonObject style = object.value(QStringLiteral("style")).toObject();
+        for (auto it = style.constBegin(); it != style.constEnd(); ++it)
+            clip.style.insert(it.key(), it.value());
+    }
     defaultFrame(clip);
     clip.x = object.value(QStringLiteral("x")).toDouble(clip.x);
     clip.y = object.value(QStringLiteral("y")).toDouble(clip.y);
@@ -148,6 +151,9 @@ SequenceClip clipFromJson(const QJsonObject &object)
     clip.h = qBound(0.01, object.value(QStringLiteral("h")).toDouble(clip.h), 4.0);
     const QString fit = object.value(QStringLiteral("fit")).toString(QStringLiteral("contain"));
     clip.fit = (fit == QLatin1String("cover") || fit == QLatin1String("stretch")) ? fit : QStringLiteral("contain");
+    clip.zoom = qBound(1.0, object.value(QStringLiteral("zoom")).toDouble(1.0), 4.0);
+    clip.focusX = qBound(0.0, object.value(QStringLiteral("focusX")).toDouble(0.5), 1.0);
+    clip.focusY = qBound(0.0, object.value(QStringLiteral("focusY")).toDouble(0.5), 1.0);
     clip.opacity = qBound(0.0, object.value(QStringLiteral("opacity")).toDouble(1.0), 1.0);
     clip.scale = qBound(0.05, object.value(QStringLiteral("scale")).toDouble(1.0), 10.0);
     clip.volume = qBound(0.0, object.value(QStringLiteral("volume")).toDouble(1.0), 1.0);
@@ -654,7 +660,13 @@ bool setClipValue(Sequence &sequence, const QString &clipId, const QString &fiel
         if (fit != QLatin1String("contain") && fit != QLatin1String("cover") && fit != QLatin1String("stretch"))
             return fail(error, tr("Mise à l'échelle inconnue : %1.").arg(fit));
         clip->fit = fit;
-    } else if (field == QLatin1String("fadeIn"))
+    } else if (field == QLatin1String("zoom"))
+        clip->zoom = qBound(1.0, value.toDouble(), 4.0);
+    else if (field == QLatin1String("focusX"))
+        clip->focusX = qBound(0.0, value.toDouble(), 1.0);
+    else if (field == QLatin1String("focusY"))
+        clip->focusY = qBound(0.0, value.toDouble(), 1.0);
+    else if (field == QLatin1String("fadeIn"))
         clip->fadeIn = qBound<qint64>(0, value.toLongLong(), clip->duration);
     else if (field == QLatin1String("fadeOut"))
         clip->fadeOut = qBound<qint64>(0, value.toLongLong(), clip->duration);
@@ -783,6 +795,9 @@ QVariantList layersAt(const Sequence &sequence, qint64 t, const SequenceMediaLoo
                 { QStringLiteral("opacity"), qBound(0.0, valueAt(clip, QStringLiteral("opacity"), local), 1.0) * fade },
                 { QStringLiteral("volume"), audible ? qBound(0.0, valueAt(clip, QStringLiteral("volume"), local), 1.0) * fade : 0.0 },
                 { QStringLiteral("fit"), clip.fit },
+                { QStringLiteral("zoom"), clip.zoom },
+                { QStringLiteral("focusX"), clip.focusX },
+                { QStringLiteral("focusY"), clip.focusY },
                 { QStringLiteral("visible"), visible },
                 { QStringLiteral("audible"), audible },
                 { QStringLiteral("mediaTime"), mediaTime },

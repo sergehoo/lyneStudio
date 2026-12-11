@@ -17,6 +17,7 @@
 #include "core/VariantListModel.h"
 #include "app/AirStatus.h"
 #include "app/KeyboardHome.h"
+#include "media/MediaWaveform.h"
 #include "presentation/SequencePlayer.h"
 #include "app/PresentationImporter.h"
 #include "data/Library.h"
@@ -352,6 +353,7 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);  // le moteur en devient propriétaire
     // Vignettes des vidéos, gardées à côté de la bibliothèque du poste.
     engine.addImageProvider(QStringLiteral("poster"), new MediaPosterProvider(dataDir + QStringLiteral("/vignettes")));
+    engine.addImageProvider(QStringLiteral("waveform"), new MediaWaveformProvider);
     CommandHelp commandHelp;
 
     const char *uri = "Lyne.Backend";

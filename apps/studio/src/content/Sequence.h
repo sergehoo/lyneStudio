@@ -34,6 +34,8 @@ struct SequenceClip {
     QJsonObject style;         // texte : size, weight, color, align, font, italic ; titre : bandColor
     double x = 0, y = 0, w = 1, h = 1;
     QString fit = QStringLiteral("contain");   // contain | cover | stretch
+    double zoom = 1.0;                         // recadrage : 1 à 4, la partie gardée grossit dans le cadre
+    double focusX = 0.5, focusY = 0.5;         // quelle partie est gardée (0 à 1) quand le média dépasse
     double opacity = 1.0;
     double scale = 1.0;
     double volume = 1.0;
@@ -125,7 +127,7 @@ bool trimClip(Sequence &sequence, const QString &clipId, const QString &edge, qi
 QString splitClip(Sequence &sequence, const QString &clipId, qint64 at, QString *error = nullptr);
 QString duplicateClip(Sequence &sequence, const QString &clipId, QString *error = nullptr);
 bool removeClip(Sequence &sequence, const QString &clipId, QString *error = nullptr);
-// Réglages d'un clip : opacity, scale, volume, x, y, w, h, fit, fadeIn, fadeOut, loop, text, in, duration
+// Réglages d'un clip : opacity, scale, volume, x, y, w, h, fit, zoom, focusX, focusY, fadeIn, fadeOut, loop, text, in, duration
 // et style.<clé>.
 bool setClipValue(Sequence &sequence, const QString &clipId, const QString &field, const QVariant &value, QString *error = nullptr);
 bool setKeyframe(Sequence &sequence, const QString &clipId, const QString &property, qint64 t, double value,

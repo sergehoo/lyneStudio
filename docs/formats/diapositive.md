@@ -45,6 +45,8 @@ Un service est un document JSON enregistré dans la base locale à chaque modifi
 | `countdown` | Compte à rebours | `seconds` |
 | `title` | Titre animé issu d'un modèle de Lyne (bandeau, sous-titre, bumper…) | `templateId`, `category` |
 | `free` | Diapositives libres | — |
+| `presentation` | Présentation PowerPoint importée | `source`, `sha256`, `mode` (`editable` ou `flat`), `original`, `report` ([matrice](import-pptx.md)) |
+| `sequence` | Séquence de montage : une seule diapositive, de `layout` `sequence` (voir plus bas) | — |
 
 `themeId` vide : l'élément suit le thème du service. `hidden` : l'élément reste dans le déroulé mais « Suivant » le saute.
 
@@ -110,6 +112,38 @@ Champs facultatifs communs :
 
   Un type inconnu vaut `none` et une durée hors bornes est bornée : une diapositive mal décrite s'affiche, immobile. Les mouvements ne se jouent que sur la sortie de l'Assemblée, le moniteur EN DIRECT et les aperçus animés ; partout ailleurs (vignettes, retour scène) l'objet est en place.
 - **Lisibilité du texte** — `outline` : `{ "width": 4, "color": "#000000" }` (contour, jusqu'à 12 points sur la scène de référence) ; `scrim` : `{ "opacity": 0.6, "color": "#000000", "padding": 28 }` (aplat derrière le texte, à ses dimensions) ; `uppercase` (capitales) ; `letterSpacing` (espacement des lettres, en points).
+
+## Séquence de montage
+
+La diapositive d'un élément `sequence` porte le montage dans `content.sequence` (`layout` vaut `sequence`, le fond est noir) :
+
+```json
+{
+  "tracks": [
+    { "id": "…", "kind": "video", "name": "Vidéo", "visible": true, "muted": false, "solo": false, "locked": false,
+      "clips": [
+        { "id": "…", "kind": "video", "mediaId": "…", "start": 0, "duration": 4000, "in": 500,
+          "x": 0, "y": 0, "w": 1, "h": 1, "fit": "contain", "opacity": 1, "scale": 1, "volume": 1,
+          "fadeIn": 0, "fadeOut": 500, "loop": false,
+          "keyframes": { "opacity": [[0, 0], [1000, 1]] } }
+      ] },
+    { "id": "…", "kind": "text", "name": "Textes", "clips": [
+        { "id": "…", "kind": "text", "text": "Bienvenue", "start": 1000, "duration": 3000,
+          "style": { "size": 64, "weight": 600, "color": "#ffffff", "align": "center" } } ] }
+  ],
+  "markers": [ { "id": "…", "t": 2500, "label": "Refrain" } ],
+  "loop": false,
+  "endAction": "hold"
+}
+```
+
+- **Pistes** (`kind`) : `video` (vidéos et images), `image`, `text`, `title` (texte sur un bandeau, `style.bandColor`) et `audio`. La première piste est dessinée en premier, tout en bas ; chaque suivante passe par-dessus. `visible`, `muted` (son coupé), `solo` (si une piste au moins est en solo, seules les pistes en solo se voient et s'entendent) et `locked` (aucun clip ne bouge).
+- **Clips** : temps en millisecondes ; `start` sur la règle de la séquence, `duration` (au moins 100), `in` : point d'entrée dans le média. Pas de chevauchement sur une même piste. `x`, `y`, `w`, `h` : cadre en fractions de la scène de 1920 × 1080 ; `scale` agrandit ou réduit autour du centre du cadre ; `fit` (`contain`, `cover`, `stretch`), `zoom` (recadrage, de 1 à 4) et `focusX`, `focusY` (la partie gardée, de 0 à 1) comme pour un fond média. `fadeIn`, `fadeOut` : fondus d'opacité (et de volume). `loop` : le média recommence (au début du fichier) s'il est plus court que le clip ; sans boucle, un clip ne dépasse pas la fin de son média.
+- **Images clés** : `keyframes` associe à `opacity`, `scale`, `x`, `y` ou `volume` des paires `[temps depuis le début du clip, valeur]` ; la valeur est interpolée en ligne droite entre deux images clés et tenue avant la première et après la dernière. Une propriété animée ignore sa valeur fixe.
+- **Repères** (`markers`) : aimantent les clips et le curseur.
+- **Fin** : `endAction` vaut `hold` (la dernière image reste — par défaut), `black` (noir) ou `next` (l'élément suivant du déroulé passe au programme) ; `loop` fait recommencer la séquence entière. Le déroulé n'avance jamais seul sans `next`.
+
+Un clip dont le média n'existe plus est gardé et signalé (« Média introuvable » en régie, rien sur la sortie) ; un clip mal formé, qui chevaucherait un autre ou n'irait pas sur sa piste, est écarté à la lecture.
 
 ## Thème
 

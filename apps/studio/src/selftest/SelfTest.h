@@ -178,6 +178,7 @@ private:
     QString m_songId;
     QString m_imageId;
     QString m_videoId;
+    QString m_audioId;
     int m_failures = 0;
     bool m_awakeAtRest = false;   // une demande de maintien des écrans était-elle tenue avant tout direct ?
     bool m_serviceBuilt = false;

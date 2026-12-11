@@ -41,6 +41,9 @@ Item {
             kind: view.kind === "video" ? "video" : "image"
             source: view.media ? (view.info.source || "") : ""
             fit: view.info.fit || "contain"
+            zoom: view.info.zoom || 1
+            focusX: view.info.focusX === undefined ? 0.5 : view.info.focusX
+            focusY: view.info.focusY === undefined ? 0.5 : view.info.focusY
             live: root.live && view.kind === "video"
             poster: !root.live && view.kind === "video"
             // Chaque clip vidéo a son lecteur ; il peut arriver un instant après la couche (préparation).

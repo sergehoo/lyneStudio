@@ -5,6 +5,7 @@
 #include "content/SlideBuilder.h"
 #include "data/Library.h"
 #include "media/MediaEngine.h"
+#include "media/MediaWaveform.h"
 #include "presentation/LiveSession.h"
 #include "presentation/SequencePlayer.h"
 #include "presentation/ServiceDocument.h"
@@ -107,6 +108,18 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(player.position(), paused);
         QVERIFY(!picture->isPlaying() && !sound->isPlaying());
+        // Recherche en pause vers un instant dont le lecteur n'est pas encore prêt : il s'y place dès qu'il l'est,
+        // et l'image de cet instant arrive (sinon, l'aperçu resterait noir jusqu'à la lecture).
+        {
+            SequencePlayer cold;
+            cold.load(resolved(sequence, { { "mire", mediaInfo("video", "lyne-mire-h264-aac.mp4", 4000) },
+                                           { "la", mediaInfo("audio", "lyne-la-440.m4a", 5000) } }, QStringLiteral("froid")));
+            cold.seek(2000);
+            QTRY_VERIFY_WITH_TIMEOUT(voiceOf(cold, video) && voiceOf(cold, video)->isLoaded(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(qAbs(voiceOf(cold, video)->position() - 2500) < 120, 3000);
+            QTRY_VERIFY_WITH_TIMEOUT(voiceOf(cold, video)->framesDelivered() > 0, 3000);
+            QVERIFY(!voiceOf(cold, video)->isPlaying());
+        }
         // Recherche : chaque lecteur va au point correspondant.
         player.seek(2500);
         QTRY_VERIFY_WITH_TIMEOUT(qAbs(voiceOf(player, video)->position() - 3000) < 120, 3000);
@@ -147,6 +160,22 @@ private slots:
         QCOMPARE(finished.count(), 0);
         player.stop();
         QCOMPARE(player.position(), qint64(0));
+    }
+
+    void aSoundShowsItsWaveformAndAFileWithoutSoundShowsNone()
+    {
+        const QVector<float> tone = MediaWaveformProvider::levels(sample("lyne-la-440.m4a"), 100);
+        QCOMPARE(tone.size(), 100);
+        // Un « la » continu : un niveau franc et régulier d'un bout à l'autre.
+        const float loudest = *std::max_element(tone.begin(), tone.end());
+        const float quietest = *std::min_element(tone.begin() + 2, tone.end() - 2);
+        QVERIFY2(loudest > 0.05f && quietest > loudest * 0.6f, qPrintable(QString("niveaux %1 à %2").arg(quietest).arg(loudest)));
+        // La vidéo a son son ; une image n'en a pas : pas de forme d'onde inventée.
+        QVERIFY(!MediaWaveformProvider::levels(sample("lyne-mire-h264-aac.mp4"), 50).isEmpty());
+        QVERIFY(MediaWaveformProvider::levels(sample("lyne-mire.png"), 50, 5000).isEmpty());
+        const QImage drawn = MediaWaveformProvider::draw(tone, QSize(200, 40), Qt::white);
+        QCOMPARE(drawn.size(), QSize(200, 40));
+        QVERIFY(qAlpha(drawn.pixel(100, 20)) > 0);
     }
 
     void onAirTheRundownKeepsControlAndEditsWaitForTheOperator()

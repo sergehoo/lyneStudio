@@ -88,6 +88,15 @@ private slots:
         QVERIFY(SequenceOps::setKeyframe(sequence, text, "opacity", 1000, 1.0));
         SequenceOps::addMarker(sequence, 2500, "Refrain");
         sequence.endAction = "next";
+        // Recadrage : la partie gardée grossit dans le cadre, bornée.
+        const QString photo = SequenceOps::addClip(sequence, trackOf(sequence, "image"), mediaClip("image", "photo", 0, 2000));
+        QVERIFY(SequenceOps::setClipValue(sequence, photo, "zoom", 2.0));
+        QVERIFY(SequenceOps::setClipValue(sequence, photo, "focusX", 0.2));
+        QVERIFY(SequenceOps::setClipValue(sequence, photo, "zoom", 9.0));
+        QCOMPARE(sequence.clip(photo)->zoom, 4.0);
+        const QVariantMap cropped = layerOf(SequenceOps::layersAt(sequence, 500, lookup), photo);
+        QCOMPARE(cropped.value("zoom").toDouble(), 4.0);
+        QCOMPARE(cropped.value("focusX").toDouble(), 0.2);
         QCOMPARE(Sequence::fromJson(sequence.toJson()), sequence);
         QCOMPARE(sequence.duration(), qint64(4000));
     }

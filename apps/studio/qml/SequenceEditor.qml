@@ -533,6 +533,24 @@ Item {
                                                                                                : (clipBox.info.source || ""))
                                     sourceSize.height: 48
                                 }
+                                // Son : sa forme d'onde, alignée sur le point d'entrée (« lorsque disponible » : un fichier
+                                // que le décodeur ne lit pas n'en a pas, le clip reste nu).
+                                Image {
+                                    readonly property bool wanted: (clipBox.clipData.kind === "audio" || lane.track.kind === "audio")
+                                                                   && clipBox.info.missing !== true && (clipBox.info.durationMs || 0) > 0
+                                    visible: wanted && status === Image.Ready
+                                    x: -root.xOf(clipBox.clipData.in || 0)
+                                    y: 3
+                                    width: wanted ? root.xOf(clipBox.info.durationMs) : 0
+                                    height: parent.height - 6
+                                    fillMode: Image.Stretch
+                                    asynchronous: true
+                                    cache: true
+                                    opacity: 0.55
+                                    source: wanted ? "image://waveform/" + encodeURIComponent(clipBox.info.source || "") : ""
+                                    sourceSize.width: 600
+                                    sourceSize.height: 40
+                                }
                                 // Fondus : un biseau au début et à la fin.
                                 Rectangle {
                                     visible: clipBox.clipData.fadeIn > 0

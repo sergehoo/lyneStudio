@@ -26,6 +26,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Synchronisation de Lyne Studio avec Lyne Admin : poste inscrit par sa clé (Trousseau), publication à la demande avec file hors ligne, réception, conflits sans écrasement ; les médias cités par un service voyagent avec lui et sont contrôlés à l'arrivée | Fait, vérifié contre la vraie API **sur ce poste** — jamais contre un serveur hébergé ; médias essayés avec de petits fichiers seulement |
 | Interface web Lyne Admin : services et historique, médias, membres et rôles, postes, journal, réglages | Fait, vérifié dans **un** navigateur de bureau contre l'API de ce poste — jamais déployée ; services en lecture seule |
 | Import PowerPoint (.pptx) : analyse et rapport avant import (repris, converti, à vérifier, ignoré), import modifiable (textes, images, formes, vidéo, fonds, notes, fondu), import aplati par LibreOffice, original gardé intact — [matrice de compatibilité](docs/formats/import-pptx.md) | Import modifiable vérifié sur une présentation d'essai originale ; import aplati vérifié avec un faux LibreOffice (absent du poste) — **aucun fichier PowerPoint réel essayé** |
+| Timeline multipiste : séquences de montage (vidéo, images, textes, titres, son sur des pistes superposées), clips glissés, raccourcis, coupés, dupliqués, aimantés, repères, zoom ; échelle, position, opacité, volume, recadrage, fondus, boucle, images clés ; pistes visibles, muettes, solo, verrouillées ; vignettes et formes d'onde ; horloge commune, un lecteur par clip recalé sur elle ; aperçu sans antenne ; au programme : retouches hors antenne, Noir et Sécurité sans arrêter la lecture, fin au choix (image, noir, élément suivant) — le déroulé reste le conducteur | Vérifié sur la vraie sortie (écran virtuel) : instants, ordre, images clés, écart maximal mesuré entre lecteurs et horloge ; relance avec médias liés. Non vérifié : plusieurs vidéos simultanées en haute définition sur une machine modeste, sortie son réelle |
 | Stabilisation du Studio (en partie) : calques Noir, Sécurité, effacer texte, média, annonces et tout ; annonces en boucle par-dessus le programme ; chaque raccourci du direct vérifié au clavier, clavier rendu à la régie hors d'un champ ; service avec chant, passage, image, vidéo, annonce et présentation, chaque élément prévisualisé, mis en direct puis retour en arrière ; relance après arrêt brutal et après fermeture normale ; fenêtre de 1180 × 720 à 1920 × 891 ; sortie à 1920 × 1080 et 1280 × 720 | Vérifié par l'autotest sur ce Mac et deux écrans virtuels — **la timeline multipiste (P1 du plan révisé) n'existe pas encore** : la stabilisation ne sera close qu'avec elle |
 | Lyne Audience | Pas commencé |
 | Connexion OBS WebSocket (lecture d'état) | Fait contre un **simulateur** — non certifié avec un vrai OBS |
@@ -63,13 +64,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (30 suites, 378 cas, environ une minute) :
+Tests de Lyne Studio (32 suites, 389 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (57 essais, dont un parcours de la régie par de vrais clics ; environ six minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (59 essais, dont un parcours de la régie par de vrais clics ; environ huit minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

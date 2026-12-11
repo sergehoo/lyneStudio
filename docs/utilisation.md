@@ -194,6 +194,34 @@ Le **cadrage** choisit la partie gardée quand le média dépasse (horizontale, 
 - **Début (s)** : le point d'entrée — le média démarre là, et « Arrêt » y revient ;
 - **À la fin** : *noir* (par défaut pour un élément média : pas d'image figée), *garder la dernière image* (par défaut pour un fond), ou *passer au suivant* (enchaîne l'élément suivant du déroulé). La barre de commande rappelle ce qui est prévu (« fin : noir ») ; un clip terminé se relit avec « Lecture ».
 
+## Séquences de montage (timeline)
+
+Une **séquence** superpose, sur une même règle de temps, des vidéos, des images, des textes, des titres et des sons. Dans le déroulé, **+ Séquence** : l'élément « Séquence » s'ouvre dans la zone Édition, sur sa timeline. Le déroulé reste le conducteur : une séquence se joue quand vous l'envoyez, et ne fait passer à l'élément suivant que si vous l'avez demandé.
+
+**La timeline.** Les pistes s'empilent : celle du haut de la liste passe **par-dessus** les autres (Son, Titres, Textes, Images, Vidéo par défaut). La règle indique le temps ; un clic dessus (ou dans une piste) place le **curseur** rouge, que suit l'aperçu. Les **repères** (▼) se posent au curseur ; un clic y ramène, un double-clic les retire.
+
+**Les gestes.**
+
+| Geste | Effet |
+| --- | --- |
+| **+ Média**, **+ Texte**, **Textes…** | Pose une image, une vidéo, un son de la bibliothèque, ou un texte, au curseur, sur la piste choisie (sinon la première qui convient). « Textes… » reprend à la suite les diapositives d'un chant, d'un passage ou d'une annonce du déroulé, comme des sous-titres |
+| Glisser un clip | Le déplace, vers une autre piste du même genre au besoin ; il s'aimante aux bords des autres clips, aux repères et au curseur (« Réglages › Aimanter »). Une place prise est refusée, avec ce qui l'occupe |
+| Glisser un bord | Raccourcit ou prolonge ; par le début, le point d'entrée dans le média suit ; une vidéo sans boucle ne dépasse pas la fin de son fichier |
+| **✂** | Coupe le clip choisi au curseur ; les images clés et le point d'entrée restent continus |
+| **Dupliquer**, **Retirer** | Copie juste après, ou retire (⌘Z le rétablit) |
+| **−**, **+** | Zoom de la règle |
+| **+ Piste** | Vidéo, Images, Textes, Titres ou Son. Une piste « Caméra » est grisée : aucune caméra n'est pilotée par Lyne |
+
+En tête de chaque piste : **V** (visible), **M** (muette, pour la vidéo et le son), **S** (solo : seules les pistes en solo se voient et s'entendent), **🔒** (verrouillée : plus aucun clip ne bouge), et **⋯** (passer par-dessus ou dessous, supprimer).
+
+**Régler un clip.** Choisi dans la timeline, il se règle dans l'**inspecteur**, à la souris : opacité, échelle, position, volume, fondus d'entrée et de sortie, taille du texte — chaque valeur avec son unité, et ses boutons − et + ; le texte se tape dans son champ. Le bouton **◇** pose une **image clé** à l'instant du curseur : la propriété s'anime alors d'une image clé à l'autre, et la régler pose ou corrige l'image clé du curseur (**◆**, pour la retirer). Cadrage (Ajuster, Remplir, Étirer), **recadrage** (de 100 à 400 % : la partie gardée grossit dans le cadre, et « Partie ↔ / ↕ » choisit laquelle) et boucle du média complètent. Les clips d'image et de vidéo montrent une vignette, ceux de son leur **forme d'onde** quand le décodeur sait lire le fichier.
+
+**Aperçu et antenne.** L'**aperçu** de la zone Édition a son propre lecteur : ▶ et ■ le jouent sans rien diffuser (sans son, sauf « Réglages › Son de l'aperçu »). **Envoyer en direct** envoie la séquence au programme, qui la joue depuis le début ; la barre de commande devient « Séquence au programme » : lecture, pause, arrêt, déplacement, boucle. Une retouche faite pendant la lecture reste **hors antenne** jusqu'à « Appliquer au direct », qui garde l'instant. Noir et Sécurité passent par-dessus sans arrêter la lecture ; « Effacer › Média » masque les images et coupe le son, « Effacer › Texte » masque textes et titres.
+
+**Fin** (« Réglages ») : garder la dernière image (par défaut), noir, ou passer à l'élément suivant ; « Boucle » fait recommencer la séquence. Un média disparu est signalé dans la timeline et en régie, la séquence continue sans lui.
+
+Limites : pas de transition fondue entre deux clips d'une même piste (posez-les sur deux pistes et faites un fondu sur celle du dessus) ; chaque clip vidéo ou son a son propre décodage, plusieurs vidéos à la fois en demandent autant ; un clip en boucle recommence au début de son fichier, pas à son point d'entrée.
+
 ## Importer une présentation PowerPoint
 
 Dans le déroulé, **+ Présentation…** puis choisissez un fichier **.pptx**. Lyne l'**analyse d'abord** et affiche un rapport : pour chaque diapositive, ce qui sera **repris**, **converti** (adapté sans changer l'apparence : puces, groupes…), **à vérifier** (repris, mais l'apparence change : rotation, mise en forme mixte, police absente…) ou **ignoré** (tableau, graphique, forme sans équivalent, animations…). Rien n'est importé avant ce rapport, et le fichier d'origine n'est jamais modifié.

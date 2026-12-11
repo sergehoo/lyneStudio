@@ -258,6 +258,37 @@ ColumnLayout {
         }
     }
 
+    ValueControl {
+        objectName: "clipZoom"
+        Layout.fillWidth: true
+        visible: root.clip !== null && (root.clip.kind === "video" || root.clip.kind === "image")
+        label: qsTr("Recadrage")
+        value: root.clip ? Math.round((root.clip.zoom || 1) * 100) : 100
+        from: 100; to: 400; step: 10; unit: "%"
+        canEdit: !root.clipLocked
+        onEdited: (v) => root.edit("setClip", { clipId: root.clip.id, field: "zoom", value: v / 100 })
+    }
+    ValueControl {
+        objectName: "clipFocusX"
+        Layout.fillWidth: true
+        visible: root.clip !== null && (root.clip.kind === "video" || root.clip.kind === "image") && (root.clip.zoom > 1 || root.clip.fit === "cover")
+        label: qsTr("Partie ↔")
+        value: root.clip ? Math.round((root.clip.focusX === undefined ? 0.5 : root.clip.focusX) * 100) : 50
+        from: 0; to: 100; step: 5; unit: "%"
+        canEdit: !root.clipLocked
+        onEdited: (v) => root.edit("setClip", { clipId: root.clip.id, field: "focusX", value: v / 100 })
+    }
+    ValueControl {
+        objectName: "clipFocusY"
+        Layout.fillWidth: true
+        visible: root.clip !== null && (root.clip.kind === "video" || root.clip.kind === "image") && (root.clip.zoom > 1 || root.clip.fit === "cover")
+        label: qsTr("Partie ↕")
+        value: root.clip ? Math.round((root.clip.focusY === undefined ? 0.5 : root.clip.focusY) * 100) : 50
+        from: 0; to: 100; step: 5; unit: "%"
+        canEdit: !root.clipLocked
+        onEdited: (v) => root.edit("setClip", { clipId: root.clip.id, field: "focusY", value: v / 100 })
+    }
+
     LCheck {
         objectName: "clipLoop"
         Layout.fillWidth: true

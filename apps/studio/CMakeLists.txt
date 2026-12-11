@@ -100,6 +100,8 @@ set(LYNE_CORE_SOURCES
     src/media/NativeMediaInspector.h
     src/media/MediaPoster.h
     src/media/MediaPoster.cpp
+    src/media/MediaWaveform.cpp
+    src/media/MediaWaveform.h
     src/app/BibleDesk.h
     src/app/BibleDesk.cpp
     src/app/ContentCatalog.h

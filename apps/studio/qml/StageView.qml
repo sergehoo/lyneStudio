@@ -47,6 +47,8 @@ Item {
         safetySlide: Live.safetySlide
         textCleared: Live.textCleared
         mediaCleared: Live.mediaCleared || Live.mediaEnded
+        announcementSlide: Live.announcementSlide
+        sequencePlayer: ProgramSequence
         liveSince: Live.programSince
         showVideo: true
     }
@@ -120,6 +122,8 @@ Item {
                     slide: Live.currentSlide
                     textCleared: Live.textCleared
                     mediaCleared: Live.mediaCleared || Live.mediaEnded
+                    // Une séquence au programme se voit ici telle qu'elle joue (en répétition : immobile).
+                    sequencePlayer: Live.rehearsal ? null : ProgramSequence
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     operatorView: true
                 }

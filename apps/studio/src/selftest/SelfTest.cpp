@@ -23,6 +23,7 @@
 #include "outputs/StageDisplay.h"
 #include "presentation/LiveSession.h"
 #include "presentation/MotionGuard.h"
+#include "presentation/SequencePlayer.h"
 #include "presentation/ServiceDocument.h"
 
 #include <mutex>
@@ -313,6 +314,7 @@ void SelfTest::run()
     stepEveryKindLive();
     stepAnnouncementsLayer();
     stepOutputResolutions();
+    stepSequenceOnOutput();
     stepDisplayAwake();
     stepBlackAndSafety();
     stepStageDisplay();
@@ -522,6 +524,30 @@ void SelfTest::stepBuildService()
     details.insert(QStringLiteral("badReferencesRefused"), refusedUnknown && refusedAbsent);
     ok = ok && refusedUnknown && refusedAbsent && m_ctx.document->service().items.size() == 8;
 
+    // Séquence de montage (image, texte et son superposés), après l'annonce : sa timeline et ses médias doivent
+    // survivre à la fermeture et à la relance. Ses images restent immobiles, pour comparer l'antenne à l'identique.
+    bool sequenceOk = false;
+    {
+        QString audioMessage;
+        const bool audioOk = importMedia(sample(QStringLiteral("media/lyne-la-440.m4a")), true, &m_audioId, &audioMessage);
+        details.insert(QStringLiteral("audioImport"), audioMessage);
+        m_ctx.live->selectItem(7);
+        const int sequence = m_ctx.studio->addSequence(QStringLiteral("Séquence d'essai"));
+        const QVariantMap tracks = m_ctx.studio->sequenceOf(sequence);
+        QHash<QString, QString> trackOf;
+        for (const QVariant &track : tracks.value(QStringLiteral("tracks")).toList())
+            trackOf.insert(track.toMap().value(QStringLiteral("kind")).toString(), track.toMap().value(QStringLiteral("id")).toString());
+        const auto edit = [&](const QString &operation, const QVariantMap &arguments) {
+            return m_ctx.studio->editSequence(sequence, operation, arguments).value(QStringLiteral("ok")).toBool();
+        };
+        sequenceOk = audioOk && sequence == 8
+            && edit(QStringLiteral("addMedia"), { { "trackId", trackOf.value("image") }, { "mediaId", m_imageId }, { "start", 0 } })
+            && edit(QStringLiteral("addText"), { { "trackId", trackOf.value("text") }, { "text", QStringLiteral("Séquence d'essai") }, { "start", 0 }, { "duration", 5000 } })
+            && edit(QStringLiteral("addMedia"), { { "trackId", trackOf.value("audio") }, { "mediaId", m_audioId }, { "start", 0 } });
+    }
+    details.insert(QStringLiteral("sequenceBuilt"), sequenceOk);
+    ok = ok && sequenceOk;
+
     // Présentation PowerPoint d'essai (contenu original), analysée puis importée modifiable, en dernier.
     bool presentationOk = false;
     if (m_ctx.presentations) {
@@ -538,7 +564,7 @@ void SelfTest::stepBuildService()
             importedOk = success;
             details.insert(QStringLiteral("presentationImport"), message);
         });
-        m_ctx.live->selectItem(7);
+        m_ctx.live->selectItem(8);
         m_ctx.presentations->analyze(QUrl::fromLocalFile(sample(QStringLiteral("presentations/lyne-exemple.pptx"))));
         waitUntil([&] { return analyzed; }, 20000);
         if (analyzedOk) {
@@ -548,9 +574,9 @@ void SelfTest::stepBuildService()
         disconnect(onAnalyzed);
         disconnect(onFinished);
         m_ctx.presentations->reset();
-        presentationOk = analyzedOk && importedOk && m_ctx.document->service().items.size() == 9
-            && m_ctx.document->service().items.at(8).kind == QLatin1String("presentation")
-            && m_ctx.document->service().items.at(8).slides.size() == 4;
+        presentationOk = analyzedOk && importedOk && m_ctx.document->service().items.size() == 10
+            && m_ctx.document->service().items.at(9).kind == QLatin1String("presentation")
+            && m_ctx.document->service().items.at(9).slides.size() == 4;
     }
     details.insert(QStringLiteral("presentationImported"), presentationOk);
     ok = ok && presentationOk;
@@ -559,7 +585,7 @@ void SelfTest::stepBuildService()
     showLibraryTab(2);   // Chants
     capture(m_ctx.mainWindow, QStringLiteral("01-regie-service.png"), &details);
 
-    record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce, présentation PowerPoint et compte à rebours"), ok, details);
+    record(QStringLiteral("Service créé avec chant, passage biblique importé, image, vidéo, annonce, séquence de montage, présentation PowerPoint et compte à rebours"), ok, details);
     m_serviceBuilt = ok;
 }
 
@@ -716,7 +742,7 @@ void SelfTest::stepEveryKindLive()
         if (m_ctx.document->service().items.at(i).kind != QLatin1String("section"))
             order << i;
     }
-    bool ok = showing && order.size() == 7;
+    bool ok = showing && order.size() == 8;
     QJsonArray rows;
     QImage previous;
     QString previousKind;
@@ -769,7 +795,7 @@ void SelfTest::stepEveryKindLive()
     details.insert(QStringLiteral("differenceAfterReturn"), sameAsBefore);
     ok = ok && back && sameAsBefore < kDifferentImage;
 
-    record(QStringLiteral("Chaque sorte d'élément (compte à rebours, chant, passage, image, vidéo, annonce, présentation) prévisualisée sans "
+    record(QStringLiteral("Chaque sorte d'élément (compte à rebours, chant, passage, image, vidéo, annonce, séquence, présentation) prévisualisée sans "
                           "toucher l'antenne, mise en direct et vue sur la sortie, puis retour en arrière"), ok, details);
 }
 
@@ -859,6 +885,268 @@ void SelfTest::stepOutputResolutions()
         && gap < kDifferentImage && restored;
     record(QStringLiteral("Sortie de l'Assemblée à deux résolutions (%1 et %2) : même composition, texte entier, configuration rétablie")
                .arg(details.value(QStringLiteral("firstOutput")).toString(), details.value(QStringLiteral("secondOutput")).toString()),
+           ok, details);
+}
+
+// --- Timeline multipiste : une séquence superposée sur la vraie sortie, instant par instant -------------------------
+
+void SelfTest::stepSequenceOnOutput()
+{
+    QJsonObject details;
+    SequencePlayer *player = m_ctx.programSequence;
+    if (!player || m_audioId.isEmpty()) {
+        skip(QStringLiteral("Séquence de montage sur la sortie"), QStringLiteral("lecteur de séquence ou son d'essai absent"));
+        return;
+    }
+    // Une séquence d'essai, au bout du déroulé : vidéo plein cadre 0–4,5 s ; image en haut à droite 1–3 s ; texte en
+    // bas à gauche 2–4,5 s, qui apparaît par images clés d'opacité (0 → 1 en une seconde) ; titre en haut à gauche
+    // 3,2–4,5 s, sans fondu ; son 0–3 s.
+    m_ctx.live->selectItem(int(m_ctx.document->service().items.size()) - 1);
+    const int index = m_ctx.studio->addSequence(QStringLiteral("Séquence superposée"));
+    QHash<QString, QString> trackOf;
+    for (const QVariant &track : m_ctx.studio->sequenceOf(index).value(QStringLiteral("tracks")).toList())
+        trackOf.insert(track.toMap().value(QStringLiteral("kind")).toString(), track.toMap().value(QStringLiteral("id")).toString());
+    QStringList failedEdits;
+    const auto edit = [&](const QString &operation, const QVariantMap &arguments) {
+        const QVariantMap result = m_ctx.studio->editSequence(index, operation, arguments);
+        if (!result.value(QStringLiteral("ok")).toBool())
+            failedEdits << operation + QStringLiteral(" : ") + result.value(QStringLiteral("message")).toString();
+        return result.value(QStringLiteral("id")).toString();
+    };
+    const auto set = [&](const QString &clip, const QString &field, const QVariant &value) {
+        edit(QStringLiteral("setClip"), { { QStringLiteral("clipId"), clip }, { QStringLiteral("field"), field }, { QStringLiteral("value"), value } });
+    };
+    const QString video = edit(QStringLiteral("addMedia"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("video")) },
+                                                             { QStringLiteral("mediaId"), m_videoId }, { QStringLiteral("start"), 0 } });
+    set(video, QStringLiteral("loop"), true);
+    edit(QStringLiteral("trimClip"), { { QStringLiteral("clipId"), video }, { QStringLiteral("edge"), QStringLiteral("end") }, { QStringLiteral("time"), 4500 } });
+    const QString image = edit(QStringLiteral("addMedia"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("image")) },
+                                                             { QStringLiteral("mediaId"), m_imageId }, { QStringLiteral("start"), 1000 } });
+    edit(QStringLiteral("trimClip"), { { QStringLiteral("clipId"), image }, { QStringLiteral("edge"), QStringLiteral("end") }, { QStringLiteral("time"), 3000 } });
+    set(image, QStringLiteral("x"), 0.55);
+    set(image, QStringLiteral("y"), 0.05);
+    set(image, QStringLiteral("w"), 0.40);
+    set(image, QStringLiteral("h"), 0.40);
+    set(image, QStringLiteral("fit"), QStringLiteral("stretch"));
+    const QString text = edit(QStringLiteral("addText"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("text")) },
+                                                           { QStringLiteral("text"), QStringLiteral("LYNE") }, { QStringLiteral("start"), 2000 },
+                                                           { QStringLiteral("duration"), 2500 } });
+    set(text, QStringLiteral("x"), 0.05);
+    set(text, QStringLiteral("y"), 0.58);
+    set(text, QStringLiteral("w"), 0.45);
+    set(text, QStringLiteral("h"), 0.36);
+    set(text, QStringLiteral("style.size"), 200);
+    set(text, QStringLiteral("style.weight"), 900);
+    edit(QStringLiteral("setKeyframe"), { { QStringLiteral("clipId"), text }, { QStringLiteral("property"), QStringLiteral("opacity") },
+                                          { QStringLiteral("t"), 0 }, { QStringLiteral("value"), 0.0 } });
+    edit(QStringLiteral("setKeyframe"), { { QStringLiteral("clipId"), text }, { QStringLiteral("property"), QStringLiteral("opacity") },
+                                          { QStringLiteral("t"), 1000 }, { QStringLiteral("value"), 1.0 } });
+    const QString title = edit(QStringLiteral("addText"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("title")) },
+                                                            { QStringLiteral("text"), QStringLiteral("TITRE") }, { QStringLiteral("start"), 3200 },
+                                                            { QStringLiteral("duration"), 1300 } });
+    set(title, QStringLiteral("x"), 0.04);
+    set(title, QStringLiteral("y"), 0.04);
+    set(title, QStringLiteral("w"), 0.40);
+    set(title, QStringLiteral("h"), 0.16);
+    set(title, QStringLiteral("style.bandColor"), QStringLiteral("#ffffffff"));
+    set(title, QStringLiteral("style.color"), QStringLiteral("#000000"));
+    const QString sound = edit(QStringLiteral("addMedia"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("audio")) },
+                                                             { QStringLiteral("mediaId"), m_audioId }, { QStringLiteral("start"), 0 } });
+    edit(QStringLiteral("trimClip"), { { QStringLiteral("clipId"), sound }, { QStringLiteral("edge"), QStringLiteral("end") }, { QStringLiteral("time"), 3000 } });
+    details.insert(QStringLiteral("failedEdits"), QJsonArray::fromStringList(failedEdits));
+
+    // Zones de l'image : en fractions de la sortie.
+    const auto region = [](const QImage &image, double x, double y, double w, double h) {
+        return image.copy(QRect(int(x * image.width()), int(y * image.height()), int(w * image.width()), int(h * image.height())));
+    };
+    const auto luma = [](const QImage &image) {
+        const QImage small = image.scaled(160, 90).convertToFormat(QImage::Format_RGB32);
+        double sum = 0;
+        for (int y = 0; y < small.height(); ++y) {
+            for (int x = 0; x < small.width(); ++x) {
+                const QRgb p = small.pixel(x, y);
+                sum += 0.2126 * qRed(p) + 0.7152 * qGreen(p) + 0.0722 * qBlue(p);
+            }
+        }
+        return sum / (small.width() * small.height());
+    };
+    const auto whiteShare = [](const QImage &image) {
+        const QImage small = image.scaled(160, 90).convertToFormat(QImage::Format_RGB32);
+        int white = 0;
+        for (int y = 0; y < small.height(); ++y) {
+            for (int x = 0; x < small.width(); ++x) {
+                const QRgb p = small.pixel(x, y);
+                white += qRed(p) > 235 && qGreen(p) > 235 && qBlue(p) > 235 ? 1 : 0;
+            }
+        }
+        return double(white) / (small.width() * small.height());
+    };
+    // Capture de la sortie à l'instant voulu de la séquence (l'instant réellement atteint est noté).
+    QJsonArray instants;
+    const auto at = [&](qint64 target, const QString &name) {
+        waitUntil([&] { return player->position() >= target || !player->isPlaying(); }, 8000);
+        QJsonObject scratch;
+        const QImage frame = capture(audienceWindow(), name.isEmpty() ? QString() : name + QStringLiteral(".png"), &scratch);
+        instants.append(QJsonObject { { QStringLiteral("target"), target }, { QStringLiteral("reached"), player->position() } });
+        return frame;
+    };
+
+    // Envoyée en direct : la séquence part du début, tout se superpose selon le curseur.
+    bool ok = failedEdits.isEmpty() && m_ctx.live->goToItem(index) && player->isLoaded() && player->isPlaying();
+    const QImage t500 = at(500, QStringLiteral("p1-sequence-0500"));
+    const QImage t1600 = at(1600, QStringLiteral("p1-sequence-1600"));
+    const QImage t2200 = at(2200, {});
+    const QImage t2600 = at(2600, {});
+    const QImage t2950 = at(2950, QStringLiteral("p1-sequence-2950"));
+    const QImage t3100 = at(3100, {});
+    const QImage t3350 = at(3350, QStringLiteral("p1-sequence-3350"));
+    const QVariantMap stats = player->stats();
+    details.insert(QStringLiteral("instants"), instants);
+    details.insert(QStringLiteral("sync"), QJsonObject::fromVariantMap(stats));
+
+    // L'image arrive à 1 s, par-dessus la vidéo : sa zone change, puis reste fixe alors que la vidéo bouge dessous.
+    const double imageArrives = difference(region(t500, 0.55, 0.05, 0.40, 0.40), region(t1600, 0.55, 0.05, 0.40, 0.40));
+    const double imageStill = difference(region(t1600, 0.55, 0.05, 0.40, 0.40), region(t2600, 0.55, 0.05, 0.40, 0.40));
+    const double imageLeaves = difference(region(t2950, 0.55, 0.05, 0.40, 0.40), region(t3100, 0.55, 0.05, 0.40, 0.40));
+    // Le texte s'allume par ses images clés (opacité 0 → 1 de 2 à 3 s) : sa zone s'éclaire à chaque instant mesuré.
+    const double textBefore = luma(region(t1600, 0.05, 0.58, 0.45, 0.36));
+    const double textLow = luma(region(t2200, 0.05, 0.58, 0.45, 0.36));
+    const double textHalf = luma(region(t2600, 0.05, 0.58, 0.45, 0.36));
+    const double textFull = luma(region(t3100, 0.05, 0.58, 0.45, 0.36));
+    // Le titre, sans fondu, arrive à 3,2 s : absent à 3,1 s, là à 3,35 s.
+    const double titleBefore = whiteShare(region(t3100, 0.04, 0.04, 0.40, 0.16));
+    const double titleAfter = whiteShare(region(t3350, 0.04, 0.04, 0.40, 0.16));
+    details.insert(QStringLiteral("imageArrives"), imageArrives);
+    details.insert(QStringLiteral("imageStillOverMovingVideo"), imageStill);
+    details.insert(QStringLiteral("imageLeavesAt3s"), imageLeaves);
+    details.insert(QStringLiteral("textLuma"), QJsonArray { textBefore, textLow, textHalf, textFull });
+    details.insert(QStringLiteral("titleWhiteShare"), QJsonArray { titleBefore, titleAfter });
+    const bool layered = imageArrives > kDifferentImage && imageStill < kSameImage * 2 && imageLeaves > kDifferentImage;
+    // À 2,6 s l'opacité vaut 0,6 : la zone a gagné environ 60 % de ce qu'elle gagne à pleine opacité.
+    const double gainFull = textFull - textBefore;
+    const double share = gainFull > 0 ? (textHalf - textBefore) / gainFull : 0;
+    details.insert(QStringLiteral("textOpacityAt2600"), share);
+    const bool keyframed = gainFull > 4.0 && share > 0.35 && share < 0.85 && textLow >= textBefore - 1.0;
+    const bool onTime = titleBefore < 0.05 && titleAfter > 0.5;
+    const bool synced = stats.value(QStringLiteral("maxDriftMs")).toLongLong() <= SequencePlayer::kResyncMs + 60
+        && stats.value(QStringLiteral("samples")).toInt() > 10;
+    details.insert(QStringLiteral("layered"), layered);
+    details.insert(QStringLiteral("keyframed"), keyframed);
+    details.insert(QStringLiteral("onTime"), onTime);
+    details.insert(QStringLiteral("synced"), synced);
+
+    // Noir passe par-dessus sans arrêter la lecture ; retiré, la séquence est toujours là, plus loin.
+    m_ctx.live->setBlack(true);
+    pump(250);
+    const qint64 beforeBlack = player->position();
+    const bool blackShown = brightest(capture(audienceWindow(), {}, &details)) <= kBlackThreshold;
+    pump(300);
+    const bool keptPlaying = player->isPlaying() && player->position() > beforeBlack;
+    m_ctx.live->setBlack(false);
+    details.insert(QStringLiteral("blackWithoutStopping"), blackShown && keptPlaying);
+
+    // Recherche, pause, arrêt, depuis la régie.
+    player->seek(1600);
+    pump(400);
+    const QImage sought = capture(audienceWindow(), {}, &details);
+    const bool seekShowsImage = difference(region(sought, 0.55, 0.05, 0.40, 0.40), region(t1600, 0.55, 0.05, 0.40, 0.40)) < kSameImage * 2;
+    player->pause();
+    const qint64 paused = player->position();
+    pump(400);
+    const bool pauseHolds = !player->isPlaying() && player->position() == paused;
+    player->stop();
+    const bool stopped = player->position() == 0 && !player->isPlaying();
+    details.insert(QStringLiteral("seekPauseStop"), seekShowsImage && pauseHolds && stopped);
+
+    // Contrôles de piste, réglés hors antenne puis appliqués : la piste Images masquée n'est plus vue.
+    edit(QStringLiteral("setTrack"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("image")) }, { QStringLiteral("flag"), QStringLiteral("visible") },
+                                       { QStringLiteral("on"), false } });
+    const bool pendingFirst = m_ctx.live->isProgramPending();
+    player->seek(1600);
+    pump(300);
+    const QImage stillVisible = capture(audienceWindow(), {}, &details);
+    const bool waitsForOperator = pendingFirst
+        && difference(region(stillVisible, 0.55, 0.05, 0.40, 0.40), region(t1600, 0.55, 0.05, 0.40, 0.40)) < kSameImage * 2;
+    const bool applied = m_ctx.live->applyProgramEdits() && player->isLoaded();
+    player->seek(1600);
+    pump(400);
+    const QImage hidden = capture(audienceWindow(), QStringLiteral("p1-piste-masquee.png"), &details);
+    const bool trackHidden = difference(region(hidden, 0.55, 0.05, 0.40, 0.40), region(t1600, 0.55, 0.05, 0.40, 0.40)) > kDifferentImage;
+    // Son muet : le lecteur du son est coupé ; solo sur les titres : la vidéo disparaît.
+    edit(QStringLiteral("setTrack"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("audio")) }, { QStringLiteral("flag"), QStringLiteral("muted") },
+                                       { QStringLiteral("on"), true } });
+    m_ctx.live->applyProgramEdits();
+    player->seek(1000);
+    player->play();
+    pump(500);
+    auto *soundVoice = qobject_cast<MediaEngine *>(player->voice(sound));
+    const bool muted = soundVoice && soundVoice->isMuted();
+    edit(QStringLiteral("setTrack"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("title")) }, { QStringLiteral("flag"), QStringLiteral("solo") },
+                                       { QStringLiteral("on"), true } });
+    m_ctx.live->applyProgramEdits();
+    player->seek(1600);
+    pump(400);
+    const bool soloBlack = brightest(capture(audienceWindow(), {}, &details)) <= kBlackThreshold;   // à 1,6 s, aucun titre : rien
+    details.insert(QStringLiteral("trackControls"), QJsonObject { { QStringLiteral("waitsForOperator"), waitsForOperator },
+                                                                  { QStringLiteral("applied"), applied }, { QStringLiteral("hidden"), trackHidden },
+                                                                  { QStringLiteral("muted"), muted }, { QStringLiteral("soloOnly"), soloBlack } });
+    player->pause();
+
+    // Aperçu et programme : au même instant, la même composition (cadrage, échelle, position), à leurs tailles.
+    edit(QStringLiteral("setTrack"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("title")) }, { QStringLiteral("flag"), QStringLiteral("solo") },
+                                       { QStringLiteral("on"), false } });
+    m_ctx.live->applyProgramEdits();
+    m_ctx.live->selectItem(index);   // l'éditeur de la séquence s'ouvre, avec son aperçu
+    pump(900);
+    double coherence = 255.0;
+    if (QQuickItem *preview = uiItem(QStringLiteral("sequencePreview")); preview && m_ctx.previewSequence) {
+        m_ctx.previewSequence->seek(2600);
+        player->seek(2600);
+        // L'aperçu a son propre lecteur pour la vidéo : on attend qu'il ait livré l'image de cet instant.
+        waitUntil([&] {
+            auto *voice = qobject_cast<MediaEngine *>(m_ctx.previewSequence->voice(video));
+            return voice && voice->isLoaded() && voice->framesDelivered() > 0 && qAbs(voice->position() - 2600) < 80;
+        }, 5000);
+        pump(500);
+        const QImage programFrame = capture(audienceWindow(), QStringLiteral("p1-programme-2600.png"), &details);
+        // Ce que l'opérateur voit dans l'aperçu de la régie : la fenêtre entière, recadrée sur l'aperçu.
+        const QImage desk = capture(m_ctx.mainWindow, {}, &details);
+        const qreal ratio = m_ctx.mainWindow->devicePixelRatio();
+        const QRectF area = preview->mapRectToScene(QRectF(0, 0, preview->width(), preview->height()));
+        const double side = qMin(area.width() / 16.0, area.height() / 9.0);
+        const QRectF stage(area.center().x() - 8 * side, area.center().y() - 4.5 * side, 16 * side, 9 * side);
+        const QImage previewFrame = desk.copy(QRect(qRound(stage.x() * ratio), qRound(stage.y() * ratio),
+                                                    qRound(stage.width() * ratio), qRound(stage.height() * ratio)));
+        previewFrame.save(QDir(m_options.outputDir).filePath(QStringLiteral("p1-apercu-2600.png")));
+        coherence = difference(programFrame, previewFrame);
+    }
+    details.insert(QStringLiteral("previewVsProgram"), coherence);
+    const bool coherent = coherence < 8.0;
+
+    // Un média disparu est signalé : la sortie continue, l'avertissement nomme le média.
+    QString goneId;
+    QString goneMessage;
+    const QString goneCopy = QDir(m_options.outputDir).filePath(QStringLiteral("mire-a-perdre.png"));
+    QFile::remove(goneCopy);
+    QFile::copy(sample(QStringLiteral("media/lyne-mire.png")), goneCopy);
+    const bool goneImported = importMedia(goneCopy, false, &goneId, &goneMessage);
+    edit(QStringLiteral("addMedia"), { { QStringLiteral("trackId"), trackOf.value(QStringLiteral("image")) }, { QStringLiteral("mediaId"), goneId },
+                                       { QStringLiteral("start"), 3000 } });
+    QFile::remove(goneCopy);
+    m_ctx.live->applyProgramEdits();
+    pump(300);
+    const QStringList warnings = m_ctx.live->programWarnings();
+    const bool missingSaid = goneImported && !warnings.isEmpty() && player->missing().size() == warnings.size() && player->isLoaded();
+    details.insert(QStringLiteral("missingMedia"), QJsonArray::fromStringList(warnings));
+
+    ok = ok && layered && keyframed && onTime && synced && blackShown && keptPlaying && seekShowsImage && pauseHolds && stopped
+        && waitsForOperator && applied && trackHidden && muted && soloBlack && coherent && missingSaid;
+    m_ctx.live->clearAll();
+    m_ctx.live->setTextCleared(false);
+    m_ctx.live->setMediaCleared(false);
+    record(QStringLiteral("Séquence multipiste sur la vraie sortie : vidéo, image, texte animé par images clés, titre et son superposés "
+                          "à l'instant voulu, synchronisés ; Noir sans arrêter la lecture ; recherche, pause, arrêt ; pistes masquée, "
+                          "muette et en solo appliquées hors antenne ; aperçu fidèle au programme ; média disparu signalé"),
            ok, details);
 }
 
@@ -2397,7 +2685,15 @@ void SelfTest::stepVerifyAfterClose()
         kinds << item.kind;
     const bool everyKind = kinds.contains(QStringLiteral("song")) && kinds.contains(QStringLiteral("bible"))
         && kinds.contains(QStringLiteral("media")) && kinds.contains(QStringLiteral("announcement"))
-        && kinds.contains(QStringLiteral("presentation")) && kinds.contains(QStringLiteral("countdown"));
+        && kinds.contains(QStringLiteral("presentation")) && kinds.contains(QStringLiteral("countdown"))
+        && kinds.contains(QStringLiteral("sequence"));
+    // La timeline de la séquence et ses médias sont restés liés : rien d'introuvable.
+    const int sequenceIndex = int(kinds.indexOf(QStringLiteral("sequence")));
+    const QVariantMap sequenceSlide = sequenceIndex >= 0 ? m_ctx.live->resolvedSlide(sequenceIndex, 0) : QVariantMap();
+    const bool sequenceLinked = sequenceIndex >= 0 && sequenceSlide.value(QStringLiteral("missingMedia")).toStringList().isEmpty()
+        && sequenceSlide.value(QStringLiteral("sequenceMedia")).toMap().size() == 2
+        && sequenceSlide.value(QStringLiteral("durationMs")).toLongLong() > 0;
+    details.insert(QStringLiteral("sequenceLinked"), sequenceLinked);
     const bool offered = m_ctx.live->isResumeAvailable() && !m_ctx.live->isOnAir()
         && m_ctx.live->resumeLabel() == expected.value(QStringLiteral("resumeLabel")).toString();
     const bool resumed = offered && m_ctx.live->resume() && m_ctx.live->liveItem() == expected.value(QStringLiteral("item")).toInt()
@@ -2408,9 +2704,9 @@ void SelfTest::stepVerifyAfterClose()
     details.insert(QStringLiteral("resumeOffered"), offered);
     details.insert(QStringLiteral("resumedAtSamePosition"), resumed);
     capture(m_ctx.mainWindow, QStringLiteral("21-regie-apres-fermeture.png"), &details);
-    record(QStringLiteral("Après une fermeture normale puis une relance : même déroulé (chant, passage, médias, annonce, présentation), "
+    record(QStringLiteral("Après une fermeture normale puis une relance : même déroulé (chant, passage, médias, annonce, séquence et ses médias liés, présentation), "
                           "reprise proposée à la même position"),
-           reopened && identical && everyKind && offered && resumed, details);
+           reopened && identical && everyKind && sequenceLinked && offered && resumed, details);
 }
 
 void SelfTest::stepVerifyAfterRestart()

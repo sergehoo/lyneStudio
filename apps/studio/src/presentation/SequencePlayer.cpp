@@ -17,6 +17,7 @@ QStringList layerRoles()
              QStringLiteral("mediaId"), QStringLiteral("mediaKind"), QStringLiteral("source"), QStringLiteral("missing"),
              QStringLiteral("text"), QStringLiteral("style"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("w"),
              QStringLiteral("h"), QStringLiteral("opacity"), QStringLiteral("volume"), QStringLiteral("fit"),
+             QStringLiteral("zoom"), QStringLiteral("focusX"), QStringLiteral("focusY"),
              QStringLiteral("visible"), QStringLiteral("audible"), QStringLiteral("mediaTime"), QStringLiteral("local"),
              QStringLiteral("loop") };
 }
@@ -289,6 +290,12 @@ void SequencePlayer::syncVoices(qint64 t, bool seeking)
                 voice->setQuiet(true);
                 voice->setLogCategory(m_category);
                 voice->setMuted(true);
+                // Prêt après coup (chargement plus long que la préparation) : en pause, rien ne le placerait à
+                // l'instant voulu ; on le fait dès qu'il est prêt, pour que l'image de cet instant s'affiche.
+                connect(voice, &MediaEngine::loadedChanged, this, [this] {
+                    if (m_loaded && !m_playing)
+                        update(true);
+                });
                 changed = true;
             }
             const QUrl source(info.source);
@@ -323,8 +330,16 @@ void SequencePlayer::syncVoices(qint64 t, bool seeking)
             } else {
                 if (voice->isPlaying())
                     voice->pause();
-                if (qAbs(voice->position() - expected) > 40)
+                // Un lecteur jamais démarré ne montre pas d'image quand on le déplace : on le met en pause (sans
+                // son), pour que l'image de l'instant voulu s'affiche dans l'aperçu ou sur la sortie.
+                if (voice->stateName() == QLatin1String("stopped")) {
+                    voice->setMuted(true);
+                    voice->play();
+                    voice->pause();
                     voice->seek(expected);
+                } else if (qAbs(voice->position() - expected) > 40) {
+                    voice->seek(expected);
+                }
             }
         }
     }
