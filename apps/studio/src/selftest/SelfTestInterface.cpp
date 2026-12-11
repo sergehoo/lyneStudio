@@ -21,12 +21,14 @@
 #include "outputs/OutputTap.h"
 #include "outputs/ScreenManager.h"
 #include "presentation/LiveSession.h"
+#include "presentation/SequencePlayer.h"
 #include "presentation/ServiceDocument.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QJSValue>
@@ -1672,6 +1674,239 @@ void SelfTest::stepInterface()
         clean(QStringLiteral("présentation"), uiAudit());
     }
     end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
+
+    // --- Séquence de montage : pistes, clips à la souris, coupe, réglages, image clé, verrou, aperçu, antenne -----
+    begin();
+    {
+        const auto editorItems = [&](const QString &name) {
+            QList<QQuickItem *> all;
+            QList<QQuickItem *> found;
+            collect(uiItem(QStringLiteral("sequenceEditor")), &all);
+            for (QQuickItem *item : std::as_const(all)) {
+                if (item->objectName() == name && item->isVisible())
+                    found << item;
+            }
+            return found;
+        };
+        const auto clipOf = [&](const QString &kind, int nth = 0) -> QQuickItem * {
+            int seen = 0;
+            for (QQuickItem *clip : editorItems(QStringLiteral("sequenceClip"))) {
+                if (clip->property("clipKind").toString() == kind && seen++ == nth)
+                    return clip;
+            }
+            return nullptr;
+        };
+        const auto countOf = [&](const QString &kind) {
+            int count = 0;
+            for (QQuickItem *clip : editorItems(QStringLiteral("sequenceClip")))
+                count += clip->property("clipKind").toString() == kind ? 1 : 0;
+            return count;
+        };
+        // Un clip retrouvé par son identifiant : chaque retouche reconstruit les clips de la timeline, un pointeur
+        // gardé d'avant ne vaut plus rien.
+        const auto clipItem = [&](const QString &id) -> QQuickItem * {
+            for (QQuickItem *clip : editorItems(QStringLiteral("sequenceClip"))) {
+                if (clip->property("clipId").toString() == id)
+                    return clip;
+            }
+            return nullptr;
+        };
+        const auto sequence = [&] { return m_ctx.studio->sequenceOf(live->selectedItem()); };
+        const auto clipData = [&](const QString &id) -> QVariantMap {
+            for (const QVariant &track : sequence().value(QStringLiteral("tracks")).toList()) {
+                for (const QVariant &clip : track.toMap().value(QStringLiteral("clips")).toList()) {
+                    if (clip.toMap().value(QStringLiteral("id")).toString() == id)
+                        return clip.toMap();
+                }
+            }
+            return {};
+        };
+        const auto inEditor = [&](const QString &name) { const auto list = editorItems(name); return list.isEmpty() ? nullptr : list.constFirst(); };
+        const auto rowNamed = [&](const QString &list, const QString &prefix, const QString &contains) -> QQuickItem * {
+            QList<QQuickItem *> all;
+            collect(window->contentItem(), &all);
+            for (QQuickItem *item : std::as_const(all)) {
+                if (item->objectName().startsWith(prefix) && item->isVisible() && item->property("text").toString().contains(contains))
+                    return item;
+            }
+            Q_UNUSED(list);
+            return nullptr;
+        };
+
+        // Un clic à un endroit précis d'un élément (la règle de temps est plus large que l'écran).
+        const auto clickAt = [&](QQuickItem *item, double x, double y) {
+            if (!item)
+                return false;
+            const QPointF scene = item->mapToScene(QPointF(x, y));
+            if (!QRectF(QPointF(0, 0), QSizeF(window->size())).contains(scene))
+                return false;
+            const QPointF global = window->mapToGlobal(scene);
+            QMouseEvent press(QEvent::MouseButtonPress, scene, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, scene, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+            settle(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 80);
+            return true;
+        };
+        // L'inspecteur défile jusqu'au réglage voulu.
+        const auto shown = [&](QQuickItem *target) {
+            for (QQuickItem *parent = target ? target->parentItem() : nullptr; parent; parent = parent->parentItem()) {
+                if (!parent->inherits("QQuickFlickable"))
+                    continue;
+                if (QQuickItem *content = parent->property("contentItem").value<QQuickItem *>())
+                    parent->setProperty("contentY", qMax(0.0, target->mapToItem(content, QPointF(0, 0)).y() - parent->height() / 2));
+                break;
+            }
+            settle(200);
+            return target;
+        };
+
+        QString audioId;
+        QString message;
+        check(QStringLiteral("son importé dans la bibliothèque"), importMedia(sample(QStringLiteral("media/lyne-la-440.m4a")), true, &audioId, &message));
+        live->selectItem(int(m_ctx.document->service().items.size()) - 1);
+        settle(200);
+        check(QStringLiteral("« + Séquence » ajoute une séquence au déroulé"),
+              uiClick(uiItem(QStringLiteral("addSequenceButton"))) && live->selectedItemKind() == QLatin1String("sequence"));
+        const int sequenceItem = live->selectedItem();
+        settle(500);
+        check(QStringLiteral("la timeline remplace la grille des diapositives"),
+              uiItem(QStringLiteral("sequenceEditor")) && uiItem(QStringLiteral("sequenceEditor"))->isVisible()
+                  && inEditor(QStringLiteral("sequenceTimeline")) && sequence().value(QStringLiteral("tracks")).toList().size() == 5);
+
+        // Une vidéo, posée au curseur (au début).
+        check(QStringLiteral("« + Média »"), uiClick(inEditor(QStringLiteral("sequenceAddMediaButton"))));
+        check(QStringLiteral("la vidéo de la bibliothèque se pose sur la piste Vidéo"),
+              uiClick(rowNamed({}, QStringLiteral("sequenceMedia-"), QStringLiteral("lyne-mire-h264-aac"))) && waitFor([&] { return countOf(QStringLiteral("video")) == 1; }, 2000));
+        // Le curseur avance d'un clic sur la règle ; un texte s'y pose.
+        QQuickItem *ruler = inEditor(QStringLiteral("sequenceRuler"));
+        check(QStringLiteral("un clic sur la règle déplace le curseur (à 1 s)"),
+              clickAt(ruler, 80, 12) && qAbs(m_ctx.previewSequence->position() - 1000) <= 100);
+        const qint64 cursor = m_ctx.previewSequence->position();
+        check(QStringLiteral("« + Texte » pose un texte au curseur"),
+              uiClick(inEditor(QStringLiteral("sequenceAddTextButton"))) && waitFor([&] { return countOf(QStringLiteral("text")) == 1; }, 2000));
+        const QString textId = clipOf(QStringLiteral("text")) ? clipOf(QStringLiteral("text"))->property("clipId").toString() : QString();
+        details.insert(QStringLiteral("textStart"), clipData(textId).value(QStringLiteral("start")).toLongLong());
+        details.insert(QStringLiteral("cursor"), cursor);
+        check(QStringLiteral("le texte commence au curseur"), qAbs(clipData(textId).value(QStringLiteral("start")).toLongLong() - cursor) <= 100);
+        // Son texte se tape dans le réglage du clip.
+        check(QStringLiteral("l'inspecteur montre le clip choisi"), uiItem(QStringLiteral("clipInspector")) && uiItem(QStringLiteral("clipInspector"))->isVisible());
+        check(QStringLiteral("champ du texte du clip"), uiClick(shown(uiItem(QStringLiteral("clipText")))));
+        uiType(QStringLiteral(" du matin"));
+        {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+        }
+        settle(250);
+        check(QStringLiteral("le texte du clip est enregistré"), clipData(textId).value(QStringLiteral("text")).toString().endsWith(QStringLiteral("du matin")));
+        // Un son, sur la piste Son.
+        check(QStringLiteral("« + Média » (son)"), uiClick(inEditor(QStringLiteral("sequenceAddMediaButton"))));
+        check(QStringLiteral("le son se pose sur la piste Son"),
+              uiClick(rowNamed({}, QStringLiteral("sequenceMedia-"), QStringLiteral("lyne-la-440"))) && waitFor([&] { return countOf(QStringLiteral("audio")) == 1; }, 2000));
+
+        // Déplacer le texte à la souris (une seconde plus tard, aimantation coupée), puis raccourcir la vidéo par sa fin.
+        check(QStringLiteral("« Réglages » de la séquence"), uiClick(inEditor(QStringLiteral("sequenceOptionsButton"))));
+        check(QStringLiteral("aimantation coupée"), uiClick(uiItem(QStringLiteral("sequenceSnapBox"))));
+        check(QStringLiteral("« Réglages » refermés"), uiClick(inEditor(QStringLiteral("sequenceOptionsButton"))));
+        const qint64 before = clipData(textId).value(QStringLiteral("start")).toLongLong();
+        check(QStringLiteral("le texte glissé d'une seconde"),
+              uiDrag(clipOf(QStringLiteral("text")), 80, 0) && waitFor([&] { return qAbs(clipData(textId).value(QStringLiteral("start")).toLongLong() - (before + 1000)) <= 60; }, 2000));
+        // La règle resserrée d'un cran : toute la vidéo tient dans la vue.
+        check(QStringLiteral("dézoom de la règle"), uiClick(inEditor(QStringLiteral("sequenceZoomOut"))));
+        const QString videoId = clipOf(QStringLiteral("video")) ? clipOf(QStringLiteral("video"))->property("clipId").toString() : QString();
+        const qint64 videoDuration = clipData(videoId).value(QStringLiteral("duration")).toLongLong();
+        QQuickItem *trimEnd = nullptr;
+        {
+            QList<QQuickItem *> inside;
+            collect(clipOf(QStringLiteral("video")), &inside);
+            for (QQuickItem *item : std::as_const(inside)) {
+                if (item->objectName() == QLatin1String("trimEnd"))
+                    trimEnd = item;
+            }
+        }
+        check(QStringLiteral("la vidéo raccourcie par sa fin, à la souris"),
+              uiDrag(trimEnd, -40, 0) && waitFor([&] { return clipData(videoId).value(QStringLiteral("duration")).toLongLong() < videoDuration - 300; }, 2000));
+        // Couper la vidéo au curseur.
+        check(QStringLiteral("la vidéo choisie d'un clic"), uiClick(clipOf(QStringLiteral("video"))));
+        m_ctx.previewSequence->seek(clipData(videoId).value(QStringLiteral("duration")).toLongLong() / 2);
+        settle(150);
+        check(QStringLiteral("« ✂ Couper » au curseur"), uiClick(inEditor(QStringLiteral("sequenceSplitButton")))
+                                                         && waitFor([&] { return countOf(QStringLiteral("video")) == 2; }, 2000));
+        // Réglages à la souris : − sur l'opacité, image clé d'échelle.
+        // La première moitié : celle qui commence le plus tôt.
+        QQuickItem *firstHalf = clipOf(QStringLiteral("video"), 0);
+        if (QQuickItem *other = clipOf(QStringLiteral("video"), 1)) {
+            if (clipData(other->property("clipId").toString()).value(QStringLiteral("start")).toLongLong()
+                < clipData(firstHalf->property("clipId").toString()).value(QStringLiteral("start")).toLongLong())
+                firstHalf = other;
+        }
+        check(QStringLiteral("la première moitié choisie"), uiClick(firstHalf));
+        const QString halfId = firstHalf ? firstHalf->property("clipId").toString() : QString();
+        check(QStringLiteral("« − » de l'opacité"), uiClick(shown(uiItem(QStringLiteral("minus-clipOpacity"))))
+                                                    && qAbs(clipData(halfId).value(QStringLiteral("opacity")).toDouble() - 0.95) < 1e-6);
+        m_ctx.previewSequence->seek(200);
+        settle(150);
+        {
+            QQuickItem *button = uiItem(QStringLiteral("keyframe-clipScale"));
+            details.insert(QStringLiteral("keyframeButton"), QStringLiteral("trouvé=%1 visible=%2 actif=%3 curseur=%4 clip=%5+%6")
+                .arg(button != nullptr).arg(button && button->isVisible()).arg(button && button->isEnabled())
+                .arg(m_ctx.previewSequence->position()).arg(clipData(halfId).value(QStringLiteral("start")).toLongLong())
+                .arg(clipData(halfId).value(QStringLiteral("duration")).toLongLong()));
+        }
+        const bool keyClicked = uiClick(shown(uiItem(QStringLiteral("keyframe-clipScale"))));
+        details.insert(QStringLiteral("keyframeAfter"), QStringLiteral("clic=%1 état=« %2 » images=%3 curseur=%4")
+            .arg(keyClicked).arg(uiItem(QStringLiteral("clipInspectorStatus")) ? uiItem(QStringLiteral("clipInspectorStatus"))->property("text").toString() : QString())
+            .arg(QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(clipData(halfId).value(QStringLiteral("keyframes")).toMap())).toJson(QJsonDocument::Compact)))
+            .arg(m_ctx.previewSequence->position()));
+        check(QStringLiteral("image clé d'échelle posée au curseur"), keyClicked
+                                                                     && clipData(halfId).value(QStringLiteral("keyframes")).toMap().contains(QStringLiteral("scale")));
+        // Verrou : un clip d'une piste verrouillée ne bouge pas.
+        check(QStringLiteral("verrou de la piste Vidéo"), uiClick(inEditor(QStringLiteral("trackLock-4"))));
+        const qint64 lockedStart = clipData(halfId).value(QStringLiteral("start")).toLongLong();
+        uiDrag(clipItem(halfId), 120, 0);
+        check(QStringLiteral("verrouillée, la vidéo n'a pas bougé"), clipData(halfId).value(QStringLiteral("start")).toLongLong() == lockedStart);
+        check(QStringLiteral("déverrouillage"), uiClick(inEditor(QStringLiteral("trackLock-4"))));
+        // Muet et solo.
+        check(QStringLiteral("piste Son muette"), uiClick(inEditor(QStringLiteral("trackMute-0")))
+                                                   && sequence().value(QStringLiteral("tracks")).toList().constLast().toMap().value(QStringLiteral("muted")).toBool());
+        check(QStringLiteral("piste Son rendue"), uiClick(inEditor(QStringLiteral("trackMute-0"))));
+        check(QStringLiteral("piste Textes en solo"), uiClick(inEditor(QStringLiteral("trackSolo-2")))
+                                                       && sequence().value(QStringLiteral("tracks")).toList().at(2).toMap().value(QStringLiteral("solo")).toBool());
+        check(QStringLiteral("solo retiré"), uiClick(inEditor(QStringLiteral("trackSolo-2"))));
+
+        // L'aperçu se lit sans rien envoyer à l'antenne.
+        const bool onAirBefore = live->isOnAir();
+        const int liveBefore = live->liveItem();
+        m_ctx.previewSequence->seek(0);
+        check(QStringLiteral("« ▶ Lire » l'aperçu"), uiClick(inEditor(QStringLiteral("sequencePlayButton"))) && m_ctx.previewSequence->isPlaying());
+        settle(700);
+        check(QStringLiteral("l'aperçu avance sans toucher l'antenne"),
+              m_ctx.previewSequence->position() > 400 && live->isOnAir() == onAirBefore && live->liveItem() == liveBefore
+                  && !m_ctx.programSequence->isLoaded());
+        capture(window, QStringLiteral("i38-sequence-editeur.png"), &scratch);
+        check(QStringLiteral("« ⏸ Pause »"), uiClick(inEditor(QStringLiteral("sequencePlayButton"))) && !m_ctx.previewSequence->isPlaying());
+
+        // Envoyée en direct : la séquence part du début au programme, et la barre de commande la pilote.
+        check(QStringLiteral("séquence envoyée en direct"), live->sendSelectionLive() && live->liveItem() == sequenceItem
+                                                                && m_ctx.programSequence->isLoaded() && m_ctx.programSequence->isPlaying());
+        settle(300);
+        check(QStringLiteral("la barre de commande dit « Séquence au programme » et la met en pause"),
+              uiShowsText(QStringLiteral("Séquence au programme")) && uiClick(uiItem(QStringLiteral("playButton"))) && !m_ctx.programSequence->isPlaying());
+        capture(window, QStringLiteral("i39-sequence-au-programme.png"), &scratch);
+        // Annuler défait la dernière retouche (le solo retiré remet le solo).
+        check(QStringLiteral("⌘Z défait la dernière retouche"), m_ctx.studio->undo()
+                                                                && sequence().value(QStringLiteral("tracks")).toList().at(2).toMap().value(QStringLiteral("solo")).toBool());
+        m_ctx.studio->redo();
+        clean(QStringLiteral("séquence"), uiAudit());
+        // L'essai rend le déroulé comme il l'a trouvé.
+        live->clearAll();
+        live->setTextCleared(false);
+        live->setMediaCleared(false);
+        check(QStringLiteral("séquence d'essai retirée"), m_ctx.studio->removeItem(sequenceItem));
+    }
+    end(QStringLiteral("Interface : séquence de montage — pistes, clips glissés et raccourcis à la souris, coupe, réglages, image clé, verrou, muet, solo, aperçu sans antenne, envoi en direct"));
 
     // --- Calques et raccourcis du direct --------------------------------------------------------------------
     begin();

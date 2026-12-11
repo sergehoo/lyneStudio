@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/Bible.h"
+#include "content/Sequence.h"
 #include "data/Model.h"
 
 #include <functional>
@@ -71,6 +72,8 @@ ServiceItem announcementItem(const QString &title, const QString &body);
 ServiceItem mediaItem(const MediaAsset &asset);
 ServiceItem countdownItem(int seconds, const QString &caption);
 ServiceItem freeItem(const QString &title);
+// Une séquence de montage : une seule diapositive, dont le contenu est le montage (layout « sequence »).
+ServiceItem sequenceItem(const QString &title, const Sequence &sequence = Sequence::withDefaultTracks());
 
 // Coupe un texte en groupes de lignes équilibrés d'au plus maxLines lignes.
 QList<QStringList> splitLines(const QStringList &lines, int maxLines);

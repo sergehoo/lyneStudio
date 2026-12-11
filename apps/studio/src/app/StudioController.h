@@ -119,6 +119,19 @@ public:
     bool reflowScripture(ServiceItem *item, QString *error = nullptr) const;
     // « Remettre en page » depuis l'inspecteur : une seule étape à annuler.
     Q_INVOKABLE bool reflowItem(int index);
+    // --- Séquences de montage ------------------------------------------------------------------
+    // Nouvelle séquence (pistes Vidéo, Images, Textes, Titres, Son), après l'élément sélectionné.
+    Q_INVOKABLE int addSequence(const QString &title);
+    // Le montage d'un élément pour l'éditeur : tracks, markers, loop, endAction, duration, et media (nom, genre,
+    // durée, absent) pour chaque média employé.
+    Q_INVOKABLE QVariantMap sequenceOf(int item) const;
+    // Une opération de montage (addTrack, removeTrack, moveTrack, setTrack, renameTrack, addMedia, addText,
+    // addTextsFromItem, moveClip, trimClip, splitClip, duplicateClip, removeClip, setClip, setKeyframe,
+    // removeKeyframe, addMarker, removeMarker, setSequence), en une étape à annuler. { ok, message, id }
+    Q_INVOKABLE QVariantMap editSequence(int item, const QString &operation, const QVariantMap &arguments);
+    // L'instant aimanté le plus proche (bords des clips, repères, curseur, début).
+    Q_INVOKABLE qint64 snapSequenceTime(int item, qint64 t, qint64 threshold, qint64 playhead, const QString &ignoreClip) const;
+
     // Remplace un élément du déroulé, en une étape à annuler (reprise d'un passage dans l'espace Bible).
     bool replaceItem(int index, const ServiceItem &item, const QString &description);
     QString lastDocumentError() const;

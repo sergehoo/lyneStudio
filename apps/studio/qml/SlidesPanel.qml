@@ -24,6 +24,8 @@ Panel {
     readonly property int item: Live.selectedItem
     readonly property int slide: Live.selectedSlide
     readonly property bool editable: item >= 0 && Live.selectedItemKind !== "section"
+    // Une séquence de montage s'édite dans sa timeline, pas diapositive par diapositive.
+    readonly property bool sequence: item >= 0 && Live.selectedItemKind === "sequence"
 
     // Deux vues : les vignettes de toutes les diapositives, ou la scène où l'on retouche celle qui est choisie.
     property bool scene: false
@@ -65,6 +67,7 @@ Panel {
 
         Flow {
             Layout.fillWidth: true
+            visible: !root.sequence
             spacing: 6
 
             LButton {
@@ -228,11 +231,19 @@ Panel {
             }
         }
 
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: root.sequence
+            visible: active
+            sourceComponent: SequenceEditor { item: root.item }
+        }
+
         SceneEditor {
             objectName: "sceneEditor"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.scene && root.editable && root.slide >= 0
+            visible: root.scene && root.editable && root.slide >= 0 && !root.sequence
             item: root.item
             slide: root.slide
         }
@@ -242,7 +253,7 @@ Panel {
             objectName: "slideGrid"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !(root.scene && root.editable && root.slide >= 0)
+            visible: !(root.scene && root.editable && root.slide >= 0) && !root.sequence
             clip: true
             model: Live.slides
             boundsBehavior: Flickable.StopAtBounds

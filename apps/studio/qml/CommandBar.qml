@@ -17,6 +17,9 @@ Rectangle {
     border.color: Theme.border
     implicitHeight: row.implicitHeight + 16
 
+    // Une séquence de montage au programme : les commandes de lecture agissent sur elle.
+    readonly property bool sequenceOnAir: ProgramSequence.loaded
+
     function formatTime(ms) {
         const total = Math.max(0, Math.floor(ms / 1000))
         return Math.floor(total / 60) + ":" + (total % 60 < 10 ? "0" : "") + (total % 60)
@@ -112,59 +115,64 @@ Rectangle {
 
             // --- Média à l'antenne -----------------------------------------------------
             Group {
-                label: qsTr("Média au programme")
+                label: root.sequenceOnAir ? qsTr("Séquence au programme") : qsTr("Média au programme")
 
                 LButton {
                     objectName: "playButton"
-                    text: MediaEngine.state === "playing" ? qsTr("Pause")
-                        : (MediaEngine.state === "paused" ? qsTr("Reprendre") : qsTr("Lecture"))
-                    hint: MediaEngine.ended ? qsTr("Relire le clip depuis son début (%1)").arg(Shortcuts.labels.playPause)
-                                            : qsTr("Lecture, pause ou reprise du média au programme (%1)").arg(Shortcuts.labels.playPause)
-                    active: MediaEngine.state === "playing"
+                    text: root.sequenceOnAir ? (ProgramSequence.playing ? qsTr("Pause") : (ProgramSequence.position > 0 && !ProgramSequence.ended ? qsTr("Reprendre") : qsTr("Lecture")))
+                        : (MediaEngine.state === "playing" ? qsTr("Pause")
+                        : (MediaEngine.state === "paused" ? qsTr("Reprendre") : qsTr("Lecture")))
+                    hint: root.sequenceOnAir ? qsTr("Lecture, pause ou reprise de la séquence au programme : toutes ses pistes ensemble (%1)").arg(Shortcuts.labels.playPause)
+                        : (MediaEngine.ended ? qsTr("Relire le clip depuis son début (%1)").arg(Shortcuts.labels.playPause)
+                                            : qsTr("Lecture, pause ou reprise du média au programme (%1)").arg(Shortcuts.labels.playPause))
+                    active: root.sequenceOnAir ? ProgramSequence.playing : MediaEngine.state === "playing"
                     accent: Theme.ok
-                    enabled: MediaEngine.loaded
-                    disabledReason: qsTr("Aucun média au programme : envoyez d'abord un élément vidéo ou audio")
-                    onClicked: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
+                    enabled: root.sequenceOnAir || MediaEngine.loaded
+                    disabledReason: qsTr("Aucun média au programme : envoyez d'abord un élément vidéo, audio ou une séquence")
+                    onClicked: root.sequenceOnAir ? ProgramSequence.togglePlay()
+                                                  : (MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play())
                 }
 
                 LButton {
                     objectName: "stopButton"
                     text: qsTr("Arrêt")
-                    hint: qsTr("Arrête le média et revient à son début")
-                    enabled: MediaEngine.loaded && MediaEngine.state !== "stopped"
-                    disabledReason: MediaEngine.loaded ? qsTr("Le média est déjà arrêté") : qsTr("Aucun média au programme")
-                    onClicked: MediaEngine.stop()
+                    hint: root.sequenceOnAir ? qsTr("Arrête la séquence et revient à son début") : qsTr("Arrête le média et revient à son début")
+                    enabled: root.sequenceOnAir ? (ProgramSequence.playing || ProgramSequence.position > 0)
+                                                : (MediaEngine.loaded && MediaEngine.state !== "stopped")
+                    disabledReason: root.sequenceOnAir || MediaEngine.loaded ? qsTr("Déjà arrêté, au début") : qsTr("Aucun média au programme")
+                    onClicked: root.sequenceOnAir ? ProgramSequence.stop() : MediaEngine.stop()
                 }
 
                 LButton {
                     objectName: "loopButton"
                     // Comme la timeline : seulement quand un média est au programme, pour ne pas allonger la barre.
-                    visible: MediaEngine.loaded
+                    visible: root.sequenceOnAir || MediaEngine.loaded
                     text: qsTr("Boucle")
-                    active: MediaEngine.looping
+                    active: root.sequenceOnAir ? ProgramSequence.looping : MediaEngine.looping
                     accent: Theme.ok
-                    hint: MediaEngine.looping ? qsTr("Le média repart au début à la fin ; un clic arrête la boucle pour ce passage")
-                                              : qsTr("Faire tourner le média en boucle pour ce passage (le réglage de l'élément reste dans l'inspecteur)")
-                    enabled: MediaEngine.loaded
+                    hint: (root.sequenceOnAir ? ProgramSequence.looping : MediaEngine.looping)
+                          ? qsTr("Repart au début à la fin ; un clic arrête la boucle pour ce passage")
+                          : qsTr("Faire tourner en boucle pour ce passage (le réglage de l'élément reste dans son éditeur)")
+                    enabled: root.sequenceOnAir || MediaEngine.loaded
                     disabledReason: qsTr("Aucun média au programme")
-                    onClicked: MediaEngine.looping = !MediaEngine.looping
+                    onClicked: root.sequenceOnAir ? (ProgramSequence.looping = !ProgramSequence.looping) : (MediaEngine.looping = !MediaEngine.looping)
                 }
 
                 // Timeline : se déplacer dans le média au programme.
                 Slider {
                     id: timeline
                     objectName: "mediaTimeline"
-                    visible: MediaEngine.loaded
+                    visible: root.sequenceOnAir || MediaEngine.loaded
                     width: 150
                     height: 32
                     from: 0
-                    to: Math.max(1, MediaEngine.duration)
-                    enabled: MediaEngine.seekable
+                    to: Math.max(1, root.sequenceOnAir ? ProgramSequence.duration : MediaEngine.duration)
+                    enabled: root.sequenceOnAir || MediaEngine.seekable
                     Binding on value {
                         when: !timeline.pressed
-                        value: MediaEngine.position
+                        value: root.sequenceOnAir ? ProgramSequence.position : MediaEngine.position
                     }
-                    onMoved: MediaEngine.seek(value)
+                    onMoved: root.sequenceOnAir ? ProgramSequence.seek(value) : MediaEngine.seek(value)
                     ToolTip.visible: hovered
                     ToolTip.delay: 400
                     ToolTip.text: MediaEngine.seekable ? qsTr("Se déplacer dans le média au programme")
@@ -173,20 +181,25 @@ Rectangle {
 
                 Text {
                     objectName: "mediaTime"
-                    visible: MediaEngine.loaded
+                    visible: root.sequenceOnAir || MediaEngine.loaded
                     height: 32
                     verticalAlignment: Text.AlignVCenter
-                    text: root.formatTime(MediaEngine.position) + " / " + root.formatTime(MediaEngine.duration)
+                    text: root.sequenceOnAir
+                          ? root.formatTime(ProgramSequence.position) + " / " + root.formatTime(ProgramSequence.duration)
+                            + (ProgramSequence.looping ? "" : (ProgramSequence.endAction === "next" ? qsTr(" · fin : suivant")
+                                                                 : (ProgramSequence.endAction === "black" ? qsTr(" · fin : noir") : qsTr(" · fin : image gardée"))))
+                            + (ProgramSequence.ended ? qsTr(" · terminée") : "")
+                          : root.formatTime(MediaEngine.position) + " / " + root.formatTime(MediaEngine.duration)
                           + (MediaEngine.looping ? "" : (Live.mediaEndAction === "next" ? qsTr(" · fin : suivant")
                                                        : (Live.mediaEndAction === "black" ? qsTr(" · fin : noir") : qsTr(" · fin : image gardée"))))
                           + (MediaEngine.ended ? qsTr(" · terminé") : "")
-                    color: MediaEngine.ended ? Theme.warn : Theme.textDim
+                    color: (root.sequenceOnAir ? ProgramSequence.ended : MediaEngine.ended) ? Theme.warn : Theme.textDim
                     font.pixelSize: Theme.fontSmall
                     font.family: Theme.mono
                 }
 
                 Slider {
-                    visible: MediaEngine.loaded
+                    visible: MediaEngine.loaded && !root.sequenceOnAir
                     width: 80
                     height: 32
                     from: 0

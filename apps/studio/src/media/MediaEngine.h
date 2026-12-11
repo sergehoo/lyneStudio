@@ -72,6 +72,8 @@ public:
     void setStartPosition(qint64 positionMs);
     // Catégorie des lignes de journal : « média » pour le direct, « aperçu » pour le lecteur de la bibliothèque.
     void setLogCategory(const QString &category) { m_category = category; }
+    // Lecteur esclave (une piste de séquence) : ni chargement, ni lecture, ni pause au journal ; les erreurs, si.
+    void setQuiet(bool quiet) { m_quiet = quiet; }
 
     // Charge un média. En cas de fichier absent ou illisible, l'erreur est
     // publiée (propriété error + journal) et l'application continue.
@@ -105,6 +107,7 @@ signals:
 private:
     void onFrame(const QVideoFrame &frame);
     void setError(const QString &error);
+    void info(const QString &message) const;
     void resetFrameState();
     void createPlayer();
     void destroyPlayer();
@@ -122,6 +125,7 @@ private:
     bool m_looping = false;
     qint64 m_startPosition = 0;
     QString m_category = QStringLiteral("média");
+    bool m_quiet = false;
     bool m_startPending = false;
     bool m_ended = false;
     void setEnded(bool ended);

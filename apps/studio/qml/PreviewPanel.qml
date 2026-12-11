@@ -299,6 +299,7 @@ Panel {
                     textCleared: Live.textCleared
                     mediaCleared: !Live.rehearsal && (Live.mediaCleared || Live.mediaEnded)
                     announcementSlide: Live.rehearsal ? ({}) : Live.announcementSlide
+                    sequencePlayer: Live.rehearsal ? null : ProgramSequence
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     showVideo: !Live.rehearsal
                     operatorView: true

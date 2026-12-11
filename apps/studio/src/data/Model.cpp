@@ -273,6 +273,8 @@ QString itemKindLabel(const QString &kind)
         return tr("Titre");
     if (kind == QLatin1String("presentation"))
         return tr("Présentation");
+    if (kind == QLatin1String("sequence"))
+        return tr("Séquence");
     return tr("Élément libre");
 }
 

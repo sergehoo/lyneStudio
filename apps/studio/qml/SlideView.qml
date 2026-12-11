@@ -15,6 +15,10 @@ Item {
     property var safetySlide: ({})
     property bool textCleared: false
     property bool mediaCleared: false
+    // Lecteur d'une séquence de montage (SequencePlayer) : la sortie et le moniteur du programme donnent celui du
+    // programme, l'aperçu le sien ; sans lecteur, une séquence se montre immobile (vignettes).
+    property var sequencePlayer: null
+    readonly property bool isSequence: (slide.layout || "") === "sequence"
     // Calque des annonces, par-dessus le programme (sous Sécurité et Noir) ; vide : pas d'annonces.
     property var announcementSlide: ({})
     readonly property bool announcing: (announcementSlide.objects || []).length > 0 || announcementSlide.background !== undefined
@@ -89,6 +93,17 @@ Item {
             animated: root.animated
             playToken: root.playToken
             reportsFrames: root.reportsFrames
+        }
+
+        // Séquence de montage : ses pistes, au-dessus du fond noir de sa diapositive.
+        SequenceLayer {
+            visible: root.isSequence
+            player: root.isSequence && root.sequencePlayer && root.sequencePlayer.loaded
+                    && root.sequencePlayer.slideId === (root.slide.id || "") ? root.sequencePlayer : null
+            poster: root.isSequence ? (root.slide.posterLayers || []) : []
+            hideText: root.textCleared
+            hideMedia: root.mediaCleared
+            operatorView: root.operatorView
         }
 
         NumberAnimation {

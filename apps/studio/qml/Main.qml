@@ -183,7 +183,8 @@ ApplicationWindow {
     Shortcut {
         sequence: Shortcuts.sequences.playPause
         context: Qt.ApplicationShortcut
-        onActivated: MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play()
+        onActivated: ProgramSequence.loaded ? ProgramSequence.togglePlay()
+                                            : (MediaEngine.state === "playing" ? MediaEngine.pause() : MediaEngine.play())
     }
     Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; onActivated: window.openBible() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Studio.undo() }
@@ -594,7 +595,9 @@ ApplicationWindow {
                 PreviewPanel {
                     objectName: "monitorsPanel"
                     // Les moniteurs prennent la place que leur laisse la fenêtre, sans jamais étouffer l'édition.
-                    SplitView.preferredHeight: window.workspace === "bible" ? Math.max(190, Math.min(260, window.height * 0.24))
+                    // La Bible et la timeline d'une séquence demandent de la hauteur : les moniteurs leur en cèdent.
+                    SplitView.preferredHeight: window.workspace === "bible" || (window.workspace === "edition" && Live.selectedItemKind === "sequence")
+                                               ? Math.max(190, Math.min(260, window.height * 0.24))
                                                                            : Math.max(200, Math.min(380, window.height * 0.3))
                     SplitView.minimumHeight: 180
                 }

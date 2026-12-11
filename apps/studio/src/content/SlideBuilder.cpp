@@ -525,6 +525,22 @@ ServiceItem countdownItem(int seconds, const QString &caption)
     return item;
 }
 
+ServiceItem sequenceItem(const QString &title, const Sequence &sequence)
+{
+    ServiceItem item = makeItem(QStringLiteral("sequence"), title.isEmpty() ? tr("Séquence") : title);
+    Slide slide;
+    slide.id = newId();
+    slide.label = tr("Montage");
+    slide.content = {
+        { QStringLiteral("layout"), QStringLiteral("sequence") },
+        { QStringLiteral("background"), QJsonObject { { QStringLiteral("type"), QStringLiteral("color") }, { QStringLiteral("color"), QStringLiteral("#000000") } } },
+        { QStringLiteral("objects"), QJsonArray() },
+        { QStringLiteral("sequence"), sequence.toJson() },
+    };
+    item.slides = { slide };
+    return item;
+}
+
 ServiceItem freeItem(const QString &title)
 {
     ServiceItem item = makeItem(QStringLiteral("free"), title.isEmpty() ? tr("Élément libre") : title);

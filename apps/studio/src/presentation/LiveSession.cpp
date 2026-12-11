@@ -3,6 +3,7 @@
 #include "core/Journal.h"
 #include "data/Library.h"
 #include "media/MediaEngine.h"
+#include "presentation/SequencePlayer.h"
 #include "presentation/ServiceDocument.h"
 #include "presentation/SlideResolver.h"
 
@@ -711,8 +712,52 @@ void LiveSession::setRehearsal(bool on)
 
 // --- Média ----------------------------------------------------------------------------------
 
+void LiveSession::setSequencePlayer(SequencePlayer *player)
+{
+    m_sequence = player;
+    if (m_sequence)
+        connect(m_sequence, &SequencePlayer::finished, this, &LiveSession::onSequenceFinished);
+}
+
+void LiveSession::updateSequence()
+{
+    if (!m_sequence)
+        return;
+    // « Effacer média » coupe le son de la séquence ; ses images se masquent dans la vue.
+    m_sequence->setSilenced(m_mediaCleared);
+    if (m_programResolved.value(QStringLiteral("layout")).toString() != QLatin1String("sequence")) {
+        m_sequence->unload();
+        m_sequenceResolved.clear();
+        m_sequenceSince = 0;
+        return;
+    }
+    if (m_sequence->isLoaded() && m_sequenceSince == m_programSince) {
+        // Même envoi : une retouche appliquée au direct garde l'instant et l'état de lecture.
+        if (m_sequenceResolved != m_programResolved) {
+            m_sequence->load(m_programResolved, true);
+            m_sequenceResolved = m_programResolved;
+        }
+        return;
+    }
+    // Nouvel envoi au programme : la séquence part du début.
+    m_sequence->load(m_programResolved);
+    m_sequenceResolved = m_programResolved;
+    m_sequenceSince = m_programSince;
+    m_sequence->play();
+}
+
+void LiveSession::onSequenceFinished()
+{
+    // Le conducteur garde la main : seule la règle de fin « next », posée par l'opérateur, fait avancer.
+    if (m_sequence && m_sequence->endAction() == QLatin1String("next") && !m_rehearsal && hasNext()) {
+        logInfo(kCategory, tr("Fin de la séquence : passage à l'élément suivant, comme prévu dans sa règle de fin."));
+        next();
+    }
+}
+
 void LiveSession::updateMedia()
 {
+    updateSequence();
     if (!m_media)
         return;
 

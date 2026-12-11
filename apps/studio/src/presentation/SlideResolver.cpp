@@ -1,6 +1,7 @@
 #include "presentation/SlideResolver.h"
 
 #include "content/BuiltinThemes.h"
+#include "content/Sequence.h"
 
 #include <QRectF>
 #include <QUrl>
@@ -321,6 +322,44 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
     result.insert(QStringLiteral("plainText"), plainText.join(QLatin1Char('\n')));
     result.insert(QStringLiteral("missingMedia"), missing);
     result.insert(QStringLiteral("empty"), false);
+
+    // Séquence de montage : le montage lui-même, les médias qu'il emploie (lus dans la bibliothèque, absents
+    // signalés), et ses couches immobiles au premier instant montré, pour les vignettes.
+    if (layout == QLatin1String("sequence")) {
+        const Sequence sequence = Sequence::fromJson(content.value(QStringLiteral("sequence")).toObject());
+        QVariantMap media;
+        QStringList texts;
+        QHash<QString, SequenceMediaInfo> infos;
+        qint64 firstVisible = -1;
+        for (const SequenceTrack &track : sequence.tracks) {
+            for (const SequenceClip &clip : track.clips) {
+                if (clip.isTextual() && !clip.text.isEmpty())
+                    texts << clip.text;
+                if (track.kind != QLatin1String("audio") && clip.kind != QLatin1String("audio"))
+                    firstVisible = firstVisible < 0 ? clip.start : qMin(firstVisible, clip.start);
+                if (!clip.isMedia() || infos.contains(clip.mediaId))
+                    continue;
+                const MediaAsset asset = lookup ? lookup(clip.mediaId) : MediaAsset();
+                const bool found = !asset.id.isEmpty() && asset.exists();
+                const SequenceMediaInfo info { asset.kind, asset.name, found ? QUrl::fromLocalFile(asset.path).toString() : QString(),
+                                               asset.durationMs, !found };
+                infos.insert(clip.mediaId, info);
+                media.insert(clip.mediaId, QVariantMap {
+                    { QStringLiteral("kind"), info.kind }, { QStringLiteral("name"), info.name }, { QStringLiteral("source"), info.source },
+                    { QStringLiteral("durationMs"), info.durationMs }, { QStringLiteral("missing"), info.missing },
+                });
+                if (!found)
+                    missing.append(asset.name.isEmpty() ? clip.mediaId : asset.name);
+            }
+        }
+        result.insert(QStringLiteral("sequence"), sequence.toJson().toVariantMap());
+        result.insert(QStringLiteral("sequenceMedia"), media);
+        result.insert(QStringLiteral("durationMs"), sequence.duration());
+        result.insert(QStringLiteral("posterLayers"),
+                      SequenceOps::layersAt(sequence, qMax<qint64>(0, firstVisible) + 1, [&infos](const QString &id) { return infos.value(id); }));
+        result.insert(QStringLiteral("plainText"), texts.join(QLatin1Char('\n')));
+        result.insert(QStringLiteral("missingMedia"), missing);
+    }
     return result;
 }
 

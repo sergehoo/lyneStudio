@@ -34,6 +34,8 @@ lyne_add_test(tst_pptx LIBS Qt6::CorePrivate)
 # Teste le décodage d'une vidéo extraite : demande le système multimédia du poste.
 lyne_add_test(tst_pptx_import NATIVE_PLATFORM LIBS Qt6::CorePrivate)
 lyne_add_test(tst_scripture_fit)
+lyne_add_test(tst_sequence)
+lyne_add_test(tst_sequence_playback NATIVE_PLATFORM)
 lyne_add_test(tst_show_package)
 lyne_add_test(tst_ecdsa)
 lyne_add_test(tst_tls_identity)

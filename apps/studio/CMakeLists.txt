@@ -58,6 +58,8 @@ set(LYNE_CORE_SOURCES
     src/content/BibleSearch.cpp
     src/content/SlideBuilder.h
     src/content/SlideBuilder.cpp
+    src/content/Sequence.cpp
+    src/content/Sequence.h
     src/outputs/ScreenManager.h
     src/outputs/ScreenManager.cpp
     src/outputs/OutputRouting.h
@@ -79,6 +81,8 @@ set(LYNE_CORE_SOURCES
     src/presentation/TextFit.h
     src/presentation/SlideResolver.cpp
     src/presentation/TextFit.cpp
+    src/presentation/SequencePlayer.cpp
+    src/presentation/SequencePlayer.h
     src/presentation/ServiceDocument.h
     src/presentation/ServiceDocument.cpp
     src/presentation/LiveSession.h
@@ -223,6 +227,10 @@ set(LYNE_QML_FILES
     qml/ScreenConfigDialog.qml
     qml/ShortcutsDialog.qml
     qml/SlideLayer.qml
+    qml/SequenceLayer.qml
+    qml/SequenceEditor.qml
+    qml/ClipInspector.qml
+    qml/ValueControl.qml
     qml/SlideView.qml
     qml/SlidesPanel.qml
     qml/StateChip.qml

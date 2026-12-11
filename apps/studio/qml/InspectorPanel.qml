@@ -272,9 +272,33 @@ Panel {
                 }
             }
 
+            // --- Clip d'une séquence de montage --------------------------------------------
+            ColumnLayout {
+                visible: root.itemInfo.kind === "sequence"
+                Layout.fillWidth: true
+                spacing: 6
+
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border; Layout.topMargin: 6 }
+                Heading { text: qsTr("Clip") }
+                Text {
+                    Layout.fillWidth: true
+                    visible: RegieView.selectedClipId.length === 0
+                    text: qsTr("Choisissez un clip dans la timeline pour régler son opacité, son échelle, sa position, son volume, ses fondus et ses images clés.")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                    wrapMode: Text.WordWrap
+                }
+                ClipInspector {
+                    Layout.fillWidth: true
+                    visible: RegieView.selectedClipId.length > 0
+                    item: root.item
+                    clipId: RegieView.selectedClipId
+                }
+            }
+
             // --- Diapositive -----------------------------------------------------------
             ColumnLayout {
-                visible: root.item >= 0 && root.slide >= 0
+                visible: root.item >= 0 && root.slide >= 0 && root.itemInfo.kind !== "sequence"
                 Layout.fillWidth: true
                 spacing: 6
 

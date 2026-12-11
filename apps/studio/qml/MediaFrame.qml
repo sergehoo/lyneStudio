@@ -135,28 +135,32 @@ Item {
         }
     }
 
-    // Le lecteur du direct alimente cette surface tant qu'elle montre la vidéo en direct.
-    property bool attached: false
+    // Le lecteur alimente cette surface tant qu'elle montre la vidéo en direct. Il peut changer (une séquence
+    // donne un lecteur à chaque clip) ou disparaître : la surface se désabonne de l'ancien, s'abonne au nouveau.
+    property var attachedEngine: null
+    readonly property bool attached: attachedEngine !== null
     function updateSinks() {
-        const want = frame.kind === "video" && frame.live
-        if (want === frame.attached)
+        const want = frame.kind === "video" && frame.live && frame.engine ? frame.engine : null
+        if (want === frame.attachedEngine)
             return
-        frame.attached = want
+        if (frame.attachedEngine) {
+            frame.attachedEngine.detachSink(video.videoSink)
+            frame.attachedEngine.detachSink(backVideo.videoSink)
+        }
+        frame.attachedEngine = want
         if (want) {
-            frame.engine.attachSink(video.videoSink)
-            frame.engine.attachSink(backVideo.videoSink)
-        } else {
-            frame.engine.detachSink(video.videoSink)
-            frame.engine.detachSink(backVideo.videoSink)
+            want.attachSink(video.videoSink)
+            want.attachSink(backVideo.videoSink)
         }
     }
     onLiveChanged: updateSinks()
     onKindChanged: updateSinks()
+    onEngineChanged: updateSinks()
     Component.onCompleted: updateSinks()
     Component.onDestruction: {
-        if (frame.attached) {
-            frame.engine.detachSink(video.videoSink)
-            frame.engine.detachSink(backVideo.videoSink)
+        if (frame.attachedEngine) {
+            frame.attachedEngine.detachSink(video.videoSink)
+            frame.attachedEngine.detachSink(backVideo.videoSink)
         }
     }
 }

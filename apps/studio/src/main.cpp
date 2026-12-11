@@ -17,6 +17,7 @@
 #include "core/VariantListModel.h"
 #include "app/AirStatus.h"
 #include "app/KeyboardHome.h"
+#include "presentation/SequencePlayer.h"
 #include "app/PresentationImporter.h"
 #include "data/Library.h"
 #include "hardware/SerialPortScanner.h"
@@ -245,6 +246,13 @@ int main(int argc, char *argv[])
     ServiceDocument document(&library);
     LiveSession live(&document, &library);
     live.setMediaEngine(&media);
+    // Séquences de montage : le lecteur du programme (ce que voient les sorties) et celui de l'aperçu (préparer
+    // sans diffuser, sans son tant qu'on ne le demande pas).
+    SequencePlayer programSequence;
+    SequencePlayer previewSequence;
+    previewSequence.setLogCategory(QStringLiteral("aperçu"));
+    previewSequence.setAudible(false);
+    live.setSequencePlayer(&programSequence);
     StudioController studio(&library, &document, &live);
     BibleDesk bible(&library, &studio, &live);
     MotionGuard motion(&library);
@@ -369,6 +377,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "Shortcuts", &shortcuts);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaEngine", &media);
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewEngine", &previewMedia);
+    qmlRegisterSingletonInstance(uri, 1, 0, "ProgramSequence", &programSequence);
+    qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
     qmlRegisterSingletonInstance(uri, 1, 0, "ControlServer", &control);
@@ -444,6 +454,8 @@ int main(int argc, char *argv[])
         context.air = &air;
         context.preview = &previewMedia;
         context.presentations = &presentations;
+        context.programSequence = &programSequence;
+        context.previewSequence = &previewSequence;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

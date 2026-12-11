@@ -23,6 +23,7 @@ Panel {
         case "media": return "#5fd3a2"
         case "countdown": return "#ff8fa3"
         case "presentation": return "#e8c547"
+        case "sequence": return "#ff7a59"
         case "section": return Theme.textDim
         default: return "#b8c0cc"
         }
@@ -69,6 +70,15 @@ Panel {
                 enabled: Live.serviceOpen
                 disabledReason: qsTr("Ouvrez ou créez d'abord un service")
                 onClicked: root.presentationRequested()
+            }
+
+            LButton {
+                objectName: "addSequenceButton"
+                text: qsTr("+ Séquence")
+                hint: qsTr("Ajouter une séquence de montage : vidéo, images, textes, titres et son sur des pistes superposées")
+                enabled: Live.serviceOpen
+                disabledReason: qsTr("Ouvrez ou créez d'abord un service")
+                onClicked: Studio.addSequence(qsTr("Séquence"))
             }
 
             LButton {

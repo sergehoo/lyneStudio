@@ -13,6 +13,7 @@ namespace lyne {
 
 class Library;
 class MediaEngine;
+class SequencePlayer;
 class ServiceDocument;
 
 // Session live : ce qui est à l'antenne, ce qui vient ensuite, ce que
@@ -85,6 +86,9 @@ public:
 
     // Lecteur du direct, facultatif (absent dans les tests sans multimédia).
     void setMediaEngine(MediaEngine *engine);
+    // Le lecteur des séquences au programme : une séquence envoyée part du début ; une retouche appliquée garde
+    // l'instant ; sa règle de fin « next » fait passer à l'élément suivant, et seulement elle.
+    void setSequencePlayer(SequencePlayer *player);
 
     int revision() const { return m_revision; }
     bool isServiceOpen() const;
@@ -206,6 +210,8 @@ private:
     void refreshAfterDocumentChange();
     void rebuildModels();
     void updateMedia();
+    void updateSequence();
+    void onSequenceFinished();
     void persistSession();
     QList<Position> announcementSequence() const;
     void showAnnouncement(const Position &position);
@@ -249,6 +255,10 @@ private:
     bool m_textCleared = false;
     bool m_mediaCleared = false;
     bool m_autoplayPending = false;
+
+    SequencePlayer *m_sequence = nullptr;
+    QVariantMap m_sequenceResolved;
+    qint64 m_sequenceSince = 0;
 
     bool m_announcementsOn = false;
     QString m_announcementItemId;

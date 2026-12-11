@@ -668,6 +668,221 @@ bool StudioController::reflowScripture(ServiceItem *item, QString *error) const
     return true;
 }
 
+// --- Séquences de montage ------------------------------------------------------------------------------------------
+
+namespace {
+
+Sequence sequenceOfItem(const ServiceItem &item)
+{
+    if (item.kind != QLatin1String("sequence") || item.slides.isEmpty())
+        return {};
+    return Sequence::fromJson(item.slides.constFirst().content.value(QStringLiteral("sequence")).toObject());
+}
+
+QVariantMap outcome(bool ok, const QString &message, const QString &id = {})
+{
+    return { { QStringLiteral("ok"), ok }, { QStringLiteral("message"), message }, { QStringLiteral("id"), id } };
+}
+
+}  // namespace
+
+int StudioController::addSequence(const QString &title)
+{
+    return addItemAndSelect(SlideBuilder::sequenceItem(title));
+}
+
+QVariantMap StudioController::sequenceOf(int index) const
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size() || items.at(index).kind != QLatin1String("sequence"))
+        return {};
+    const Sequence sequence = sequenceOfItem(items.at(index));
+    QVariantMap media;
+    for (const SequenceTrack &track : sequence.tracks) {
+        for (const SequenceClip &clip : track.clips) {
+            if (!clip.isMedia() || media.contains(clip.mediaId))
+                continue;
+            const MediaAsset asset = m_library->mediaAsset(clip.mediaId);
+            media.insert(clip.mediaId, QVariantMap {
+                { QStringLiteral("name"), asset.name.isEmpty() ? tr("Média introuvable") : asset.name },
+                { QStringLiteral("kind"), asset.kind },
+                { QStringLiteral("durationMs"), asset.durationMs },
+                { QStringLiteral("source"), asset.id.isEmpty() ? QString() : QUrl::fromLocalFile(asset.path).toString() },
+                { QStringLiteral("missing"), asset.id.isEmpty() || !asset.exists() },
+            });
+        }
+    }
+    QVariantMap result = sequence.toJson().toVariantMap();
+    result.insert(QStringLiteral("duration"), sequence.duration());
+    result.insert(QStringLiteral("media"), media);
+    QVariantList kinds;
+    for (const QString &kind : SequenceOps::trackKinds())
+        kinds.append(QVariantMap { { QStringLiteral("kind"), kind }, { QStringLiteral("label"), SequenceOps::trackKindLabel(kind) } });
+    result.insert(QStringLiteral("trackKinds"), kinds);
+    return result;
+}
+
+qint64 StudioController::snapSequenceTime(int index, qint64 t, qint64 threshold, qint64 playhead, const QString &ignoreClip) const
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size())
+        return t;
+    return SequenceOps::snap(sequenceOfItem(items.at(index)), t, threshold, playhead, ignoreClip);
+}
+
+QVariantMap StudioController::editSequence(int index, const QString &operation, const QVariantMap &arguments)
+{
+    const auto &items = m_document->service().items;
+    if (index < 0 || index >= items.size() || items.at(index).kind != QLatin1String("sequence"))
+        return outcome(false, tr("Cet élément n'est pas une séquence."));
+    ServiceItem item = items.at(index);
+    Sequence sequence = sequenceOfItem(item);
+    const auto text = [&](const char *key) { return arguments.value(QLatin1String(key)).toString(); };
+    const auto number = [&](const char *key) { return arguments.value(QLatin1String(key)).toLongLong(); };
+    QString error;
+    QString id;
+    bool ok = false;
+    QString description;
+
+    if (operation == QLatin1String("addTrack")) {
+        id = SequenceOps::addTrack(sequence, text("kind"), &error);
+        ok = !id.isEmpty();
+        description = tr("Ajouter une piste");
+    } else if (operation == QLatin1String("removeTrack")) {
+        ok = SequenceOps::removeTrack(sequence, text("trackId"), &error);
+        description = tr("Supprimer une piste");
+    } else if (operation == QLatin1String("moveTrack")) {
+        ok = SequenceOps::moveTrack(sequence, text("trackId"), int(number("delta")), &error);
+        description = tr("Déplacer une piste");
+    } else if (operation == QLatin1String("setTrack")) {
+        ok = SequenceOps::setTrackFlag(sequence, text("trackId"), text("flag"), arguments.value(QStringLiteral("on")).toBool(), &error);
+        description = tr("Régler une piste");
+    } else if (operation == QLatin1String("renameTrack")) {
+        ok = SequenceOps::renameTrack(sequence, text("trackId"), text("name"), &error);
+        description = tr("Renommer une piste");
+    } else if (operation == QLatin1String("addMedia")) {
+        const MediaAsset asset = m_library->mediaAsset(text("mediaId"));
+        const SequenceTrack *track = sequence.track(text("trackId"));
+        if (asset.id.isEmpty()) {
+            error = tr("Média introuvable dans la bibliothèque.");
+        } else if (!track) {
+            error = tr("Piste introuvable.");
+        } else {
+            SequenceClip clip;
+            clip.kind = track->kind == QLatin1String("audio") ? QStringLiteral("audio") : asset.kind;
+            clip.mediaId = asset.id;
+            clip.start = number("start");
+            clip.duration = (clip.kind == QLatin1String("image") || asset.durationMs <= 0) ? 5000 : asset.durationMs;
+            id = SequenceOps::addClip(sequence, track->id, clip, &error);
+            ok = !id.isEmpty();
+        }
+        description = tr("Ajouter « %1 » à la séquence").arg(asset.name);
+    } else if (operation == QLatin1String("addText")) {
+        const SequenceTrack *track = sequence.track(text("trackId"));
+        SequenceClip clip;
+        clip.kind = track ? track->kind : QStringLiteral("text");
+        clip.text = text("text").isEmpty() ? tr("Nouveau texte") : text("text");
+        clip.start = number("start");
+        clip.duration = arguments.contains(QStringLiteral("duration")) ? number("duration") : 4000;
+        id = SequenceOps::addClip(sequence, text("trackId"), clip, &error);
+        ok = !id.isEmpty();
+        description = tr("Ajouter un texte à la séquence");
+    } else if (operation == QLatin1String("addTextsFromItem")) {
+        // Les diapositives d'un chant, d'un passage… deviennent des textes à la suite (sous-titres).
+        const int source = int(number("sourceItem"));
+        const qint64 each = arguments.contains(QStringLiteral("duration")) ? number("duration") : 5000;
+        if (source < 0 || source >= items.size() || source == index) {
+            error = tr("Choisissez un autre élément du déroulé.");
+        } else {
+            qint64 at = number("start");
+            int added = 0;
+            for (int slide = 0; slide < items.at(source).slides.size(); ++slide) {
+                const QString words = m_live->resolvedSlide(source, slide).value(QStringLiteral("plainText")).toString().trimmed();
+                if (words.isEmpty())
+                    continue;
+                const SequenceTrack *track = sequence.track(text("trackId"));
+                SequenceClip clip;
+                clip.kind = track ? track->kind : QStringLiteral("text");
+                clip.text = words;
+                clip.start = at;
+                clip.duration = each;
+                const QString clipId = SequenceOps::addClip(sequence, text("trackId"), clip, &error);
+                if (clipId.isEmpty())
+                    break;
+                at = sequence.clip(clipId)->end();
+                ++added;
+                if (id.isEmpty())
+                    id = clipId;
+            }
+            ok = added > 0 && error.isEmpty();
+            if (added == 0 && error.isEmpty())
+                error = tr("Cet élément n'a pas de texte à reprendre.");
+        }
+        description = tr("Reprendre les textes de « %1 »").arg(source >= 0 && source < items.size() ? items.at(source).title : QString());
+    } else if (operation == QLatin1String("moveClip")) {
+        ok = SequenceOps::moveClip(sequence, text("clipId"), number("start"), text("trackId"), &error);
+        description = tr("Déplacer un clip");
+    } else if (operation == QLatin1String("trimClip")) {
+        const SequenceClip *clip = sequence.clip(text("clipId"));
+        const qint64 mediaDuration = clip && clip->isTimed() ? m_library->mediaAsset(clip->mediaId).durationMs : 0;
+        ok = SequenceOps::trimClip(sequence, text("clipId"), text("edge"), number("time"), mediaDuration, &error);
+        description = tr("Raccourcir ou prolonger un clip");
+    } else if (operation == QLatin1String("splitClip")) {
+        id = SequenceOps::splitClip(sequence, text("clipId"), number("at"), &error);
+        ok = !id.isEmpty();
+        description = tr("Couper un clip");
+    } else if (operation == QLatin1String("duplicateClip")) {
+        id = SequenceOps::duplicateClip(sequence, text("clipId"), &error);
+        ok = !id.isEmpty();
+        description = tr("Dupliquer un clip");
+    } else if (operation == QLatin1String("removeClip")) {
+        ok = SequenceOps::removeClip(sequence, text("clipId"), &error);
+        description = tr("Supprimer un clip");
+    } else if (operation == QLatin1String("setClip")) {
+        ok = SequenceOps::setClipValue(sequence, text("clipId"), text("field"), arguments.value(QStringLiteral("value")), &error);
+        description = tr("Régler un clip");
+    } else if (operation == QLatin1String("setKeyframe")) {
+        ok = SequenceOps::setKeyframe(sequence, text("clipId"), text("property"), number("t"),
+                                      arguments.value(QStringLiteral("value")).toDouble(), &error);
+        description = tr("Poser une image clé");
+    } else if (operation == QLatin1String("removeKeyframe")) {
+        ok = SequenceOps::removeKeyframe(sequence, text("clipId"), text("property"), number("t"), &error);
+        description = tr("Retirer une image clé");
+    } else if (operation == QLatin1String("addMarker")) {
+        id = SequenceOps::addMarker(sequence, number("t"), text("label"));
+        ok = true;
+        description = tr("Poser un repère");
+    } else if (operation == QLatin1String("removeMarker")) {
+        ok = SequenceOps::removeMarker(sequence, text("markerId"), &error);
+        description = tr("Retirer un repère");
+    } else if (operation == QLatin1String("setSequence")) {
+        const QString field = text("field");
+        if (field == QLatin1String("loop")) {
+            sequence.loop = arguments.value(QStringLiteral("value")).toBool();
+            ok = true;
+        } else if (field == QLatin1String("endAction")) {
+            const QString value = arguments.value(QStringLiteral("value")).toString();
+            ok = value == QLatin1String("hold") || value == QLatin1String("black") || value == QLatin1String("next");
+            if (ok)
+                sequence.endAction = value;
+            else
+                error = tr("Règle de fin inconnue : %1.").arg(value);
+        } else {
+            error = tr("Réglage de séquence inconnu : %1.").arg(field);
+        }
+        description = tr("Régler la séquence");
+    } else {
+        error = tr("Opération de montage inconnue : %1.").arg(operation);
+    }
+
+    if (!ok)
+        return outcome(false, error);
+    item.slides[0].content.insert(QStringLiteral("sequence"), sequence.toJson());
+    if (!m_document->updateItem(index, item, description))
+        return outcome(false, m_document->lastError());
+    return outcome(true, description, id);
+}
+
 bool StudioController::replaceItem(int index, const ServiceItem &item, const QString &description)
 {
     return m_document->updateItem(index, item, description);
