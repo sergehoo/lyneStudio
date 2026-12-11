@@ -12,7 +12,7 @@
 namespace lyne {
 
 namespace {
-const QString kCategory = QStringLiteral("média");
+const QString kDefaultCategory = QStringLiteral("média");
 
 // Traces de mise au point : QT_LOGGING_RULES="lyne.media.debug=true"
 Q_LOGGING_CATEGORY(lcMedia, "lyne.media", QtWarningMsg)
@@ -65,11 +65,22 @@ void MediaEngine::createPlayer()
         if (loaded != m_loaded) {
             m_loaded = loaded;
             if (loaded)
-                logInfo(kCategory, tr("Média prêt : %1").arg(sourceName()));
+                logInfo(m_category, tr("Média prêt : %1").arg(sourceName()));
+            // Point d'entrée : le média se place là avant de démarrer.
+            if (loaded && m_startPending) {
+                m_startPending = false;
+                if (m_startPosition > 0 && m_player->isSeekable())
+                    m_player->setPosition(qMin(m_startPosition, qMax<qint64>(0, m_player->duration() - 1)));
+            }
             emit loadedChanged();
         }
-        if (status == QMediaPlayer::EndOfMedia)
-            logInfo(kCategory, tr("Fin du média : %1").arg(sourceName()));
+        if (status == QMediaPlayer::EndOfMedia) {
+            logInfo(m_category, tr("Fin du média : %1").arg(sourceName()));
+            if (!m_looping) {
+                setEnded(true);
+                emit finished();
+            }
+        }
     });
 
     connect(m_player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error error, const QString &text) {
@@ -158,7 +169,7 @@ void MediaEngine::setMuted(bool muted)
     if (m_audio->isMuted() == muted)
         return;
     m_audio->setMuted(muted);
-    logInfo(kCategory, muted ? tr("Son du média coupé.") : tr("Son du média rétabli."));
+    logInfo(m_category, muted ? tr("Son du média coupé.") : tr("Son du média rétabli."));
 }
 
 void MediaEngine::setLooping(bool looping)
@@ -171,13 +182,35 @@ void MediaEngine::setLooping(bool looping)
     emit loopingChanged();
 }
 
+void MediaEngine::setStartPosition(qint64 positionMs)
+{
+    positionMs = qMax<qint64>(0, positionMs);
+    if (m_startPosition == positionMs)
+        return;
+    m_startPosition = positionMs;
+    emit startPositionChanged();
+}
+
+void MediaEngine::setEnded(bool ended)
+{
+    if (m_ended == ended)
+        return;
+    m_ended = ended;
+    emit endedChanged();
+}
+
+bool MediaEngine::isSeekable() const
+{
+    return m_player && m_loaded && m_player->isSeekable();
+}
+
 void MediaEngine::setError(const QString &error)
 {
     if (m_error == error)
         return;
     m_error = error;
     if (!error.isEmpty())
-        logError(kCategory, tr("%1 — %2").arg(sourceName().isEmpty() ? tr("média") : sourceName(), error));
+        logError(m_category, tr("%1 — %2").arg(sourceName().isEmpty() ? tr("média") : sourceName(), error));
     emit errorChanged();
 }
 
@@ -202,6 +235,8 @@ void MediaEngine::load(const QUrl &source)
     setError({});
 
     m_source = source;
+    m_startPending = !source.isEmpty();
+    setEnded(false);
     if (m_loaded) {
         m_loaded = false;
         emit loadedChanged();
@@ -226,7 +261,7 @@ void MediaEngine::load(const QUrl &source)
         }
     }
 
-    logInfo(kCategory, tr("Chargement du média : %1").arg(sourceName()));
+    logInfo(m_category, tr("Chargement du média : %1").arg(sourceName()));
     createPlayer();
     m_player->setSource(source);
 }
@@ -239,11 +274,17 @@ void MediaEngine::unload()
 bool MediaEngine::play()
 {
     if (!m_player || m_source.isEmpty() || !m_error.isEmpty() || !m_loaded) {
-        logWarning(kCategory, tr("Lecture refusée : aucun média prêt."));
+        logWarning(m_category, tr("Lecture refusée : aucun média prêt."));
         return false;
     }
+    // Après la fin du clip : une nouvelle lecture repart du point d'entrée, jamais d'une image figée.
+    if (m_ended) {
+        if (m_player->isSeekable())
+            m_player->setPosition(m_startPosition);
+        setEnded(false);
+    }
     m_player->play();
-    logInfo(kCategory, tr("Lecture : %1").arg(sourceName()));
+    logInfo(m_category, tr("Lecture : %1").arg(sourceName()));
     return true;
 }
 
@@ -252,21 +293,28 @@ void MediaEngine::pause()
     if (!isPlaying())
         return;
     m_player->pause();
-    logInfo(kCategory, tr("Pause : %1").arg(sourceName()));
+    logInfo(m_category, tr("Pause : %1").arg(sourceName()));
 }
 
 void MediaEngine::stop()
 {
-    if (!m_player || m_player->playbackState() == QMediaPlayer::StoppedState)
+    if (!m_player || (m_player->playbackState() == QMediaPlayer::StoppedState && !m_ended))
         return;
     m_player->stop();
-    logInfo(kCategory, tr("Arrêt : %1").arg(sourceName()));
+    // « Arrêt » revient au point d'entrée.
+    if (m_startPosition > 0 && m_player->isSeekable())
+        m_player->setPosition(m_startPosition);
+    setEnded(false);
+    logInfo(m_category, tr("Arrêt : %1").arg(sourceName()));
 }
 
 void MediaEngine::seek(qint64 positionMs)
 {
-    if (m_player && m_loaded && m_player->isSeekable())
+    if (m_player && m_loaded && m_player->isSeekable()) {
         m_player->setPosition(qBound<qint64>(0, positionMs, m_player->duration()));
+        if (positionMs < m_player->duration())
+            setEnded(false);
+    }
 }
 
 void MediaEngine::attachSink(QObject *object)

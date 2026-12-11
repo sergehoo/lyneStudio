@@ -156,6 +156,52 @@ private slots:
         QVERIFY(!library.saveSong(untitled));
     }
 
+    void mediaFoldersAndPlaylistsAreKeptAndTidy()
+    {
+        QTemporaryDir dir;
+        Library library;
+        QVERIFY(library.open(dir.path()));
+        QStringList ids;
+        for (const char *name : { "a.png", "b.mp4", "c.mp4" }) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x");
+            file.close();
+            MediaAsset asset;
+            asset.name = QString::fromLatin1(name);
+            asset.kind = QString::fromLatin1(name).endsWith(".png") ? "image" : "video";
+            asset.path = dir.filePath(name);
+            QVERIFY(library.saveMedia(asset));
+            ids << asset.id;
+        }
+        // Dossiers : rangés, listés, et jamais écrasés par une mise à jour de la fiche (synchronisation, relink…).
+        QVERIFY(library.setMediaFolder(ids.at(1), "Annonces"));
+        QVERIFY(library.setMediaFolder(ids.at(2), "Fonds"));
+        QCOMPARE(library.mediaFolders(), QStringList({ "Annonces", "Fonds" }));
+        MediaAsset updated = library.mediaAsset(ids.at(1));
+        QCOMPARE(updated.folder, QString("Annonces"));
+        updated.name = "b renommé";
+        updated.folder.clear();
+        QVERIFY(library.saveMedia(updated));
+        QCOMPARE(library.mediaAsset(ids.at(1)).folder, QString("Annonces"));
+        QVERIFY(!library.setMediaFolder("inconnu", "X"));
+
+        // Listes de lecture : ordre gardé ; un média retiré de la bibliothèque en sort aussi.
+        Playlist list;
+        list.name = "Avant le culte";
+        list.mediaIds = { ids.at(1), ids.at(0), ids.at(2) };
+        QVERIFY(library.savePlaylist(list));
+        QCOMPARE(library.playlists().size(), 1);
+        QCOMPARE(library.playlist(list.id).mediaIds, QStringList({ ids.at(1), ids.at(0), ids.at(2) }));
+        QVERIFY(library.deleteMedia(ids.at(0)));
+        QCOMPARE(library.playlist(list.id).mediaIds, QStringList({ ids.at(1), ids.at(2) }));
+        Playlist unnamed;
+        QVERIFY(!library.savePlaylist(unnamed));
+        QVERIFY(library.deletePlaylist(list.id));
+        QVERIFY(library.playlists().isEmpty());
+        QVERIFY(QFile::exists(dir.filePath("b.mp4")));   // aucun fichier n'est jamais supprimé
+    }
+
     void mediaRoundTripAndMissingFileDetection()
     {
         QTemporaryDir dir;

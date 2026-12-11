@@ -876,8 +876,23 @@ void SelfTest::stepInterface()
                     if (!found.isEmpty())
                         kept.insert(QLatin1String(key), found);
                 }
-                if (!kept.isEmpty())
+                if (!kept.isEmpty()) {
+                    // Diagnostic : largeur de la zone et de la page d'onglet affichée.
+                    const QQuickItem *panel = uiItem(QStringLiteral("libraryPanel"));
+                    QList<QQuickItem *> all;
+                    collect(const_cast<QQuickItem *>(panel), &all);
+                    for (const QQuickItem *item : std::as_const(all)) {
+                        if (item->inherits("QQuickStackLayout")) {
+                            kept.insert(QStringLiteral("widths"), QStringLiteral("zone %1, pages %2 (implicite %3)")
+                                                                     .arg(panel->width()).arg(item->width()).arg(item->implicitWidth()));
+                            QStringList pages;
+                            for (const QQuickItem *page : item->childItems())
+                                pages << QStringLiteral("%1:%2").arg(QString::fromLatin1(page->metaObject()->className()).section(QLatin1Char('_'), 0, 0)).arg(page->implicitWidth());
+                            kept.insert(QStringLiteral("pages"), pages.join(QStringLiteral(", ")));
+                        }
+                    }
                     tabs.insert(tab, kept);
+                }
                 check(QStringLiteral("fenêtre étroite, onglet %1 : rien de coupé sans recours, rien qui déborde").arg(tab), kept.isEmpty());
             }
             details.insert(QStringLiteral("narrowTabs"), tabs);
@@ -959,8 +974,8 @@ void SelfTest::stepInterface()
         QQuickItem *play = uiItem(QStringLiteral("playButton"));
         check(QStringLiteral("le bouton propose « Pause »"), play && play->isEnabled() && play->property("text").toString() == QLatin1String("Pause"));
         check(QStringLiteral("Pause"), uiClick(play) && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("paused"); }, 3000));
-        check(QStringLiteral("le bouton propose « Lecture »"), play && play->property("text").toString() == QLatin1String("Lecture"));
-        check(QStringLiteral("Lecture"), uiClick(play) && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("playing"); }, 3000));
+        check(QStringLiteral("le bouton propose « Reprendre »"), play && play->property("text").toString() == QStringLiteral("Reprendre"));
+        check(QStringLiteral("Reprendre"), uiClick(play) && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("playing"); }, 3000));
         check(QStringLiteral("Arrêt"), uiClick(uiItem(QStringLiteral("stopButton")))
                                            && waitFor([&] { return m_ctx.media->stateName() == QLatin1String("stopped"); }, 3000));
         const QQuickItem *stop = uiItem(QStringLiteral("stopButton"));
@@ -1392,6 +1407,165 @@ void SelfTest::stepInterface()
         check(QStringLiteral("retour aux vignettes"), uiClick(uiItem(QStringLiteral("sceneButton"))) && uiItem(QStringLiteral("slideGrid"))->isVisible());
     }
     end(QStringLiteral("Interface : scène — objet déplacé et redimensionné à la souris, annulation, fond dégradé et assombri"));
+
+    // --- Médias : fiche, dossier, aperçu hors antenne, liste de lecture, mise à l'échelle, lecture -------------
+    begin();
+    {
+        MediaEngine *preview = m_ctx.preview;
+        const auto scrollTo = [&](QQuickItem *target) {
+            for (QQuickItem *parent = target ? target->parentItem() : nullptr; parent; parent = parent->parentItem()) {
+                if (!parent->inherits("QQuickFlickable"))
+                    continue;
+                if (QQuickItem *content = parent->property("contentItem").value<QQuickItem *>())
+                    parent->setProperty("contentY", qMax(0.0, target->mapToItem(content, QPointF(0, 0)).y() - parent->height() / 3));
+                break;
+            }
+            settle(200);
+            return target;
+        };
+        const auto rowTitled = [&](const QString &list, const QString &rowTitle) -> QQuickItem * {
+            QList<QQuickItem *> items;
+            collect(uiItem(list), &items);
+            for (QQuickItem *item : std::as_const(items)) {
+                if (item->property("title").toString() == rowTitle && item->isVisible())
+                    return item;
+            }
+            return nullptr;
+        };
+        const auto enter = [&] {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+            settle(300);
+        };
+        QString videoName;
+        QString videoId;
+        for (const MediaAsset &asset : m_ctx.library->media()) {
+            if (asset.kind == QLatin1String("video") && asset.exists()) {
+                videoName = asset.name;
+                videoId = asset.id;
+            }
+        }
+        check(QStringLiteral("onglet Médias (bibliothèque)"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        settle(600);
+        // Vignettes : la vraie image de la vidéo, chargée dans sa ligne.
+        {
+            QQuickItem *row = rowTitled(QStringLiteral("mediaList"), videoName);
+            bool thumbnailReady = false;
+            QList<QQuickItem *> items;
+            collect(row, &items);
+            QString thumbnailState;
+            waitFor([&] {
+                for (const QQuickItem *item : std::as_const(items)) {
+                    if (item->objectName() != QLatin1String("rowThumbnail"))
+                        continue;
+                    thumbnailState = QStringLiteral("statut %1, source %2").arg(item->property("status").toInt())
+                                         .arg(item->property("source").toString().left(60));
+                    if (item->property("status").toInt() == 1 /* Image.Ready */)
+                        thumbnailReady = true;
+                }
+                return thumbnailReady;
+            }, 8000);
+            details.insert(QStringLiteral("thumbnail"), thumbnailState);
+            check(QStringLiteral("la ligne de la vidéo montre sa vignette"), row && thumbnailReady);
+            check(QStringLiteral("la vidéo est choisie"), uiClick(row));
+        }
+        // Fiche : ce que le poste sait du fichier.
+        settle(300);
+        const QQuickItem *sheet = uiItem(QStringLiteral("mediaSheet"));
+        details.insert(QStringLiteral("sheetState"), uiItem(QStringLiteral("mediaSheetState")) ? uiItem(QStringLiteral("mediaSheetState"))->property("text").toString() : QString());
+        check(QStringLiteral("fiche : durée, dimensions, codecs, fichier, état"),
+              sheet && sheet->isVisible() && uiShowsText(QStringLiteral("0:04"), QStringLiteral("mediaSheet"))
+                  && uiShowsText(QStringLiteral("1280 × 720"), QStringLiteral("mediaSheet")) && uiShowsText(QStringLiteral("h264"), QStringLiteral("mediaSheet"))
+                  && uiItem(QStringLiteral("mediaSheetState"))->property("text").toString().startsWith(QStringLiteral("Présent")));
+        // Dossier : rangé, puis filtré.
+        check(QStringLiteral("champ « Dossier »"), uiClick(scrollTo(uiItem(QStringLiteral("mediaFolderField")))));
+        uiType(QStringLiteral("Annonces vidéo"));
+        enter();
+        check(QStringLiteral("le média est rangé dans son dossier"), m_ctx.library->mediaAsset(videoId).folder == QStringLiteral("Annonces vidéo")
+                                                                          && m_ctx.studio->mediaFolders().contains(QStringLiteral("Annonces vidéo")));
+        m_ctx.studio->setMediaFolder(QStringLiteral("Annonces vidéo"));
+        settle(300);
+        check(QStringLiteral("filtre par dossier : seul ce média reste dans la liste"), m_ctx.studio->media()->count() == 1);
+        m_ctx.studio->setMediaFolder(QString());
+        settle(300);
+        // Aperçu hors antenne : le lecteur d'aperçu joue, le direct ne bouge pas, le son reste coupé.
+        const QUrl programBefore = m_ctx.media->source();
+        check(QStringLiteral("« Aperçu »"), uiClick(scrollTo(uiItem(QStringLiteral("previewPlayButton")))));
+        const bool previewPlays = waitFor([&] { return preview->isPlaying() && preview->framesDelivered() >= 5; }, 8000);
+        details.insert(QStringLiteral("previewFrames"), int(preview->framesDelivered()));
+        check(QStringLiteral("l'aperçu joue la vidéo, hors antenne"), previewPlays && preview->isMuted()
+                                                                         && uiShowsText(QStringLiteral("APERÇU · HORS ANTENNE"), QStringLiteral("mediaPreview")));
+        check(QStringLiteral("l'aperçu ne touche pas au direct"), m_ctx.media->source() == programBefore);
+        capture(window, QStringLiteral("i29-media-fiche-apercu.png"), &scratch);
+        check(QStringLiteral("« Pause » de l'aperçu"), uiClick(uiItem(QStringLiteral("previewPlayButton"))) && !preview->isPlaying());
+        // Liste de lecture : créée, garnie depuis la fiche, ajoutée au déroulé d'un geste, annulée d'un geste.
+        check(QStringLiteral("onglet Listes"), uiClick(uiButton(QStringLiteral("Listes"), QStringLiteral("libraryPanel"))));
+        check(QStringLiteral("nom de la nouvelle liste"), uiClick(uiItem(QStringLiteral("playlistNameField"))));
+        uiType(QStringLiteral("Avant le culte"));
+        check(QStringLiteral("« Créer »"), uiClick(uiItem(QStringLiteral("createPlaylistButton"))) && m_ctx.studio->playlists().size() == 1);
+        check(QStringLiteral("retour aux Médias"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        settle(300);
+        check(QStringLiteral("« Ajouter à la liste »"), uiClick(scrollTo(uiItem(QStringLiteral("addToPlaylistButton"))))
+                                                          && m_ctx.studio->playlists().first().toMap().value(QStringLiteral("count")).toInt() == 1);
+        check(QStringLiteral("onglet Listes (bis)"), uiClick(uiButton(QStringLiteral("Listes"), QStringLiteral("libraryPanel"))));
+        const int itemsBefore = int(service.items.size());
+        check(QStringLiteral("« Ajouter au déroulé, enchaînée »"), uiClick(uiItem(QStringLiteral("playlistToRundownButton")))
+                                                                       && service.items.size() == itemsBefore + 2);
+        capture(window, QStringLiteral("i30-listes.png"), &scratch);
+        check(QStringLiteral("la liste ajoutée s'annule d'un geste"), m_ctx.studio->undo() && service.items.size() == itemsBefore);
+        // Mise à l'échelle et lecture : un élément vidéo du déroulé, réglé dans l'inspecteur.
+        const int videoItem = indexOfKind(QStringLiteral("media"));
+        check(QStringLiteral("l'élément vidéo est choisi"), videoItem >= 0 && uiClick(uiDelegate(QStringLiteral("rundownList"), videoItem)));
+        settle(400);
+        QQuickItem *fitBox = scrollTo(uiItem(QStringLiteral("backgroundFitBox")));
+        check(QStringLiteral("mode « Remplir avec flou »"), uiClick(fitBox) && (settle(250), uiClick(uiButton(QStringLiteral("Remplir avec flou : entier sur fond flouté")))));
+        settle(300);
+        const auto bgOf = [&](int item) { return service.items.value(item).slides.value(0).content.value(QStringLiteral("background")).toObject(); };
+        check(QStringLiteral("le mode choisi est enregistré dans le service"), bgOf(videoItem).value(QStringLiteral("fit")).toString() == QLatin1String("blur"));
+        check(QStringLiteral("champ « Zoom »"), uiClick(scrollTo(uiItem(QStringLiteral("backgroundZoomField")))));
+        for (int i = 0; i < 4; ++i) {
+            QKeyEvent back(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &back);
+        }
+        uiType(QStringLiteral("150"));
+        enter();
+        details.insert(QStringLiteral("zoomStored"), bgOf(videoItem).value(QStringLiteral("zoom")).toDouble());
+        check(QStringLiteral("le zoom est enregistré"), bgOf(videoItem).value(QStringLiteral("zoom")).toDouble() == 1.5);
+        check(QStringLiteral("« Recentrer »"), uiClick(scrollTo(uiItem(QStringLiteral("backgroundRecenterButton"))))
+                                                   && bgOf(videoItem).value(QStringLiteral("zoom")).toDouble() == 1.0);
+        check(QStringLiteral("champ « Début (s) »"), uiClick(scrollTo(uiItem(QStringLiteral("mediaStartField")))));
+        for (int i = 0; i < 4; ++i) {
+            QKeyEvent back(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &back);
+        }
+        uiType(QStringLiteral("1,5"));
+        enter();
+        check(QStringLiteral("le point d'entrée est enregistré"), bgOf(videoItem).value(QStringLiteral("startMs")).toInt() == 1500);
+        capture(window, QStringLiteral("i31-inspecteur-media.png"), &scratch);
+        // Au programme : le média part de son point d'entrée ; timeline, reprise et boucle répondent.
+        check(QStringLiteral("l'élément vidéo est envoyé au programme"), uiClick(uiItem(QStringLiteral("sendLiveButton"))) && live->liveItem() == videoItem);
+        const bool startedAtEntry = waitFor([&] { return m_ctx.media->isLoaded() && m_ctx.media->position() >= 1400; }, 8000);
+        details.insert(QStringLiteral("positionAfterLoad"), int(m_ctx.media->position()));
+        check(QStringLiteral("le média part de son point d'entrée"), startedAtEntry);
+        waitFor([&] { return m_ctx.media->isPlaying(); }, 4000);
+        check(QStringLiteral("« Pause »"), uiClick(uiItem(QStringLiteral("playButton"))) && (settle(250), m_ctx.media->stateName() == QLatin1String("paused")));
+        check(QStringLiteral("« Reprendre » s'affiche, puis relance"), uiItem(QStringLiteral("playButton"))->property("text").toString() == QStringLiteral("Reprendre")
+                                                                            && uiClick(uiItem(QStringLiteral("playButton"))) && (settle(250), m_ctx.media->isPlaying()));
+        check(QStringLiteral("« Boucle »"), uiClick(uiItem(QStringLiteral("loopButton"))) && m_ctx.media->isLooping()
+                                                && uiClick(uiItem(QStringLiteral("loopButton"))) && !m_ctx.media->isLooping());
+        const QQuickItem *timeline = uiItem(QStringLiteral("mediaTimeline"));
+        check(QStringLiteral("la timeline suit la lecture"), timeline && timeline->isVisible() && timeline->isEnabled()
+                                                                 && timeline->property("to").toDouble() >= 3000);
+        details.insert(QStringLiteral("timeText"), uiItem(QStringLiteral("mediaTime")) ? uiItem(QStringLiteral("mediaTime"))->property("text").toString() : QString());
+        check(QStringLiteral("la fin du clip prévue est affichée"), uiShowsText(QStringLiteral("fin : noir"), QStringLiteral("commandBar")));
+        capture(window, QStringLiteral("i32-lecture.png"), &scratch);
+        check(QStringLiteral("« Arrêt »"), uiClick(uiItem(QStringLiteral("stopButton"))));
+        check(QStringLiteral("retour à l'onglet Chants (médias)"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+        clean(QStringLiteral("médias"), uiAudit());
+    }
+    end(QStringLiteral("Interface : médias — vignette, fiche, dossier, aperçu hors antenne, liste enchaînée, mise à l'échelle, point d'entrée, reprise, boucle"));
 
     // --- 8. Fenêtre étroite et zones repliables ---------------------------------------------------------------
     begin();

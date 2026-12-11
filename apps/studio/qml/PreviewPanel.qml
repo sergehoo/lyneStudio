@@ -294,7 +294,7 @@ Panel {
                     safety: !Live.rehearsal && Live.safety
                     safetySlide: Live.safetySlide
                     textCleared: Live.textCleared
-                    mediaCleared: !Live.rehearsal && Live.mediaCleared
+                    mediaCleared: !Live.rehearsal && (Live.mediaCleared || Live.mediaEnded)
                     liveSince: Live.rehearsal ? 0 : Live.programSince
                     showVideo: !Live.rehearsal
                     operatorView: true

@@ -74,7 +74,7 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
   - `{ "type": "theme" }` — fond du thème ;
   - `{ "type": "color", "color": "#102030" }` — couleur unie ;
   - `{ "type": "gradient", "from": "#16335c", "to": "#050a14", "direction": "vertical" }` — dégradé, de haut en bas ou de gauche à droite (`horizontal`) ;
-  - `{ "type": "media", "mediaId": "…", "fit": "cover", "opacity": 1, "loop": true }` — image, vidéo ou son de la bibliothèque. `fit` : `cover` (remplit l'écran, rogné si besoin — par défaut pour un fond) ou `contain` (montré en entier — par défaut pour un élément média) ; `opacity` de 0,05 à 1 ; `loop` : une vidéo en fond tourne en boucle sauf demande contraire.
+  - `{ "type": "media", "mediaId": "…", "fit": "cover", "focusX": 0.5, "focusY": 0.5, "zoom": 1, "opacity": 1, "loop": true, "startMs": 0, "endAction": "hold" }` — image, vidéo ou son de la bibliothèque. `fit` : `contain` (Ajuster : entier — par défaut pour un élément média), `cover` (Remplir : rogné si besoin — par défaut pour un fond), `stretch` (Étirer) ou `blur` (Remplir avec flou) ; `focusX`, `focusY` (0 à 1) : la partie gardée quand le média dépasse ; `zoom` (1 à 4) ; `opacity` de 0,05 à 1 ; `loop` : une vidéo en fond tourne en boucle sauf demande contraire ; `startMs` : point d'entrée ; `endAction` : `hold` (garder la dernière image — défaut d'un fond), `black` (noir — défaut d'un élément média) ou `next` (passer au suivant).
   - `dim` (tout fond propre à la diapositive) : de 0 à 0,95, un voile noir sous le texte pour le garder lisible.
 
 ### Objets
@@ -83,8 +83,8 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 | --- | --- |
 | `text` | `role` (`title`, `body`, `caption`), `text` |
 | `countdown` | `role`, `seconds` |
-| `image` | `mediaId`, `fit` (`contain` par défaut, ou `cover`) |
-| `video` | `mediaId`, `fit` (`contain` par défaut, ou `cover`), `loop` (vrai par défaut). Une seule par diapositive, et pas à côté d'un fond vidéo ou son : le direct n'a qu'un lecteur |
+| `image` | `mediaId`, `fit` (`contain` par défaut, `cover`, `stretch` ou `blur`), `focusX`, `focusY`, `zoom` |
+| `video` | `mediaId`, `fit`, `focusX`, `focusY`, `zoom` (comme une image), `loop` (vrai par défaut). Une seule par diapositive, et pas à côté d'un fond vidéo ou son : le direct n'a qu'un lecteur |
 | `shape` | `color`, `radius` |
 
 Lyne Studio crée des objets `text` et `shape` (inspecteur ou scène), et des objets `image` et `video` depuis l'onglet Médias (« Poser sur la diapositive »).

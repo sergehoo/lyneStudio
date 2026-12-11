@@ -47,6 +47,7 @@ target_link_libraries(tst_command_help PRIVATE Qt6::QuickControls2)
 # d'événements : ce test ne tourne donc pas en « offscreen ». Il n'ouvre
 # aucune fenêtre.
 lyne_add_test(tst_media_probe NATIVE_PLATFORM)
+lyne_add_test(tst_media_playback NATIVE_PLATFORM)
 # Relit l'image d'une vraie fenêtre : demande le système graphique du poste.
 lyne_add_test(tst_output_tap NATIVE_PLATFORM)
 

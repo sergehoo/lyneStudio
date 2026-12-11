@@ -254,6 +254,16 @@ QList<QStringList> Database::migrations()
                            " created_at TEXT NOT NULL,"
                            " updated_at TEXT NOT NULL)"),
         },
+        // Version 6 : dossiers de rangement des médias, listes de lecture.
+        {
+            QStringLiteral("ALTER TABLE media ADD COLUMN folder TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("CREATE TABLE playlists ("
+                           " id TEXT PRIMARY KEY,"
+                           " name TEXT NOT NULL,"
+                           " media_ids TEXT NOT NULL DEFAULT '[]',"
+                           " created_at TEXT NOT NULL,"
+                           " updated_at TEXT NOT NULL)"),
+        },
     };
 }
 

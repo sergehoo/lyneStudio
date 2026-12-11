@@ -333,22 +333,41 @@ Panel {
                     text: root.bg.missing === true ? qsTr("Fond média introuvable : %1").arg(root.bg.mediaName || "")
                                                    : qsTr("Fond média : %1").arg(root.bg.mediaName || "")
                 }
+                MediaFraming {
+                    visible: root.slideInfo.backgroundType === "media" && root.bg.kind !== "audio"
+                    Layout.fillWidth: true
+                    prefix: "background"
+                    values: root.bg
+                    defaultFit: root.slideInfo.layout === "media" ? "contain" : "cover"
+                    onChanged: (key, value) => Studio.setBackgroundOption(root.item, root.slide, key, value)
+                }
+
+                // Lecture d'une vidéo ou d'un son : point d'entrée, et ce qui se passe à la fin du clip.
                 RowLayout {
-                    visible: root.slideInfo.backgroundType === "media"
+                    visible: root.slideInfo.backgroundType === "media" && (root.bg.kind === "video" || root.bg.kind === "audio")
                     Layout.fillWidth: true
                     spacing: 6
 
+                    Caption { Layout.fillWidth: false; text: qsTr("Début (s)") }
+                    BoundField {
+                        objectName: "mediaStartField"
+                        Layout.preferredWidth: 60
+                        value: String(Math.round((root.bg.startMs || 0) / 100) / 10)
+                        onCommit: (text) => Studio.setBackgroundOption(root.item, root.slide, "startMs",
+                                                                       Math.max(0, Math.round((parseFloat(text.replace(",", ".")) || 0) * 1000)))
+                    }
                     LComboBox {
-                        objectName: "backgroundFitBox"
+                        objectName: "mediaEndBox"
                         Layout.fillWidth: true
                         textRole: "label"
                         valueRole: "key"
-                        model: [{ key: "cover", label: qsTr("Remplir l'écran (rogné si besoin)") },
-                                { key: "contain", label: qsTr("Montrer en entier") }]
-                        readonly property string wanted: root.bg.fit || "cover"
+                        model: [{ key: "black", label: qsTr("À la fin : noir") },
+                                { key: "hold", label: qsTr("À la fin : garder la dernière image") },
+                                { key: "next", label: qsTr("À la fin : passer au suivant") }]
+                        readonly property string wanted: root.bg.endAction || (root.slideInfo.layout === "media" ? "black" : "hold")
                         onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
                         Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
-                        onActivated: Studio.setBackgroundOption(root.item, root.slide, "fit", currentValue)
+                        onActivated: Studio.setBackgroundOption(root.item, root.slide, "endAction", currentValue)
                     }
                 }
                 RowLayout {
@@ -615,24 +634,23 @@ Panel {
                         Item { Layout.fillWidth: true }
                     }
 
-                    // Image ou vidéo posée : cadrage dans son cadre ; une vidéo peut tourner en boucle.
+                    // Image ou vidéo posée : mise à l'échelle et cadrage dans son cadre ; une vidéo peut tourner en boucle.
+                    MediaFraming {
+                        visible: root.current.type === "image" || root.current.type === "video"
+                        Layout.fillWidth: true
+                        prefix: "object"
+                        values: root.current
+                        defaultFit: "contain"
+                        onChanged: (key, value) => {
+                            const change = {}
+                            change[key] = value
+                            root.setObject(change)
+                        }
+                    }
                     RowLayout {
                         visible: root.current.type === "image" || root.current.type === "video"
                         Layout.fillWidth: true
                         spacing: 6
-
-                        LComboBox {
-                            objectName: "objectFitBox"
-                            Layout.fillWidth: true
-                            textRole: "label"
-                            valueRole: "key"
-                            model: [{ key: "contain", label: qsTr("Montrer en entier") },
-                                    { key: "cover", label: qsTr("Remplir le cadre (rogné si besoin)") }]
-                            readonly property string wanted: root.current.fit || "contain"
-                            onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
-                            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
-                            onActivated: root.setObject({ fit: currentValue })
-                        }
 
                         LCheck {
                             visible: root.current.type === "video"

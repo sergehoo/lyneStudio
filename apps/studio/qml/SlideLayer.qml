@@ -156,27 +156,9 @@ Item {
         }
     }
 
-    // Cadrage du média de fond : « cover » remplit l'écran (quitte à rogner), « contain » le montre en entier.
-    readonly property bool coverFit: (root.background.fit || (root.slide.layout === "media" ? "contain" : "cover")) === "cover"
+    // Le média de fond, placé selon son mode (Ajuster, Remplir, Étirer, Remplir avec flou) et son cadrage.
+    // Un fond remplit l'écran par défaut ; le média d'un élément « média » se montre en entier.
     readonly property real mediaOpacity: root.background.opacity === undefined ? 1 : root.background.opacity
-
-    Image {
-        anchors.fill: parent
-        visible: root.kind === "image" && root.mediaVisible
-        source: visible ? (root.background.source || "") : ""
-        fillMode: root.coverFit ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-        opacity: root.mediaOpacity
-        asynchronous: true
-        cache: true
-    }
-
-    VideoOutput {
-        id: video
-        anchors.fill: parent
-        visible: root.kind === "video" && root.showVideo && root.mediaVisible
-        fillMode: root.coverFit ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-        opacity: root.mediaOpacity
-    }
 
     // --- Média hors antenne, dans les aperçus de la régie -------------------------------
     // Une vidéo y est montrée par une vraie image du fichier : la vignette ressemble à ce
@@ -184,16 +166,21 @@ Item {
     readonly property bool offAirMedia: root.operatorView && root.mediaVisible
                                         && ((root.kind === "video" && !root.showVideo) || root.kind === "audio")
 
-    Image {
-        id: poster
+    MediaFrame {
+        id: backgroundMedia
+        objectName: "backgroundMedia"
         anchors.fill: parent
-        readonly property bool wanted: root.offAirMedia && root.kind === "video" && (root.background.source || "").length > 0
-        visible: wanted && status === Image.Ready
-        source: wanted ? "image://poster/" + encodeURIComponent(root.background.source) : ""
-        fillMode: root.coverFit ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        visible: (root.kind === "image" || root.kind === "video") && root.mediaVisible
+        kind: root.kind === "video" ? "video" : "image"
+        source: root.background.source || ""
+        fit: root.background.fit || (root.slide.layout === "media" ? "contain" : "cover")
+        focusX: root.background.focusX === undefined ? 0.5 : root.background.focusX
+        focusY: root.background.focusY === undefined ? 0.5 : root.background.focusY
+        zoom: root.background.zoom || 1
+        live: root.kind === "video" && root.showVideo
+        poster: root.offAirMedia
+        intrinsicSize: Qt.size(root.background.mediaWidth || 0, root.background.mediaHeight || 0)
         opacity: root.mediaOpacity
-        asynchronous: true
-        cache: true
     }
 
     // Assombrissement du fond : un voile noir sous le texte, pour le garder lisible sur une image claire.
@@ -208,7 +195,7 @@ Item {
     Text {
         anchors.centerIn: parent
         width: parent.width * 0.84
-        visible: root.offAirMedia && !poster.visible
+        visible: root.offAirMedia && !backgroundMedia.posterShown
         text: root.background.mediaName || ""
         color: "#d0d6e0"
         font.pixelSize: 84
@@ -343,72 +330,53 @@ Item {
                         radius: holder.modelData.radius || 0
                     }
 
-                    Image {
+                    // Image ou vidéo posée : le même cadre de média que les fonds (mode, cadrage, zoom).
+                    // Une vidéo joue à l'antenne ; ailleurs, son image fixe et sa durée.
+                    MediaFrame {
+                        id: objectMedia
+                        readonly property bool isMedia: holder.modelData.type === "image" || holder.modelData.type === "video"
+                        readonly property bool playsHere: holder.modelData.type === "video" && root.showVideo && !holder.modelData.missing
                         anchors.fill: parent
-                        visible: holder.modelData.type === "image" && !root.hideMedia
-                        source: visible ? (holder.modelData.source || "") : ""
-                        fillMode: holder.modelData.fit === "cover" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                        asynchronous: true
+                        visible: isMedia && !root.hideMedia && !holder.modelData.missing
+                        kind: holder.modelData.type === "video" ? "video" : "image"
+                        source: isMedia ? (holder.modelData.source || "") : ""
+                        fit: holder.modelData.fit || "contain"
+                        focusX: holder.modelData.focusX === undefined ? 0.5 : holder.modelData.focusX
+                        focusY: holder.modelData.focusY === undefined ? 0.5 : holder.modelData.focusY
+                        zoom: holder.modelData.zoom || 1
+                        live: playsHere
+                        poster: holder.modelData.type === "video" && root.operatorView
+                        intrinsicSize: Qt.size(holder.modelData.mediaWidth || 0, holder.modelData.mediaHeight || 0)
                     }
 
-                    // Objet vidéo : à l'antenne (et sur le moniteur du programme), l'image du lecteur du direct ;
-                    // ailleurs, son image fixe et sa durée — jamais une lecture qui n'a pas lieu.
-                    Loader {
+                    Rectangle {
                         anchors.fill: parent
-                        active: holder.modelData.type === "video" && !root.hideMedia
-                        sourceComponent: Item {
-                            readonly property var media: holder.modelData
-                            readonly property bool playsHere: root.showVideo && !media.missing
+                        visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView
+                                 && (!objectMedia.posterShown || holder.modelData.missing === true) && !root.hideMedia
+                        color: "#1d222b"
+                        border.width: 3
+                        border.color: holder.modelData.missing ? "#ff5d5d" : "#55ffffff"
+                    }
 
-                            VideoOutput {
-                                id: objectVideo
-                                anchors.fill: parent
-                                visible: parent.playsHere
-                                fillMode: parent.media.fit === "cover" ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-                                Component.onCompleted: if (parent.playsHere) MediaEngine.attachSink(objectVideo.videoSink)
-                                Component.onDestruction: MediaEngine.detachSink(objectVideo.videoSink)
-                            }
+                    Rectangle {
+                        visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView && !root.hideMedia
+                        x: 24
+                        y: parent.height - height - 24
+                        width: objectTag.implicitWidth + 44
+                        height: objectTag.implicitHeight + 24
+                        radius: 14
+                        color: "#d90e1013"
 
-                            Image {
-                                id: objectPoster
-                                anchors.fill: parent
-                                readonly property bool wanted: !parent.playsHere && root.operatorView && (parent.media.source || "").length > 0
-                                visible: wanted && status === Image.Ready
-                                source: wanted ? "image://poster/" + encodeURIComponent(parent.media.source) : ""
-                                fillMode: parent.media.fit === "cover" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                                asynchronous: true
-                                cache: true
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: !parent.playsHere && root.operatorView && !objectPoster.visible
-                                color: "#1d222b"
-                                border.width: 3
-                                border.color: parent.media.missing ? "#ff5d5d" : "#55ffffff"
-                            }
-
-                            Rectangle {
-                                visible: !parent.playsHere && root.operatorView
-                                x: 24
-                                y: parent.height - height - 24
-                                width: objectTag.implicitWidth + 44
-                                height: objectTag.implicitHeight + 24
-                                radius: 14
-                                color: "#d90e1013"
-
-                                Text {
-                                    id: objectTag
-                                    anchors.centerIn: parent
-                                    readonly property int seconds: Math.round((holder.modelData.durationMs || 0) / 1000)
-                                    text: holder.modelData.missing ? qsTr("Vidéo introuvable : %1").arg(holder.modelData.mediaName || "")
-                                                                   : qsTr("Vidéo") + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":"
-                                                                                       + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
-                                    color: holder.modelData.missing ? "#ff8a8a" : "#eceef2"
-                                    font.pixelSize: 48
-                                    font.weight: Font.DemiBold
-                                }
-                            }
+                        Text {
+                            id: objectTag
+                            anchors.centerIn: parent
+                            readonly property int seconds: Math.round((holder.modelData.durationMs || 0) / 1000)
+                            text: holder.modelData.missing ? qsTr("Vidéo introuvable : %1").arg(holder.modelData.mediaName || "")
+                                                           : qsTr("Vidéo") + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":"
+                                                                               + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
+                            color: holder.modelData.missing ? "#ff8a8a" : "#eceef2"
+                            font.pixelSize: 48
+                            font.weight: Font.DemiBold
                         }
                     }
 
@@ -483,15 +451,9 @@ Item {
         }
     }
 
-    Component.onCompleted: {
-        if (root.showVideo)
-            MediaEngine.attachSink(video.videoSink)
-        play()
-    }
+    Component.onCompleted: play()
 
     Component.onDestruction: {
-        if (root.showVideo)
-            MediaEngine.detachSink(video.videoSink)
         if (player.running && root.reportsFrames)
             Motion.animationFinished()
     }

@@ -41,6 +41,8 @@ public:
     // par celui d'une autre version du MÊME service, reçue de Lyne Admin.
     // Annulable comme toute autre modification ; l'état du direct est gardé.
     bool replaceContent(const Service &incoming, const QString &description);
+    // Ajoute plusieurs éléments d'un coup (une seule étape à annuler) ; renvoie l'index du premier.
+    int addItems(const QList<ServiceItem> &items, int position, const QString &description);
 
     // --- Déroulé -----------------------------------------------------------------
     // position < 0 ou au-delà de la fin : ajout en fin de déroulé. Renvoie l'index, ou -1.

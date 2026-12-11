@@ -53,6 +53,10 @@ class LiveSession : public QObject
     // La diapositive au programme a été retouchée depuis son envoi : les retouches restent hors antenne
     // jusqu'à « Appliquer au direct » ou un nouvel « Envoyer en direct ».
     Q_PROPERTY(bool programPending READ isProgramPending NOTIFY changed)
+    // Le clip au programme est arrivé à sa fin et ce qui est prévu est « noir » : le calque média est masqué.
+    Q_PROPERTY(bool mediaEnded READ isMediaEnded NOTIFY changed)
+    // Ce que fera la fin du clip au programme : hold, black ou next (vide sans média).
+    Q_PROPERTY(QString mediaEndAction READ mediaEndAction NOTIFY changed)
 
     Q_PROPERTY(bool rehearsal READ isRehearsal WRITE setRehearsal NOTIFY changed)
     Q_PROPERTY(bool black READ isBlack NOTIFY changed)
@@ -99,6 +103,8 @@ public:
     qint64 programSince() const { return m_programSince; }
     QStringList programWarnings() const;
     bool isProgramPending() const { return m_programPending; }
+    bool isMediaEnded() const { return m_mediaEnded; }
+    QString mediaEndAction() const { return m_mediaEndAction; }
 
     bool isRehearsal() const { return m_rehearsal; }
     bool isBlack() const { return m_black; }
@@ -207,6 +213,9 @@ private:
     int m_revision = 0;
     bool m_rehearsal = false;
     bool m_programPending = false;
+    bool m_mediaEnded = false;
+    QString m_mediaEndAction;
+    void onMediaFinished();
     bool m_black = false;
     bool m_safety = false;
     bool m_textCleared = false;

@@ -242,6 +242,104 @@ private slots:
         QVERIFY(m_studio->duplicateObject(0, 0, "inconnu").isEmpty());
     }
 
+    void scalingFramingAndPlaybackSettingsAreKeptInTheService()
+    {
+        QVERIFY(m_studio->setSlideBackground(0, 0, { { "type", "media" }, { "mediaId", m_video } }));
+        // Les quatre modes de mise à l'échelle, et rien d'autre.
+        for (const char *fit : { "contain", "cover", "stretch", "blur" }) {
+            QVERIFY(m_studio->setBackgroundOption(0, 0, "fit", fit));
+            QCOMPARE(background().value("fit").toString(), QString(fit));
+        }
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "fit", "déformé"));
+        QCOMPARE(background().value("fit").toString(), QString("cover"));     // inconnu : le mode par défaut d'un fond
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "fit", "blur"));
+        // Cadrage : partie gardée et agrandissement, bornés.
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "focusX", 0.2));
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "focusY", 1.7));
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "zoom", 1.5));
+        QCOMPARE(background().value("focusX").toDouble(), 0.2);
+        QCOMPARE(background().value("focusY").toDouble(), 1.0);
+        QCOMPARE(background().value("zoom").toDouble(), 1.5);
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "zoom", 0.2));
+        QCOMPARE(background().value("zoom").toDouble(), 1.0);
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "zoom", 1.5));
+        // Lecture : point d'entrée et fin du clip.
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "startMs", 2500));
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "endAction", "next"));
+        QCOMPARE(background().value("startMs").toLongLong(), 2500LL);
+        QCOMPARE(background().value("endAction").toString(), QString("next"));
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "endAction", "exploser"));
+        QVERIFY(!background().contains("endAction"));                         // inconnu : retiré, le défaut s'applique
+        QVERIFY(m_studio->setBackgroundOption(0, 0, "endAction", "black"));
+        const QVariantMap playable = SlideResolver::playableMedia(m_live->resolvedSlide(0, 0));
+        QCOMPARE(playable.value("startMs").toLongLong(), 2500LL);
+        QCOMPARE(playable.value("endAction").toString(), QString("black"));
+
+        // Une image posée garde aussi son mode et son cadrage.
+        const QString image = m_studio->addObject(0, 0, "image", m_image);
+        QVERIFY(m_studio->updateObject(0, 0, image, { { "fit", "stretch" }, { "focusX", 0.0 }, { "zoom", 2.0 } }));
+
+        // Rouvert depuis la bibliothèque : tout est là.
+        const QString serviceId = m_document->service().id;
+        m_document->close();
+        QVERIFY(m_document->open(serviceId));
+        const QVariantMap reopened = m_live->resolvedSlide(0, 0);
+        const QVariantMap bg = reopened.value("background").toMap();
+        QCOMPARE(bg.value("fit").toString(), QString("blur"));
+        QCOMPARE(bg.value("focusX").toDouble(), 0.2);
+        QCOMPARE(bg.value("zoom").toDouble(), 1.5);
+        QCOMPARE(bg.value("startMs").toLongLong(), 2500LL);
+        QCOMPARE(bg.value("endAction").toString(), QString("black"));
+        QCOMPARE(bg.value("mediaWidth").toInt(), 0);   // fichier d'essai sans dimensions connues
+        bool imageKept = false;
+        for (const QVariant &value : reopened.value("objects").toList()) {
+            const QVariantMap object = value.toMap();
+            if (object.value("id").toString() == image)
+                imageKept = object.value("fit").toString() == "stretch" && object.value("focusX").toDouble() == 0.0
+                         && object.value("zoom").toDouble() == 2.0;
+        }
+        QVERIFY(imageKept);
+    }
+
+    void aPlaylistGoesToTheRundownChainedInOneUndoStep()
+    {
+        const int before = int(m_document->service().items.size());
+        const QString list = m_studio->createPlaylist("Accueil");
+        QVERIFY(!list.isEmpty());
+        QVERIFY(m_studio->addToPlaylist(list, m_video));
+        QVERIFY(m_studio->addToPlaylist(list, m_image));
+        QVERIFY(m_studio->addToPlaylist(list, m_video));
+        QVERIFY(m_studio->movePlaylistEntry(list, 1, 1));      // image en dernier
+        QVERIFY(!m_studio->addToPlaylist(list, "inconnu"));
+        QCOMPARE(m_studio->playlists().size(), 1);
+        QCOMPARE(m_studio->playlists().first().toMap().value("count").toInt(), 3);
+
+        const int section = m_studio->addPlaylistToRundown(list);
+        QCOMPARE(section, before);                                // après l'élément sélectionné (le dernier ici)
+        const auto &items = m_document->service().items;
+        QCOMPARE(items.size(), before + 4);
+        QCOMPARE(items.at(section).kind, QString("section"));
+        QCOMPARE(items.at(section).title, QString("Accueil"));
+        const auto endOf = [&](int index) {
+            return items.at(index).slides.first().content.value("background").toObject().value("endAction").toString();
+        };
+        QCOMPARE(endOf(section + 1), QString("next"));            // vidéo : enchaîne
+        QCOMPARE(endOf(section + 2), QString("next"));            // vidéo : enchaîne
+        QCOMPARE(endOf(section + 3), QString());                  // l'image reste à l'écran
+        // Une seule étape à annuler.
+        QVERIFY(m_studio->undo());
+        QCOMPARE(m_document->service().items.size(), before);
+
+        QVERIFY(m_studio->renamePlaylist(list, "Accueil — 10 h"));
+        QVERIFY(!m_studio->renamePlaylist(list, "  "));
+        QVERIFY(m_studio->removeFromPlaylist(list, 0));
+        QCOMPARE(m_studio->playlists().first().toMap().value("count").toInt(), 2);
+        QVERIFY(m_studio->deletePlaylist(list));
+        QCOMPARE(m_studio->playlists().size(), 0);
+        const QString empty = m_studio->createPlaylist("Vide");
+        QCOMPARE(m_studio->addPlaylistToRundown(empty), -1);      // refus, avec la raison
+    }
+
     void objectsAreAddedPlacedResizedOrderedAndEverythingUndoes()
     {
         const int before = int(m_document->service().items.at(0).slides.at(0).content.value("objects").toArray().size());

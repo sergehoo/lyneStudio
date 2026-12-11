@@ -117,6 +117,8 @@ Voir [synchronisation.md](synchronisation.md). Facultative, asynchrone, jamais s
 - `CloudSync` est le moteur : file d'envoi persistante et idempotente, réception par curseur, états par service, conflits sans écrasement. Il ne remplace le service ouvert que sur demande, par `ServiceDocument::replaceContent`, donc de façon annulable, et jamais à l'antenne.
 - Les médias que cite un service sont déposés avant sa publication et repris après sa réception, en flux ; un média reçu passe le test de décodage de `MediaProbe` avant d'entrer dans la bibliothèque, sous son identifiant d'origine.
 - `SyncStore` tient le lien, l'état des services, la file et l'état des médias dans la base locale (schémas 3 et 4).
+- Schéma 6 : dossier de rangement de chaque média (`media.folder`, propre au poste : une mise à jour de la fiche ne l'écrase jamais) et listes de lecture (`playlists`).
+- Médias : `MediaFrame` (QML) place une image ou une vidéo selon son mode (Ajuster, Remplir, Étirer, Remplir avec flou), son cadrage et son agrandissement ; il sert aux sorties, aux moniteurs, aux vignettes et à l'éditeur. Deux `MediaEngine` : celui du direct (`MediaEngine`) et celui de l'aperçu de la bibliothèque (`PreviewEngine`), muet par défaut et jamais branché sur une sortie. `MediaEngine` gère le point d'entrée (`startPosition`) et signale la fin d'un clip (`finished`) ; `LiveSession` applique ce qui est prévu (garder l'image, noir, suivant).
 - `CanonicalJson` écrit un document exactement comme le serveur le réécrit, pour que les deux calculent la même empreinte.
 
 ### Adaptateurs matériels

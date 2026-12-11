@@ -13,7 +13,7 @@ class Database
 {
 public:
     // Version du schéma que ce programme sait lire et écrire.
-    static constexpr int kSchemaVersion = 5;
+    static constexpr int kSchemaVersion = 6;
 
     Database();
     ~Database();

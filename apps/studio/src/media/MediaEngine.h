@@ -36,6 +36,11 @@ class MediaEngine : public QObject
     Q_PROPERTY(qreal volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(bool muted READ isMuted WRITE setMuted NOTIFY mutedChanged)
     Q_PROPERTY(bool looping READ isLooping WRITE setLooping NOTIFY loopingChanged)
+    // Point d'entrée (ms) : le média démarre là, et « Arrêt » y revient. 0 : le début du fichier.
+    Q_PROPERTY(qint64 startPosition READ startPosition WRITE setStartPosition NOTIFY startPositionChanged)
+    // Le clip est arrivé à sa fin (sans boucle) ; une nouvelle lecture le relance du début ou du point d'entrée.
+    Q_PROPERTY(bool ended READ hasEnded NOTIFY endedChanged)
+    Q_PROPERTY(bool seekable READ isSeekable NOTIFY loadedChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString frameInfo READ frameInfo NOTIFY frameInfoChanged)
 
@@ -54,6 +59,9 @@ public:
     qreal volume() const;
     bool isMuted() const;
     bool isLooping() const { return m_looping; }
+    qint64 startPosition() const { return m_startPosition; }
+    bool hasEnded() const { return m_ended; }
+    bool isSeekable() const;
     QString error() const { return m_error; }
     QString frameInfo() const { return m_frameInfo; }
     qint64 framesDelivered() const { return m_framesDelivered; }
@@ -61,6 +69,9 @@ public:
     void setVolume(qreal volume);
     void setMuted(bool muted);
     void setLooping(bool looping);
+    void setStartPosition(qint64 positionMs);
+    // Catégorie des lignes de journal : « média » pour le direct, « aperçu » pour le lecteur de la bibliothèque.
+    void setLogCategory(const QString &category) { m_category = category; }
 
     // Charge un média. En cas de fichier absent ou illisible, l'erreur est
     // publiée (propriété error + journal) et l'application continue.
@@ -84,6 +95,10 @@ signals:
     void volumeChanged();
     void mutedChanged();
     void loopingChanged();
+    void startPositionChanged();
+    void endedChanged();
+    // Fin naturelle du clip, sans boucle : la régie applique ce qui est prévu (garder l'image, noir, suivant).
+    void finished();
     void errorChanged();
     void frameInfoChanged();
 
@@ -105,6 +120,11 @@ private:
     qint64 m_framesDelivered = 0;
     bool m_loaded = false;
     bool m_looping = false;
+    qint64 m_startPosition = 0;
+    QString m_category = QStringLiteral("média");
+    bool m_startPending = false;
+    bool m_ended = false;
+    void setEnded(bool ended);
 };
 
 } // namespace lyne

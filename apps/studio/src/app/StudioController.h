@@ -30,6 +30,10 @@ class StudioController : public QObject
 
     Q_PROPERTY(QString songSearch READ songSearch WRITE setSongSearch NOTIFY searchChanged)
     Q_PROPERTY(QString mediaSearch READ mediaSearch WRITE setMediaSearch NOTIFY searchChanged)
+    // Médias : dossier montré (vide : tous), dossiers utilisés ; listes de lecture.
+    Q_PROPERTY(QString mediaFolder READ mediaFolder WRITE setMediaFolder NOTIFY searchChanged)
+    Q_PROPERTY(QStringList mediaFolders READ mediaFolders NOTIFY mediaFoldersChanged)
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
 
     Q_PROPERTY(QString currentServiceId READ currentServiceId NOTIFY documentChanged)
     Q_PROPERTY(QString serviceThemeId READ serviceThemeId NOTIFY documentChanged)
@@ -53,6 +57,10 @@ public:
     QString mediaSearch() const { return m_mediaSearch; }
     void setSongSearch(const QString &text);
     void setMediaSearch(const QString &text);
+    QString mediaFolder() const { return m_mediaFolder; }
+    void setMediaFolder(const QString &folder);
+    QStringList mediaFolders() const { return m_mediaFolders; }
+    QVariantList playlists() const { return m_playlists; }
 
     QString currentServiceId() const;
     QString serviceThemeId() const;
@@ -146,6 +154,19 @@ public:
     // --- Médias -----------------------------------------------------------------------------
     Q_INVOKABLE QVariantMap mediaDetails(const QString &mediaId) const;
     Q_INVOKABLE bool deleteMedia(const QString &mediaId);
+    // Range un média dans un dossier (vide : aucun dossier).
+    Q_INVOKABLE bool setMediaFolderOf(const QString &mediaId, const QString &folder);
+
+    // Listes de lecture : des médias dans un ordre, envoyés au déroulé d'un geste et enchaînés.
+    Q_INVOKABLE QString createPlaylist(const QString &name);
+    Q_INVOKABLE bool renamePlaylist(const QString &playlistId, const QString &name);
+    Q_INVOKABLE bool deletePlaylist(const QString &playlistId);
+    Q_INVOKABLE bool addToPlaylist(const QString &playlistId, const QString &mediaId);
+    Q_INVOKABLE bool removeFromPlaylist(const QString &playlistId, int index);
+    Q_INVOKABLE bool movePlaylistEntry(const QString &playlistId, int index, int delta);
+    // Ajoute la liste au déroulé : une section à son nom, puis un élément par média. Chacun passe au suivant
+    // à sa fin, le dernier finit au noir. Une seule étape à annuler. Renvoie l'index de la section.
+    Q_INVOKABLE int addPlaylistToRundown(const QString &playlistId);
 
     // --- Thèmes ------------------------------------------------------------------------------
     Q_INVOKABLE QString duplicateTheme(const QString &themeId, const QString &name);
@@ -169,6 +190,8 @@ signals:
     void notice(const QString &level, const QString &text);
     void documentChanged();
     void searchChanged();
+    void mediaFoldersChanged();
+    void playlistsChanged();
 
 private:
     void refreshServices();
@@ -190,6 +213,10 @@ private:
     VariantListModel m_services;
     VariantListModel m_songs;
     VariantListModel m_media;
+    QString m_mediaFolder;
+    QStringList m_mediaFolders;
+    QVariantList m_playlists;
+    void refreshPlaylists();
     VariantListModel m_themes;
     VariantListModel m_translations;
     MediaImporter m_importer;

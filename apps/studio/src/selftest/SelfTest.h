@@ -84,6 +84,7 @@ public:
         DisplayAwake *displayAwake = nullptr;
         MotionGuard *motion = nullptr;
         AirStatus *air = nullptr;
+        MediaEngine *preview = nullptr;   // lecteur d'aperçu de la bibliothèque
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -124,6 +125,7 @@ private:
     void stepVideo();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
+    void stepMediaOnOutput();
     void stepAnimatedTitle();
     void stepMissingMedia();
     void stepUnsupportedMedia();

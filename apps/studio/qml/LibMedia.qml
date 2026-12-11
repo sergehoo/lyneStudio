@@ -4,13 +4,17 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lyne.Backend
 
-// Médias : import précédé d'un test de décodage, recherche, ajout au
-// déroulé, fichiers manquants à relier, conversion proposée quand un format
-// n'est pas lisible sur ce poste.
+// Médias : import précédé d'un test de décodage, recherche et dossiers,
+// vignettes, fiche détaillée (durée, dimensions, codecs, fichier, état),
+// aperçu hors antenne, ajout au déroulé ou à une liste de lecture, fichiers
+// manquants à relier, conversion proposée quand un format n'est pas lisible
+// sur ce poste.
 Item {
     id: root
 
     property string selectedId: ""
+    // L'aperçu se charge à la demande, et se vide quand on choisit un autre média.
+    onSelectedIdChanged: PreviewEngine.unload()
     property string report: ""
     property bool reportIsError: false
     readonly property var selected: (Studio.media.count, selectedId.length > 0 ? Studio.mediaDetails(selectedId) : ({}))
@@ -60,6 +64,28 @@ Item {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Rechercher un média…")
                 onTextChanged: Studio.mediaSearch = text
+            }
+
+            // Dossiers : le filtre n'apparaît qu'une fois un média rangé.
+            RowLayout {
+                visible: Studio.mediaFolders.length > 0 || Studio.mediaFolder.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+
+                Text {
+                    text: qsTr("Dossier")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+
+                LComboBox {
+                    objectName: "mediaFolderBox"
+                    Layout.fillWidth: true
+                    model: [qsTr("Tous les dossiers")].concat(Studio.mediaFolders)
+                    onActivated: Studio.mediaFolder = currentIndex === 0 ? "" : currentText
+                    readonly property string wanted: Studio.mediaFolder
+                    onWantedChanged: currentIndex = Math.max(0, wanted.length === 0 ? 0 : Studio.mediaFolders.indexOf(wanted) + 1)
+                }
             }
 
             RowLayout {
@@ -176,10 +202,15 @@ Item {
                     required property bool missing
                     required property string path
                     required property string rightsLabel
+                    required property string kind
+                    required property string thumbnailUrl
+                    required property string folder
 
                     width: list.width - 10
+                    thumbnail: thumbnailUrl
+                    glyph: kind === "audio" ? "♪" : (missing ? "?" : "")
                     title: name
-                    subtitle: missing ? qsTr("Fichier manquant : %1").arg(path) : info
+                    subtitle: missing ? qsTr("Fichier manquant : %1").arg(path) : info + (folder.length > 0 ? " · " + folder : "")
                     badge: missing ? "" : rightsLabel
                     warning: missing
                     selected: root.selectedId === mediaId
@@ -198,6 +229,210 @@ Item {
                     font.pixelSize: Theme.fontBase
                     text: Studio.mediaSearch.length > 0 ? qsTr("Aucun média ne correspond à cette recherche.")
                                                         : qsTr("Aucun média. Un fichier n'est ajouté qu'après un test de décodage réussi sur ce poste.")
+                }
+            }
+
+            // --- Fiche du média choisi : ce que le poste sait du fichier ------------------------------------
+            GridLayout {
+                objectName: "mediaSheet"
+                visible: root.selectedId.length > 0
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 8
+                rowSpacing: 2
+
+                component Key: Text {
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                    Layout.alignment: Qt.AlignTop
+                }
+                component Value: FullText {
+                    Layout.fillWidth: true
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSmall
+                }
+
+                Key { text: qsTr("Type") }
+                Value { text: root.selected.kind === "video" ? qsTr("Vidéo") : (root.selected.kind === "audio" ? qsTr("Son") : qsTr("Image")) }
+                Key { visible: (root.selected.durationText || "").length > 0; text: qsTr("Durée") }
+                Value { visible: (root.selected.durationText || "").length > 0; text: root.selected.durationText || "" }
+                Key { visible: (root.selected.dimensions || "").length > 0; text: qsTr("Dimensions") }
+                Value { visible: (root.selected.dimensions || "").length > 0; text: root.selected.dimensions || "" }
+                Key { visible: ((root.selected.videoCodec || "") + (root.selected.audioCodec || "")).length > 0; text: qsTr("Codecs") }
+                Value {
+                    visible: ((root.selected.videoCodec || "") + (root.selected.audioCodec || "")).length > 0
+                    text: [root.selected.videoCodec ? qsTr("vidéo %1").arg(root.selected.videoCodec) : "",
+                           root.selected.audioCodec ? qsTr("son %1").arg(root.selected.audioCodec) : ""].filter(t => t.length > 0).join(" · ")
+                }
+                Key { visible: (root.selected.sizeText || "").length > 0; text: qsTr("Taille") }
+                Value { visible: (root.selected.sizeText || "").length > 0; text: root.selected.sizeText || "" }
+                Key { text: qsTr("Fichier") }
+                Value {
+                    objectName: "mediaSheetPath"
+                    text: root.selected.path || ""
+                    elide: Text.ElideMiddle
+                }
+                Key { text: qsTr("État") }
+                Value {
+                    objectName: "mediaSheetState"
+                    text: (root.selected.missing === true ? qsTr("Introuvable : reliez le fichier") : qsTr("Présent"))
+                          + (root.selected.managed === true ? qsTr(" · copie gardée par Lyne") : qsTr(" · lien vers le fichier d'origine"))
+                    color: root.selected.missing === true ? Theme.error : Theme.text
+                }
+                Key { text: qsTr("Droits") }
+                Value { text: root.selected.rightsLabel || "" }
+                Key { text: qsTr("Dossier") }
+                BoundField {
+                    objectName: "mediaFolderField"
+                    Layout.fillWidth: true
+                    value: root.selected.folder || ""
+                    placeholderText: qsTr("Aucun (tapez un nom)")
+                    onCommit: (text) => Studio.setMediaFolderOf(root.selectedId, text)
+                }
+            }
+
+            // --- Aperçu hors antenne : le même moteur de lecture que le direct, jamais branché sur une sortie ----
+            Rectangle {
+                objectName: "mediaPreview"
+                visible: root.selectedId.length > 0 && root.selected.missing !== true
+                Layout.fillWidth: true
+                Layout.preferredHeight: width * 9 / 16
+                color: "black"
+                border.width: 1
+                border.color: Theme.preview
+
+                readonly property bool playable: root.selected.kind === "video" || root.selected.kind === "audio"
+                readonly property bool loadedHere: playable && PreviewEngine.source.toString() === (root.selected.source || "")
+                                                   && (root.selected.source || "").length > 0
+
+                MediaFrame {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    visible: root.selected.kind === "image" || root.selected.kind === "video"
+                    kind: root.selected.kind === "video" ? "video" : "image"
+                    source: root.selected.source || ""
+                    fit: "contain"
+                    engine: PreviewEngine
+                    live: root.selected.kind === "video" && parent.loadedHere
+                    poster: root.selected.kind === "video" && !parent.loadedHere
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: root.selected.kind === "audio"
+                    text: "♪ " + (root.selected.name || "")
+                    color: "#d0d6e0"
+                    font.pixelSize: Theme.fontTitle
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    width: previewTag.implicitWidth + 12
+                    height: 17
+                    radius: 3
+                    color: "#e6121418"
+                    border.width: 1
+                    border.color: Theme.preview
+
+                    Text {
+                        id: previewTag
+                        anchors.centerIn: parent
+                        text: qsTr("APERÇU · HORS ANTENNE")
+                        color: Theme.preview
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: root.selectedId.length > 0 && root.selected.missing !== true
+                         && (root.selected.kind === "video" || root.selected.kind === "audio")
+                Layout.fillWidth: true
+                spacing: 6
+
+                LButton {
+                    objectName: "previewPlayButton"
+                    readonly property bool here: PreviewEngine.source.toString() === (root.selected.source || "")
+                    text: here && PreviewEngine.playing ? qsTr("Pause") : qsTr("Aperçu")
+                    hint: qsTr("Lire le média ici, sans rien envoyer aux sorties")
+                    onClicked: {
+                        if (!here) {
+                            PreviewEngine.load(root.selected.source)
+                            previewAutoplay.armed = true
+                        } else if (PreviewEngine.playing) {
+                            PreviewEngine.pause()
+                        } else {
+                            PreviewEngine.play()
+                        }
+                    }
+                    Connections {
+                        id: previewAutoplay
+                        property bool armed: false
+                        target: PreviewEngine
+                        function onLoadedChanged() {
+                            if (previewAutoplay.armed && PreviewEngine.loaded) {
+                                previewAutoplay.armed = false
+                                PreviewEngine.play()
+                            }
+                        }
+                    }
+                }
+
+                Slider {
+                    objectName: "previewTimeline"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: Math.max(1, PreviewEngine.duration)
+                    enabled: PreviewEngine.seekable && PreviewEngine.source.toString() === (root.selected.source || "")
+                    value: PreviewEngine.position
+                    onMoved: PreviewEngine.seek(value)
+                }
+
+                LCheck {
+                    objectName: "previewSoundBox"
+                    text: qsTr("Son")
+                    checked: !PreviewEngine.muted
+                    hint: qsTr("Le son de l'aperçu sort sur la même sortie audio que le direct : à n'activer que hors culte")
+                    onToggled: PreviewEngine.muted = !checked
+                }
+            }
+
+            FullText {
+                visible: PreviewEngine.error.length > 0 && root.selectedId.length > 0
+                Layout.fillWidth: true
+                text: qsTr("Aperçu impossible : %1").arg(PreviewEngine.error)
+                color: Theme.error
+                font.pixelSize: Theme.fontSmall
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
+            }
+
+            // --- Liste de lecture ------------------------------------------------------------------------------
+            RowLayout {
+                visible: root.selectedId.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+
+                LComboBox {
+                    id: playlistBox
+                    objectName: "mediaPlaylistBox"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: Studio.playlists
+                    enabled: Studio.playlists.length > 0
+                    disabledReason: qsTr("Aucune liste de lecture : créez-en une dans l'onglet Listes")
+                }
+
+                LButton {
+                    objectName: "addToPlaylistButton"
+                    text: qsTr("Ajouter à la liste")
+                    enabled: Studio.playlists.length > 0 && playlistBox.currentIndex >= 0
+                    disabledReason: qsTr("Aucune liste de lecture : créez-en une dans l'onglet Listes")
+                    onClicked: Studio.addToPlaylist(playlistBox.currentValue, root.selectedId)
                 }
             }
 

@@ -310,6 +310,7 @@ void SelfTest::run()
     stepVideo();
     stepOutputFrame();
     stepEditorMatchesOutput();
+    stepMediaOnOutput();
     stepAnimatedTitle();
     stepMissingMedia();
     stepUnsupportedMedia();
@@ -1013,6 +1014,136 @@ void SelfTest::stepEditorMatchesOutput()
     record(name, built && sent && !preview.isNull() && !onOutput.isNull() && gap < 3.0 && control > 2.0 * qMax(gap, 1.0), details);
 }
 
+// --- P2 : médias à l'antenne — rien de figé, et un cadrage fidèle à l'éditeur ---------------------------------
+// Tout est jugé sur l'image réellement relue sur la sortie (OutputTap) : une vidéo qui joue change d'une image
+// à l'autre ; changer de média, finir un clip, relire, enchaîner ne laissent pas l'ancienne image à l'écran.
+void SelfTest::stepMediaOnOutput()
+{
+    const QString name = QStringLiteral("Médias à l'antenne : rien de figé (lecture, changement, fin au noir, relecture, enchaînement), cadrage fidèle");
+    QJsonObject details;
+    OutputTap *tap = m_ctx.audienceOutput->tap();
+    if (!m_ctx.audienceOutput->isShowing() || !audienceWindow()) {
+        skip(name, QStringLiteral("la sortie Assemblée n'est pas ouverte"));
+        return;
+    }
+    const int savedItem = m_ctx.live->liveItem();
+    const int savedSlide = m_ctx.live->liveSlide();
+    StudioController *studio = m_ctx.studio;
+    MediaEngine *media = m_ctx.media;
+
+    QString hevcId, message;
+    const bool imported = importMedia(sample(QStringLiteral("media/lyne-mire-hevc-aac.mp4")), false, &hevcId, &message);
+    const int a = studio->addMedia(m_videoId);
+    const int b = imported ? studio->addMedia(hevcId) : -1;
+    details.insert(QStringLiteral("prepared"), imported && a >= 0 && b >= 0);
+
+    // Deux images relues à 700 ms d'écart : différentes si la vidéo joue vraiment à l'écran.
+    const auto frameAfter = [&](int serial) {
+        waitUntil([&] { return tap->frameSerial() > serial; }, 3000);
+        return tap->frame();
+    };
+    const auto moving = [&](const QString &key) {
+        const QImage first = frameAfter(tap->frameSerial());
+        pump(700);
+        const QImage second = frameAfter(tap->frameSerial());
+        const double gap = difference(first, second);
+        details.insert(key, gap);
+        return gap > 0.8;
+    };
+
+    // 1. Lecture.
+    m_ctx.live->goTo(a, 0);
+    const bool playingA = waitUntil([&] { return media->isPlaying(); }, 8000);
+    const bool movesA = playingA && moving(QStringLiteral("movingFirstVideo"));
+    const QImage lastOfA = tap->frame();
+    // 2. Changer de média en pleine lecture.
+    m_ctx.live->goTo(b, 0);
+    const bool playingB = waitUntil([&] { return media->isPlaying() && media->source().toLocalFile().endsWith(QLatin1String("hevc-aac.mp4")); }, 8000);
+    pump(500);
+    const double switchGap = difference(lastOfA, frameAfter(tap->frameSerial()));
+    details.insert(QStringLiteral("changeAfterSwitch"), switchGap);
+    const bool movesB = playingB && moving(QStringLiteral("movingSecondVideo"));
+    // 3. Fin du clip : un élément média finit au noir.
+    media->seek(media->duration() - 400);
+    const bool ended = waitUntil([&] { return m_ctx.live->isMediaEnded(); }, 6000);
+    pump(400);
+    const QImage atEnd = frameAfter(tap->frameSerial());
+    details.insert(QStringLiteral("brightestAtEnd"), brightest(atEnd));
+    const bool blackAtEnd = ended && brightest(atEnd) <= kBlackThreshold;
+    // 4. Relire.
+    const bool replayed = media->play() && waitUntil([&] { return !m_ctx.live->isMediaEnded() && media->isPlaying(); }, 4000);
+    const bool movesAgain = replayed && moving(QStringLiteral("movingAfterReplay"));
+    // 5. Enchaîner : le premier passe au suivant à sa fin.
+    studio->setBackgroundOption(a, 0, QStringLiteral("endAction"), QStringLiteral("next"));
+    m_ctx.live->goTo(a, 0);
+    waitUntil([&] { return media->isPlaying(); }, 8000);
+    media->seek(media->duration() - 400);
+    const bool chained = waitUntil([&] { return m_ctx.live->liveItem() == b && media->isPlaying(); }, 8000);
+    const bool movesChained = chained && moving(QStringLiteral("movingAfterChain"));
+    media->stop();
+
+    // 6. Cadrage : une image agrandie et décalée, telle que l'éditeur la montre, telle que la sortie l'affiche.
+    const int image = studio->addMedia(m_imageId);
+    m_ctx.live->goTo(image, 0);
+    pump(600);
+    const QImage plain = frameAfter(tap->frameSerial());
+    studio->setBackgroundOption(image, 0, QStringLiteral("zoom"), 1.8);
+    studio->setBackgroundOption(image, 0, QStringLiteral("focusX"), 0.0);
+    studio->setBackgroundOption(image, 0, QStringLiteral("fit"), QStringLiteral("blur"));
+    const int serial = tap->frameSerial();
+    m_ctx.live->applyProgramEdits();
+    pump(600);
+    const QImage zoomed = frameAfter(serial);
+    zoomed.save(QDir(m_options.outputDir).filePath(QStringLiteral("16-sortie-cadrage.png")));
+    details.insert(QStringLiteral("zoomChangesOutput"), difference(plain, zoomed));
+    // L'éditeur : la vignette de la diapositive, sans les bandes de la vignette.
+    m_ctx.live->selectItem(image);
+    m_ctx.live->selectSlide(image, 0);
+    pump(500);
+    QImage preview;
+    {
+        const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *root) -> QQuickItem * {
+            for (QQuickItem *child : root->childItems()) {
+                if (child->objectName() == QLatin1String("slideThumbView") && child->isVisible() && child->width() > 40)
+                    return child;
+                if (QQuickItem *found = find(child))
+                    return found;
+            }
+            return nullptr;
+        };
+        if (QQuickItem *thumb = find(m_ctx.mainWindow->contentItem())) {
+            const double scale = qMin(thumb->width() / 1920.0, thumb->height() / 1080.0);
+            const QRectF slideRect((thumb->width() - 1920.0 * scale) / 2, (thumb->height() - 1080.0 * scale) / 2, 1920.0 * scale, 1080.0 * scale);
+            const QSharedPointer<QQuickItemGrabResult> grab = thumb->grabToImage(QSize(qRound(thumb->width() * 4), qRound(thumb->height() * 4)));
+            bool ready = false;
+            if (grab) {
+                connect(grab.data(), &QQuickItemGrabResult::ready, this, [&ready] { ready = true; });
+                waitUntil([&] { return ready; }, 4000);
+                const QImage whole = grab->image();
+                const double fx = whole.width() / thumb->width();
+                const double fy = whole.height() / thumb->height();
+                preview = whole.copy(QRect(qRound(slideRect.x() * fx), qRound(slideRect.y() * fy),
+                                           qRound(slideRect.width() * fx), qRound(slideRect.height() * fy)));
+            }
+        }
+    }
+    const double framingGap = difference(preview, zoomed);
+    details.insert(QStringLiteral("editorVsOutputFraming"), framingGap);
+
+    // L'essai rend la régie comme il l'a trouvée.
+    for (int index : { image, b, a }) {
+        if (index >= 0)
+            studio->removeItem(index);
+    }
+    if (savedItem >= 0)
+        m_ctx.live->goTo(savedItem, savedSlide);
+    pump(300);
+
+    record(name, imported && movesA && switchGap > 2.0 && movesB && blackAtEnd && movesAgain && movesChained
+                     && difference(plain, zoomed) > 2.0 && !preview.isNull() && framingGap < 3.0,
+           details);
+}
+
 // --- Critère 10 : média manquant ----------------------------------------------------------------
 
 // Un titre animé passe à l'antenne : son animation se joue sur la vraie sortie, image après image,
@@ -1271,7 +1402,7 @@ void SelfTest::stepInspectorAndThemes()
     const QVariantMap themed = m_ctx.live->resolvedSlide(song, 0).value(QStringLiteral("objects")).toList().value(0).toMap();
     const bool themeApplied = themed.value(QStringLiteral("color")).toString() == QLatin1String("#33ddaa");
 
-    showLibraryTab(7);   // Thèmes
+    showLibraryTab(8);   // Thèmes
     capture(m_ctx.mainWindow, QStringLiteral("16-regie-themes-inspecteur.png"), &details);
 
     // Fond média sur une diapositive de texte (image de la bibliothèque), puis retour au fond du thème.

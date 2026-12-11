@@ -103,9 +103,14 @@ QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObj
         background.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
         background.insert(QStringLiteral("missing"), !found);
         // Cadrage : un fond remplit l'écran (quitte à être rogné) ; un média présenté pour lui-même est montré en entier.
-        const QString fit = source.value(QStringLiteral("fit")).toString();
-        background.insert(QStringLiteral("fit"), fit == QLatin1String("cover") || fit == QLatin1String("contain")
-                                                    ? fit : (layout == QLatin1String("media") ? QStringLiteral("contain") : QStringLiteral("cover")));
+        resolveFraming(source, layout == QLatin1String("media") ? QStringLiteral("contain") : QStringLiteral("cover"), &background);
+        background.insert(QStringLiteral("mediaWidth"), asset.width);
+        background.insert(QStringLiteral("mediaHeight"), asset.height);
+        // Lecture : point d'entrée et fin du clip, quand ils sont réglés sur le fond.
+        if (source.contains(QStringLiteral("startMs")))
+            background.insert(QStringLiteral("startMs"), qMax<qint64>(0, source.value(QStringLiteral("startMs")).toInteger()));
+        if (isEndAction(source.value(QStringLiteral("endAction")).toString()))
+            background.insert(QStringLiteral("endAction"), source.value(QStringLiteral("endAction")).toString());
         background.insert(QStringLiteral("opacity"), qBound(0.05, source.value(QStringLiteral("opacity")).toDouble(1.0), 1.0));
         // Une vidéo en fond tourne en boucle, sauf demande contraire ; le média d'un élément « média » suit son propre réglage.
         if (source.contains(QStringLiteral("loop")))
@@ -266,7 +271,9 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             const bool found = !asset.id.isEmpty() && asset.exists();
             resolved.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
             resolved.insert(QStringLiteral("missing"), !found);
-            resolved.insert(QStringLiteral("fit"), object.value(QStringLiteral("fit")).toString(QStringLiteral("contain")));
+            resolveFraming(object, QStringLiteral("contain"), &resolved);
+            resolved.insert(QStringLiteral("mediaWidth"), asset.width);
+            resolved.insert(QStringLiteral("mediaHeight"), asset.height);
             if (!found)
                 missing.append(asset.name.isEmpty() ? mediaId : asset.name);
         } else if (type == QLatin1String("video")) {
@@ -279,7 +286,9 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             resolved.insert(QStringLiteral("durationMs"), asset.durationMs);
             resolved.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
             resolved.insert(QStringLiteral("missing"), !found);
-            resolved.insert(QStringLiteral("fit"), object.value(QStringLiteral("fit")).toString(QStringLiteral("contain")));
+            resolveFraming(object, QStringLiteral("contain"), &resolved);
+            resolved.insert(QStringLiteral("mediaWidth"), asset.width);
+            resolved.insert(QStringLiteral("mediaHeight"), asset.height);
             resolved.insert(QStringLiteral("loop"), object.value(QStringLiteral("loop")).toBool(true));
             if (!found)
                 missing.append(asset.name.isEmpty() ? mediaId : asset.name);
@@ -367,6 +376,26 @@ QVariantMap safety(const QString &title, const QString &body, const QJsonObject 
     return resolve(slide, style);
 }
 
+bool isFitMode(const QString &fit)
+{
+    return fit == QLatin1String("contain") || fit == QLatin1String("cover") || fit == QLatin1String("stretch")
+        || fit == QLatin1String("blur");
+}
+
+bool isEndAction(const QString &action)
+{
+    return action == QLatin1String("hold") || action == QLatin1String("black") || action == QLatin1String("next");
+}
+
+void resolveFraming(const QJsonObject &source, const QString &defaultFit, QVariantMap *resolved)
+{
+    const QString fit = source.value(QStringLiteral("fit")).toString();
+    resolved->insert(QStringLiteral("fit"), isFitMode(fit) ? fit : defaultFit);
+    resolved->insert(QStringLiteral("focusX"), qBound(0.0, source.value(QStringLiteral("focusX")).toDouble(0.5), 1.0));
+    resolved->insert(QStringLiteral("focusY"), qBound(0.0, source.value(QStringLiteral("focusY")).toDouble(0.5), 1.0));
+    resolved->insert(QStringLiteral("zoom"), qBound(1.0, source.value(QStringLiteral("zoom")).toDouble(1.0), 4.0));
+}
+
 QVariantMap playableMedia(const QVariantMap &resolved)
 {
     const QVariantMap background = resolved.value(QStringLiteral("background")).toMap();
@@ -374,8 +403,10 @@ QVariantMap playableMedia(const QVariantMap &resolved)
     if (kind == QLatin1String("video") || kind == QLatin1String("audio")) {
         QVariantMap media { { QStringLiteral("mediaId"), background.value(QStringLiteral("mediaId")) },
                             { QStringLiteral("missing"), background.value(QStringLiteral("missing")).toBool() } };
-        if (background.contains(QStringLiteral("loop")))
-            media.insert(QStringLiteral("loop"), background.value(QStringLiteral("loop")).toBool());
+        for (const char *key : { "loop", "startMs", "endAction" }) {
+            if (background.contains(QLatin1String(key)))
+                media.insert(QLatin1String(key), background.value(QLatin1String(key)));
+        }
         return media;
     }
     const QVariantList objects = resolved.value(QStringLiteral("objects")).toList();

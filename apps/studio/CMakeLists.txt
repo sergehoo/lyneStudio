@@ -184,6 +184,7 @@ set(LYNE_QML_FILES
     qml/LibContent.qml
     qml/LibDevices.qml
     qml/LibMedia.qml
+    qml/LibPlaylists.qml
     qml/LibQuick.qml
     qml/LibServices.qml
     qml/LibSongs.qml
@@ -199,6 +200,8 @@ set(LYNE_QML_FILES
     qml/PromptDialog.qml
     qml/RegieView.qml
     qml/FullText.qml
+    qml/MediaFrame.qml
+    qml/MediaFraming.qml
     qml/ProgramBadge.qml
     qml/RundownPanel.qml
     qml/SceneEditor.qml

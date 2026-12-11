@@ -47,6 +47,12 @@ QString playableMediaId(const QVariantMap &resolved);
 // Le média que lit la diapositive — fond vidéo ou son, sinon son objet vidéo : { mediaId, missing, loop? }.
 // Le direct n'a qu'un lecteur : une diapositive lit au plus un média.
 QVariantMap playableMedia(const QVariantMap &resolved);
+// Mise à l'échelle d'un média : contain (Ajuster), cover (Remplir), stretch (Étirer), blur (Remplir avec flou).
+bool isFitMode(const QString &fit);
+// Ajoute à `resolved` le cadrage d'un média : fit (ou `defaultFit`), focusX, focusY (0 à 1), zoom (1 à 4).
+void resolveFraming(const QJsonObject &source, const QString &defaultFit, QVariantMap *resolved);
+// Que faire à la fin d'un clip : hold (garder la dernière image), black (noir), next (passer au suivant).
+bool isEndAction(const QString &action);
 
 } // namespace SlideResolver
 

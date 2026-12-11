@@ -265,6 +265,28 @@ int ServiceDocument::addItem(const ServiceItem &item, int position)
     return commit() ? index : -1;
 }
 
+int ServiceDocument::addItems(const QList<ServiceItem> &items, int position, const QString &description)
+{
+    if (!isOpen()) {
+        fail(tr("Aucun service ouvert."));
+        return -1;
+    }
+    if (items.isEmpty()) {
+        fail(tr("Rien à ajouter."));
+        return -1;
+    }
+    const int first = (position < 0 || position > m_service.items.size()) ? int(m_service.items.size()) : position;
+    remember(description);
+    int index = first;
+    for (ServiceItem added : items) {
+        if (added.id.isEmpty() || m_service.indexOfItem(added.id) >= 0)
+            regenerateIds(added);
+        m_service.items.insert(index++, added);
+    }
+    logInfo(kCategory, tr("Ajouté au déroulé : %1 (%n élément(s))", "", int(items.size())).arg(description));
+    return commit() ? first : -1;
+}
+
 bool ServiceDocument::removeItem(int index)
 {
     if (!validItem(index))

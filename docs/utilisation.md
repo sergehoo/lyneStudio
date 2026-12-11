@@ -155,6 +155,35 @@ Les retouches des autres diapositives ne touchent jamais l'antenne, et la lectur
 
 Un thème personnel se crée en dupliquant un thème intégré (onglet Thèmes). Les médias utilisés voyagent dans le paquet `.lyne-show` du service.
 
+## Médias : bibliothèque, listes de lecture, lecture
+
+**L'onglet Médias** est un panneau de régie :
+
+- chaque ligne montre une **vignette** (la vraie image d'une vidéo, l'image elle-même ; ♪ pour un son), la durée, les dimensions, le codec et le dossier ;
+- la **fiche** du média choisi donne le type, la durée, les dimensions, les codecs vidéo et son, la taille, le chemin du fichier, son **état** (présent ou introuvable ; copie gardée par Lyne ou lien vers le fichier d'origine), les droits et le **dossier**. Tapez un nom de dossier pour ranger le média ; un filtre « Dossier » apparaît alors au-dessus de la liste ;
+- **Aperçu** lit le média dans la fiche, marqué *APERÇU · HORS ANTENNE* : c'est le même moteur de lecture que le direct, mais un lecteur à part, jamais branché sur une sortie. Il est **muet** : « Son » ne s'active qu'en dehors d'un culte, car le son sort sur la même sortie audio que le direct ;
+- **Relier le fichier…** retrouve un fichier déplacé ; un média introuvable est signalé en rouge dans la liste, la fiche et le déroulé.
+
+**Formats non pris en charge.** Un fichier n'est ajouté qu'après un test de décodage réussi sur ce poste. Un fichier illisible (par exemple une vidéo VP9 en WebM) est refusé avec le motif — conteneur ou codec non pris en charge, ou fichier endommagé — et Lyne propose **Convertir en MP4 et importer la copie** : la conversion se fait hors direct avec `ffmpeg` s'il est installé, l'original n'est jamais modifié. Sans `ffmpeg`, le bouton est grisé et le dit.
+
+**Listes de lecture** (onglet Listes) : créez une liste, ajoutez-y des médias depuis la fiche (« Ajouter à la liste »), réordonnez-les (▲ ▼), retirez-en (✕). **Ajouter au déroulé, enchaînée** place une section au nom de la liste, puis un élément par média : chacun passe au suivant à sa fin, le dernier finit au noir. Une seule étape à annuler. Supprimer une liste demande confirmation et ne touche à aucun média.
+
+**Mise à l'échelle et cadrage** (inspecteur, fond média ou image/vidéo posée) :
+
+| Mode | Effet |
+| --- | --- |
+| **Ajuster** | Le média entier, avec des bandes si ses proportions diffèrent |
+| **Remplir** | Remplit le cadre, quitte à rogner |
+| **Étirer** | Déformé pour remplir exactement |
+| **Remplir avec flou** | Le média entier, posé sur un fond fait de lui-même, agrandi et flouté |
+
+Le **cadrage** choisit la partie gardée quand le média dépasse (horizontale, verticale, en %) et l'**agrandissement** (100 à 400 %) ; « Recentrer » revient au centre. Ces réglages sont enregistrés dans le service et voyagent dans son paquet `.lyne-show`. L'éditeur, les moniteurs et les sorties utilisent le même rendu : ce qui est réglé est ce qui est projeté.
+
+**Lecture au programme** (barre de commande, groupe « Média au programme ») : **Lecture / Pause / Reprendre**, **Arrêt** (revient au point d'entrée), **Boucle** (pour ce passage), **timeline** pour se déplacer, volume, temps écoulé et durée. Dans l'inspecteur, pour une vidéo ou un son :
+
+- **Début (s)** : le point d'entrée — le média démarre là, et « Arrêt » y revient ;
+- **À la fin** : *noir* (par défaut pour un élément média : pas d'image figée), *garder la dernière image* (par défaut pour un fond), ou *passer au suivant* (enchaîne l'élément suivant du déroulé). La barre de commande rappelle ce qui est prévu (« fin : noir ») ; un clip terminé se relit avec « Lecture ».
+
 ## Titres et sous-titres animés
 
 Onglet **Titres** de la bibliothèque. Huit modèles de Lyne : *Paroles — ligne à ligne*, *Sous-titre*, *Bandeau — nom et fonction*, *Annonce — titre et détail*, *Verset — mot à mot*, *Compte à rebours*, *Bumper — titre plein écran*, *Ouverture de prédication*.

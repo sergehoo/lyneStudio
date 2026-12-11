@@ -53,8 +53,18 @@ struct MediaAsset {
     Provenance provenance;
     QDateTime importedAt;
     QDateTime updatedAt;
+    QString folder;        // dossier de rangement dans la bibliothèque (propre à ce poste) ; vide : aucun
 
     bool exists() const;   // le fichier est-il encore à son emplacement ?
+};
+
+// Liste de lecture : des médias dans un ordre, à envoyer au déroulé d'un geste, enchaînés.
+struct Playlist {
+    QString id;
+    QString name;
+    QStringList mediaIds;
+    QDateTime createdAt;
+    QDateTime updatedAt;
 };
 
 struct SongSection {

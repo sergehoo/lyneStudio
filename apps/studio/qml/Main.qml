@@ -519,6 +519,10 @@ ApplicationWindow {
                     qsTr("« %1 » sera supprimé de la bibliothèque. Les services qui l'utilisent déjà gardent leurs diapositives.").arg(title),
                     qsTr("Supprimer le chant"), () => Studio.deleteSong(songId))
                 onDevicesRequested: avDialog.open()
+                onDeletePlaylistRequested: (playlistId, name) => confirmDialog.ask(
+                    qsTr("Supprimer cette liste de lecture ?"),
+                    qsTr("La liste « %1 » sera supprimée. Ses médias restent dans la bibliothèque, et les services où elle a déjà été ajoutée ne changent pas.").arg(name),
+                    qsTr("Supprimer la liste"), () => Studio.deletePlaylist(playlistId))
                 onRemoveKeptRequested: (id, title) => confirmDialog.ask(
                     qsTr("Retirer cet élément de la bibliothèque ?"),
                     qsTr("« %1 » ne sera plus proposé dans l'onglet Contenus. Les services qui l'utilisent déjà gardent leurs diapositives.").arg(title),
@@ -609,7 +613,7 @@ ApplicationWindow {
             }
         }
 
-        CommandBar { Layout.fillWidth: true }
+        CommandBar { objectName: "commandBar"; Layout.fillWidth: true }
 
         JournalPanel {
             visible: window.showJournal

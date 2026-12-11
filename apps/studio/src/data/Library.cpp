@@ -3,6 +3,7 @@
 #include "content/BuiltinThemes.h"
 #include "core/TextUtils.h"
 
+#include <QJsonArray>
 #include <QDir>
 #include <QJsonDocument>
 #include <QSqlError>
@@ -85,6 +86,7 @@ MediaAsset mediaFromQuery(const QSqlQuery &query)
     asset.provenance = Provenance::fromJson(toObject(query.value(11)));
     asset.importedAt = toDateTime(query.value(12));
     asset.updatedAt = toDateTime(query.value(13));
+    asset.folder = query.value(14).toString();
     return asset;
 }
 
@@ -113,7 +115,7 @@ BibleTranslation translationFromQuery(const QSqlQuery &query)
 
 const QString kSongColumns = QStringLiteral("id, title, author, copyright, sections, sequence, provenance, updated_at");
 const QString kMediaColumns = QStringLiteral(
-    "id, name, kind, path, managed, size, duration_ms, width, height, video_codec, audio_codec, provenance, imported_at, updated_at");
+    "id, name, kind, path, managed, size, duration_ms, width, height, video_codec, audio_codec, provenance, imported_at, updated_at, folder");
 const QString kTranslationColumns = QStringLiteral("id, name, abbreviation, language, books, verse_count, provenance, imported_at");
 
 } // namespace
@@ -340,7 +342,7 @@ bool Library::saveMedia(MediaAsset &asset)
     QSqlQuery query(m_database.handle());
     query.prepare(QStringLiteral(
         "INSERT INTO media (id, name, kind, path, managed, size, duration_ms, width, height, video_codec, audio_codec, "
-        "provenance, imported_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "provenance, imported_at, updated_at, folder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, path = excluded.path, "
         "managed = excluded.managed, size = excluded.size, duration_ms = excluded.duration_ms, width = excluded.width, "
         "height = excluded.height, video_codec = excluded.video_codec, audio_codec = excluded.audio_codec, "
@@ -359,6 +361,7 @@ bool Library::saveMedia(MediaAsset &asset)
     query.addBindValue(toText(asset.provenance.toJson()));
     query.addBindValue(asset.importedAt.toUTC().toString(Qt::ISODateWithMs));
     query.addBindValue(nowText());
+    query.addBindValue(text(asset.folder.trimmed()));   // à la création seulement : une mise à jour garde le dossier choisi
     if (!query.exec())
         return fail(tr("Média « %1 »").arg(asset.name), query.lastError().text());
 
@@ -374,7 +377,110 @@ bool Library::deleteMedia(const QString &id)
     if (!query.exec())
         return fail(tr("Média"), query.lastError().text());
     saveMark({ QStringLiteral("media"), id, false, {}, {}, {} });   // ses repères partent avec lui
+    // …et il quitte les listes de lecture où il figurait.
+    for (Playlist list : playlists()) {
+        if (list.mediaIds.removeAll(id) > 0)
+            savePlaylist(list);
+    }
     emit mediaChanged();
+    return true;
+}
+
+bool Library::setMediaFolder(const QString &id, const QString &folder)
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("UPDATE media SET folder = ? WHERE id = ?"));
+    query.addBindValue(text(folder.trimmed()));
+    query.addBindValue(id);
+    if (!query.exec())
+        return fail(tr("Média"), query.lastError().text());
+    if (query.numRowsAffected() == 0)
+        return fail(tr("Média"), tr("introuvable"));
+    emit mediaChanged();
+    return true;
+}
+
+QStringList Library::mediaFolders() const
+{
+    QStringList folders;
+    QSqlQuery query(m_database.handle());
+    query.exec(QStringLiteral("SELECT DISTINCT folder FROM media WHERE folder <> '' ORDER BY folder COLLATE NOCASE"));
+    while (query.next())
+        folders << query.value(0).toString();
+    return folders;
+}
+
+// --- Listes de lecture ----------------------------------------------------------------
+
+namespace {
+Playlist playlistFromQuery(const QSqlQuery &query)
+{
+    Playlist list;
+    list.id = query.value(0).toString();
+    list.name = query.value(1).toString();
+    const QJsonArray ids = QJsonDocument::fromJson(query.value(2).toString().toUtf8()).array();
+    for (const QJsonValue &value : ids)
+        list.mediaIds << value.toString();
+    list.createdAt = QDateTime::fromString(query.value(3).toString(), Qt::ISODateWithMs);
+    list.updatedAt = QDateTime::fromString(query.value(4).toString(), Qt::ISODateWithMs);
+    return list;
+}
+} // namespace
+
+QList<Playlist> Library::playlists() const
+{
+    QList<Playlist> lists;
+    QSqlQuery query(m_database.handle());
+    query.exec(QStringLiteral("SELECT id, name, media_ids, created_at, updated_at FROM playlists ORDER BY name COLLATE NOCASE"));
+    while (query.next())
+        lists << playlistFromQuery(query);
+    return lists;
+}
+
+Playlist Library::playlist(const QString &id) const
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("SELECT id, name, media_ids, created_at, updated_at FROM playlists WHERE id = ?"));
+    query.addBindValue(id);
+    if (query.exec() && query.next())
+        return playlistFromQuery(query);
+    return {};
+}
+
+bool Library::savePlaylist(Playlist &list)
+{
+    if (list.name.trimmed().isEmpty())
+        return fail(tr("Liste de lecture"), tr("nom manquant"));
+    if (list.id.isEmpty())
+        list.id = newId();
+    if (!list.createdAt.isValid())
+        list.createdAt = QDateTime::currentDateTime();
+    QJsonArray ids;
+    for (const QString &id : std::as_const(list.mediaIds))
+        ids.append(id);
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral(
+        "INSERT INTO playlists (id, name, media_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, media_ids = excluded.media_ids, updated_at = excluded.updated_at"));
+    query.addBindValue(list.id);
+    query.addBindValue(list.name.trimmed());
+    query.addBindValue(QString::fromUtf8(QJsonDocument(ids).toJson(QJsonDocument::Compact)));
+    query.addBindValue(list.createdAt.toUTC().toString(Qt::ISODateWithMs));
+    query.addBindValue(nowText());
+    if (!query.exec())
+        return fail(tr("Liste de lecture « %1 »").arg(list.name), query.lastError().text());
+    emit playlistsChanged();
+    return true;
+}
+
+bool Library::deletePlaylist(const QString &id)
+{
+    QSqlQuery query(m_database.handle());
+    query.prepare(QStringLiteral("DELETE FROM playlists WHERE id = ?"));
+    query.addBindValue(id);
+    if (!query.exec())
+        return fail(tr("Liste de lecture"), query.lastError().text());
+    emit playlistsChanged();
     return true;
 }
 

@@ -94,6 +94,14 @@ void LiveSession::setMediaEngine(MediaEngine *engine)
             m_media->play();
         }
     });
+    connect(m_media, &MediaEngine::finished, this, &LiveSession::onMediaFinished);
+    // Une nouvelle lecture après un « noir » de fin de clip rend le calque média.
+    connect(m_media, &MediaEngine::stateChanged, this, [this] {
+        if (m_mediaEnded && m_media->isPlaying()) {
+            m_mediaEnded = false;
+            notify();
+        }
+    });
 }
 
 void LiveSession::notify()
@@ -370,6 +378,7 @@ void LiveSession::applyProgram(const Position &position)
     m_programSlideId = slide.id;
     m_programResolved = resolveAt(position);
     m_programPending = false;
+    m_mediaEnded = false;
     m_programSince = QDateTime::currentMSecsSinceEpoch();
     m_mediaCleared = false;
     m_resumeItemId.clear();
@@ -419,6 +428,26 @@ bool LiveSession::sendSelectionLive()
     const int item = selectedItem();
     const int slide = selectedSlide();
     return movePointer({ item, slide < 0 ? 0 : slide });
+}
+
+void LiveSession::onMediaFinished()
+{
+    if (m_rehearsal || !isOnAir())
+        return;
+    if (m_mediaEndAction == QLatin1String("next")) {
+        if (hasNext()) {
+            logInfo(kCategory, tr("Fin du clip : passage au suivant."));
+            next();
+            return;
+        }
+        // Rien après : le clip ne reste pas figé, on passe au noir.
+        logInfo(kCategory, tr("Fin du clip, et fin du déroulé : noir."));
+    } else if (m_mediaEndAction != QLatin1String("black")) {
+        return;   // « garder la dernière image » : rien à faire
+    }
+    m_mediaEnded = true;
+    logInfo(kCategory, tr("Fin du clip : calque média masqué (noir)."));
+    notify();
 }
 
 bool LiveSession::applyProgramEdits()
@@ -588,6 +617,7 @@ void LiveSession::updateMedia()
     m_autoplayPending = false;
 
     if (mediaId.isEmpty()) {
+        m_mediaEndAction.clear();
         m_media->unload();
         return;
     }
@@ -601,6 +631,15 @@ void LiveSession::updateMedia()
     // Un fond vidéo dit lui-même s'il tourne en boucle ; le média d'un élément « média » suit le réglage de l'élément.
     m_media->setLooping(playable.contains(QStringLiteral("loop")) ? playable.value(QStringLiteral("loop")).toBool()
                                                                   : payload.value(QStringLiteral("loop")).toBool(false));
+    // Point d'entrée et fin du clip : réglés sur le fond (ou l'objet), sinon sur l'élément « média ».
+    m_media->setStartPosition(playable.contains(QStringLiteral("startMs")) ? playable.value(QStringLiteral("startMs")).toLongLong()
+                                                                           : payload.value(QStringLiteral("startMs")).toInteger(0));
+    const QString endAction = playable.contains(QStringLiteral("endAction")) ? playable.value(QStringLiteral("endAction")).toString()
+                                                                             : payload.value(QStringLiteral("endAction")).toString();
+    // Par défaut : un élément « média » finit au noir (pas d'image figée) ; un fond garde sa dernière image.
+    m_mediaEndAction = SlideResolver::isEndAction(endAction) ? endAction
+                     : (m_programResolved.value(QStringLiteral("layout")).toString() == QLatin1String("media") ? QStringLiteral("black")
+                                                                                                                : QStringLiteral("hold"));
     m_autoplayPending = payload.value(QStringLiteral("autoplay")).toBool(true);
     m_media->load(QUrl::fromLocalFile(asset.path));
 }

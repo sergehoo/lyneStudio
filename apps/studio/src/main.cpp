@@ -234,6 +234,11 @@ int main(int argc, char *argv[])
 
     ScreenManager screens;
     MediaEngine media;
+    // Lecteur d'aperçu de la bibliothèque : même moteur que le direct, mais jamais branché sur une sortie,
+    // et muet tant que l'opérateur ne demande pas le son.
+    MediaEngine previewMedia;
+    previewMedia.setMuted(true);
+    previewMedia.setLogCategory(QStringLiteral("aperçu"));
     MediaCapabilities capabilities;
     ServiceDocument document(&library);
     LiveSession live(&document, &library);
@@ -348,6 +353,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "StageDisplay", &stageDisplay);
     qmlRegisterSingletonInstance(uri, 1, 0, "Shortcuts", &shortcuts);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaEngine", &media);
+    qmlRegisterSingletonInstance(uri, 1, 0, "PreviewEngine", &previewMedia);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
     qmlRegisterSingletonInstance(uri, 1, 0, "ControlServer", &control);
@@ -420,6 +426,7 @@ int main(int argc, char *argv[])
         context.displayAwake = &displayAwake;
         context.motion = &motion;
         context.air = &air;
+        context.preview = &previewMedia;
         context.obs = &obs;
 
         auto *selfTest = new SelfTest(context, options, &app);

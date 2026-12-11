@@ -16,6 +16,9 @@ Rectangle {
     property bool addable: true
     property string addHint: qsTr("Ajouter au déroulé, après l'élément sélectionné")
     property var payload: ({})
+    // Vignette à gauche (URL d'image) ou, à défaut, un signe (♪ pour un son). Rien : pas de colonne.
+    property string thumbnail: ""
+    property string glyph: ""
     // Place réservée à droite pour un bouton ajouté par l'appelant.
     property int trailingSpace: 0
 
@@ -64,6 +67,37 @@ Rectangle {
         anchors.leftMargin: 9
         anchors.rightMargin: 7 + root.trailingSpace
         spacing: 8
+
+        Rectangle {
+            visible: root.thumbnail.length > 0 || root.glyph.length > 0
+            Layout.preferredWidth: 64
+            Layout.preferredHeight: 36
+            Layout.alignment: Qt.AlignVCenter
+            radius: 3
+            color: "black"
+            border.width: 1
+            border.color: Theme.border
+
+            Image {
+                objectName: "rowThumbnail"
+                anchors.fill: parent
+                anchors.margins: 1
+                visible: root.thumbnail.length > 0
+                source: root.thumbnail
+                sourceSize: Qt.size(128, 72)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                cache: true
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: root.thumbnail.length === 0
+                text: root.glyph
+                color: Theme.textDim
+                font.pixelSize: 16
+            }
+        }
 
         ColumnLayout {
             Layout.fillWidth: true

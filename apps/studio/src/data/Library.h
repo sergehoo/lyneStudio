@@ -48,6 +48,15 @@ public:
     MediaAsset mediaAsset(const QString &id) const;
     bool saveMedia(MediaAsset &asset);
     bool deleteMedia(const QString &id);           // retire la fiche ; le fichier d'origine n'est jamais supprimé
+    // Dossier de rangement d'un média (n'est jamais écrasé par une mise à jour de la fiche) ; dossiers utilisés.
+    bool setMediaFolder(const QString &id, const QString &folder);
+    QStringList mediaFolders() const;
+
+    // Listes de lecture.
+    QList<Playlist> playlists() const;
+    Playlist playlist(const QString &id) const;
+    bool savePlaylist(Playlist &playlist);
+    bool deletePlaylist(const QString &id);
 
     // --- Chants -------------------------------------------------------------
     QList<Song> songs(const QString &search = {}) const;
@@ -94,6 +103,7 @@ signals:
     void contentChanged();
     void themesChanged();
     void mediaChanged();
+    void playlistsChanged();
     void songsChanged();
     void bibleChanged();
     void servicesChanged();

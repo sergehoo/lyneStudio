@@ -115,8 +115,10 @@ Rectangle {
 
                 LButton {
                     objectName: "playButton"
-                    text: MediaEngine.state === "playing" ? qsTr("Pause") : qsTr("Lecture")
-                    hint: qsTr("Lecture ou pause du média au programme (%1)").arg(Shortcuts.labels.playPause)
+                    text: MediaEngine.state === "playing" ? qsTr("Pause")
+                        : (MediaEngine.state === "paused" ? qsTr("Reprendre") : qsTr("Lecture"))
+                    hint: MediaEngine.ended ? qsTr("Relire le clip depuis son début (%1)").arg(Shortcuts.labels.playPause)
+                                            : qsTr("Lecture, pause ou reprise du média au programme (%1)").arg(Shortcuts.labels.playPause)
                     active: MediaEngine.state === "playing"
                     accent: Theme.ok
                     enabled: MediaEngine.loaded
@@ -133,12 +135,51 @@ Rectangle {
                     onClicked: MediaEngine.stop()
                 }
 
+                LButton {
+                    objectName: "loopButton"
+                    // Comme la timeline : seulement quand un média est au programme, pour ne pas allonger la barre.
+                    visible: MediaEngine.loaded
+                    text: qsTr("Boucle")
+                    active: MediaEngine.looping
+                    accent: Theme.ok
+                    hint: MediaEngine.looping ? qsTr("Le média repart au début à la fin ; un clic arrête la boucle pour ce passage")
+                                              : qsTr("Faire tourner le média en boucle pour ce passage (le réglage de l'élément reste dans l'inspecteur)")
+                    enabled: MediaEngine.loaded
+                    disabledReason: qsTr("Aucun média au programme")
+                    onClicked: MediaEngine.looping = !MediaEngine.looping
+                }
+
+                // Timeline : se déplacer dans le média au programme.
+                Slider {
+                    id: timeline
+                    objectName: "mediaTimeline"
+                    visible: MediaEngine.loaded
+                    width: 150
+                    height: 32
+                    from: 0
+                    to: Math.max(1, MediaEngine.duration)
+                    enabled: MediaEngine.seekable
+                    Binding on value {
+                        when: !timeline.pressed
+                        value: MediaEngine.position
+                    }
+                    onMoved: MediaEngine.seek(value)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: MediaEngine.seekable ? qsTr("Se déplacer dans le média au programme")
+                                                       : qsTr("Ce média ne permet pas de se déplacer dans sa lecture")
+                }
+
                 Text {
+                    objectName: "mediaTime"
                     visible: MediaEngine.loaded
                     height: 32
                     verticalAlignment: Text.AlignVCenter
                     text: root.formatTime(MediaEngine.position) + " / " + root.formatTime(MediaEngine.duration)
-                    color: Theme.textDim
+                          + (MediaEngine.looping ? "" : (Live.mediaEndAction === "next" ? qsTr(" · fin : suivant")
+                                                       : (Live.mediaEndAction === "black" ? qsTr(" · fin : noir") : qsTr(" · fin : image gardée"))))
+                          + (MediaEngine.ended ? qsTr(" · terminé") : "")
+                    color: MediaEngine.ended ? Theme.warn : Theme.textDim
                     font.pixelSize: Theme.fontSmall
                     font.family: Theme.mono
                 }

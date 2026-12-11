@@ -68,7 +68,8 @@ StudioController::StudioController(Library *library, ServiceDocument *document, 
               QStringLiteral("songId"), this)
     , m_media({ QStringLiteral("mediaId"), QStringLiteral("name"), QStringLiteral("kind"), QStringLiteral("kindLabel"),
                 QStringLiteral("path"), QStringLiteral("source"), QStringLiteral("missing"), QStringLiteral("info"),
-                QStringLiteral("rightsLabel"), QStringLiteral("managed") },
+                QStringLiteral("rightsLabel"), QStringLiteral("managed"), QStringLiteral("folder"), QStringLiteral("durationMs"),
+                QStringLiteral("thumbnailUrl") },
               QStringLiteral("mediaId"), this)
     , m_themes({ QStringLiteral("themeId"), QStringLiteral("name"), QStringLiteral("builtin"), QStringLiteral("preview") },
                QStringLiteral("themeId"), this)
@@ -81,6 +82,8 @@ StudioController::StudioController(Library *library, ServiceDocument *document, 
     connect(m_library, &Library::servicesChanged, this, &StudioController::refreshServices);
     connect(m_library, &Library::songsChanged, this, &StudioController::refreshSongs);
     connect(m_library, &Library::mediaChanged, this, &StudioController::refreshMedia);
+    connect(m_library, &Library::mediaChanged, this, &StudioController::refreshPlaylists);   // noms et états des médias des listes
+    connect(m_library, &Library::playlistsChanged, this, &StudioController::refreshPlaylists);
     connect(m_library, &Library::themesChanged, this, &StudioController::refreshThemes);
     connect(m_library, &Library::bibleChanged, this, &StudioController::refreshTranslations);
 
@@ -103,6 +106,7 @@ StudioController::StudioController(Library *library, ServiceDocument *document, 
         refreshServices();
         refreshSongs();
         refreshMedia();
+        refreshPlaylists();
         refreshThemes();
         refreshTranslations();
     }
@@ -168,7 +172,14 @@ void StudioController::refreshMedia()
 {
     QVariantList rows;
     const auto assets = m_library->media(m_mediaSearch);
+    const QStringList folders = m_library->mediaFolders();
+    if (folders != m_mediaFolders) {
+        m_mediaFolders = folders;
+        emit mediaFoldersChanged();
+    }
     for (const MediaAsset &asset : assets) {
+        if (!m_mediaFolder.isEmpty() && asset.folder != m_mediaFolder)
+            continue;
         QStringList info { mediaKindLabel(asset.kind) };
         if (asset.width > 0 && asset.height > 0)
             info << QStringLiteral("%1 × %2").arg(asset.width).arg(asset.height);
@@ -191,9 +202,60 @@ void StudioController::refreshMedia()
         row.insert(QStringLiteral("info"), info.join(QStringLiteral(" · ")));
         row.insert(QStringLiteral("rightsLabel"), rightsStatusLabel(asset.provenance.rightsStatus));
         row.insert(QStringLiteral("managed"), asset.managed);
+        row.insert(QStringLiteral("folder"), asset.folder);
+        row.insert(QStringLiteral("durationMs"), asset.durationMs);
+        // Vignette : la vraie image d'une vidéo (première image utile), l'image elle-même ; rien pour un son.
+        const QString fileUrl = QUrl::fromLocalFile(asset.path).toString();
+        row.insert(QStringLiteral("thumbnailUrl"), !present ? QString()
+                       : (asset.kind == QLatin1String("video") ? QStringLiteral("image://poster/") + QString::fromUtf8(QUrl::toPercentEncoding(fileUrl))
+                       : (asset.kind == QLatin1String("image") ? fileUrl : QString())));
         rows.append(row);
     }
     m_media.sync(rows);
+}
+
+void StudioController::setMediaFolder(const QString &folder)
+{
+    if (m_mediaFolder == folder)
+        return;
+    m_mediaFolder = folder;
+    refreshMedia();
+    emit searchChanged();
+}
+
+void StudioController::refreshPlaylists()
+{
+    QVariantList lists;
+    const QList<Playlist> playlists = m_library->playlists();
+    for (const Playlist &list : playlists) {
+        QVariantList entries;
+        qint64 total = 0;
+        bool complete = true;
+        for (const QString &mediaId : list.mediaIds) {
+            const MediaAsset asset = m_library->mediaAsset(mediaId);
+            const bool present = !asset.id.isEmpty() && asset.exists();
+            complete = complete && present;
+            total += asset.durationMs;
+            entries.append(QVariantMap {
+                { QStringLiteral("mediaId"), mediaId },
+                { QStringLiteral("name"), asset.id.isEmpty() ? tr("Média retiré de la bibliothèque") : asset.name },
+                { QStringLiteral("kind"), asset.kind },
+                { QStringLiteral("durationMs"), asset.durationMs },
+                { QStringLiteral("missing"), !present },
+            });
+        }
+        lists.append(QVariantMap {
+            { QStringLiteral("id"), list.id },
+            { QStringLiteral("name"), list.name },
+            { QStringLiteral("count"), int(list.mediaIds.size()) },
+            { QStringLiteral("durationMs"), total },
+            { QStringLiteral("durationText"), formatDuration(total) },
+            { QStringLiteral("complete"), complete },
+            { QStringLiteral("entries"), entries },
+        });
+    }
+    m_playlists = lists;
+    emit playlistsChanged();
 }
 
 void StudioController::refreshThemes()
@@ -1007,12 +1069,23 @@ bool StudioController::setSlideBackground(int item, int slide, const QVariantMap
         stored.insert(QStringLiteral("mediaId"), mediaId);
         // Cadrage, opacité, boucle : gardés seulement s'ils sont demandés ; sinon le rendu applique ses habitudes.
         const QString fit = background.value(QStringLiteral("fit")).toString();
-        if (fit == QLatin1String("cover") || fit == QLatin1String("contain"))
+        if (SlideResolver::isFitMode(fit))
             stored.insert(QStringLiteral("fit"), fit);
         if (background.contains(QStringLiteral("opacity")))
             stored.insert(QStringLiteral("opacity"), qBound(0.05, background.value(QStringLiteral("opacity")).toDouble(), 1.0));
         if (background.contains(QStringLiteral("loop")))
             stored.insert(QStringLiteral("loop"), background.value(QStringLiteral("loop")).toBool());
+        // Cadrage : partie gardée et agrandissement ; lecture : point d'entrée et fin du clip.
+        for (const char *key : { "focusX", "focusY" }) {
+            if (background.contains(QLatin1String(key)))
+                stored.insert(QLatin1String(key), qBound(0.0, background.value(QLatin1String(key)).toDouble(), 1.0));
+        }
+        if (background.contains(QStringLiteral("zoom")))
+            stored.insert(QStringLiteral("zoom"), qBound(1.0, background.value(QStringLiteral("zoom")).toDouble(), 4.0));
+        if (background.contains(QStringLiteral("startMs")))
+            stored.insert(QStringLiteral("startMs"), qMax<qint64>(0, background.value(QStringLiteral("startMs")).toLongLong()));
+        if (SlideResolver::isEndAction(background.value(QStringLiteral("endAction")).toString()))
+            stored.insert(QStringLiteral("endAction"), background.value(QStringLiteral("endAction")).toString());
     } else if (type != QLatin1String("theme")) {
         return report(false, tr("Type de fond inconnu : %1").arg(type));
     }
@@ -1033,7 +1106,9 @@ bool StudioController::setBackgroundOption(int item, int slide, const QString &k
     if (type.isEmpty() || type == QLatin1String("theme"))
         return report(false, tr("Le fond du thème se règle dans le thème : choisissez d'abord un fond propre à cette diapositive."));
     static const QStringList known { QStringLiteral("color"), QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("direction"),
-                                     QStringLiteral("fit"), QStringLiteral("opacity"), QStringLiteral("dim"), QStringLiteral("loop") };
+                                     QStringLiteral("fit"), QStringLiteral("opacity"), QStringLiteral("dim"), QStringLiteral("loop"),
+                                     QStringLiteral("focusX"), QStringLiteral("focusY"), QStringLiteral("zoom"),
+                                     QStringLiteral("startMs"), QStringLiteral("endAction") };
     if (!known.contains(key))
         return report(false, tr("Réglage de fond inconnu : %1").arg(key));
     background.insert(key, value);
@@ -1163,12 +1238,128 @@ QVariantMap StudioController::mediaDetails(const QString &mediaId) const
         { QStringLiteral("audioCodec"), asset.audioCodec },
         { QStringLiteral("rightsLabel"), rightsStatusLabel(asset.provenance.rightsStatus) },
         { QStringLiteral("origin"), asset.provenance.source },
+        { QStringLiteral("folder"), asset.folder },
+        { QStringLiteral("durationMs"), asset.durationMs },
+        { QStringLiteral("durationText"), asset.durationMs > 0 ? formatDuration(asset.durationMs) : QString() },
+        { QStringLiteral("dimensions"), asset.width > 0 && asset.height > 0 ? QStringLiteral("%1 × %2").arg(asset.width).arg(asset.height) : QString() },
+        { QStringLiteral("sizeText"), asset.size > 0 ? QLocale(QLocale::French).formattedDataSize(asset.size) : QString() },
+        { QStringLiteral("importedText"), QLocale(QLocale::French).toString(asset.importedAt.toLocalTime(), QStringLiteral("d MMMM yyyy, HH:mm")) },
+        { QStringLiteral("source"), asset.exists() ? QUrl::fromLocalFile(asset.path).toString() : QString() },
     };
 }
 
 bool StudioController::deleteMedia(const QString &mediaId)
 {
     return report(m_library->deleteMedia(mediaId), m_library->lastError());
+}
+
+bool StudioController::setMediaFolderOf(const QString &mediaId, const QString &folder)
+{
+    return report(m_library->setMediaFolder(mediaId, folder), m_library->lastError());
+}
+
+QString StudioController::createPlaylist(const QString &name)
+{
+    Playlist list;
+    list.name = name.trimmed().isEmpty() ? tr("Nouvelle liste") : name.trimmed();
+    if (!m_library->savePlaylist(list)) {
+        report(false, m_library->lastError());
+        return {};
+    }
+    return list.id;
+}
+
+bool StudioController::renamePlaylist(const QString &playlistId, const QString &name)
+{
+    Playlist list = m_library->playlist(playlistId);
+    if (list.id.isEmpty())
+        return report(false, tr("Liste de lecture introuvable."));
+    if (name.trimmed().isEmpty())
+        return report(false, tr("Donnez un nom à la liste."));
+    list.name = name.trimmed();
+    return report(m_library->savePlaylist(list), m_library->lastError());
+}
+
+bool StudioController::deletePlaylist(const QString &playlistId)
+{
+    // Retirer une liste ne touche à aucun média ni au déroulé.
+    return report(m_library->deletePlaylist(playlistId), m_library->lastError());
+}
+
+bool StudioController::addToPlaylist(const QString &playlistId, const QString &mediaId)
+{
+    Playlist list = m_library->playlist(playlistId);
+    if (list.id.isEmpty())
+        return report(false, tr("Liste de lecture introuvable."));
+    const MediaAsset asset = m_library->mediaAsset(mediaId);
+    if (asset.id.isEmpty())
+        return report(false, tr("Média introuvable dans la bibliothèque."));
+    list.mediaIds.append(mediaId);
+    return report(m_library->savePlaylist(list), m_library->lastError());
+}
+
+bool StudioController::removeFromPlaylist(const QString &playlistId, int index)
+{
+    Playlist list = m_library->playlist(playlistId);
+    if (list.id.isEmpty() || index < 0 || index >= list.mediaIds.size())
+        return report(false, tr("Entrée de liste introuvable."));
+    list.mediaIds.removeAt(index);
+    return report(m_library->savePlaylist(list), m_library->lastError());
+}
+
+bool StudioController::movePlaylistEntry(const QString &playlistId, int index, int delta)
+{
+    Playlist list = m_library->playlist(playlistId);
+    if (list.id.isEmpty() || index < 0 || index >= list.mediaIds.size())
+        return report(false, tr("Entrée de liste introuvable."));
+    const int target = qBound(0, index + delta, int(list.mediaIds.size()) - 1);
+    if (target == index)
+        return true;
+    list.mediaIds.move(index, target);
+    return report(m_library->savePlaylist(list), m_library->lastError());
+}
+
+int StudioController::addPlaylistToRundown(const QString &playlistId)
+{
+    if (!m_document->isOpen()) {
+        report(false, tr("Ouvrez ou créez d'abord un service."));
+        return -1;
+    }
+    const Playlist list = m_library->playlist(playlistId);
+    if (list.id.isEmpty()) {
+        report(false, tr("Liste de lecture introuvable."));
+        return -1;
+    }
+    QList<ServiceItem> items { SlideBuilder::sectionItem(list.name) };
+    QStringList missing;
+    for (int i = 0; i < list.mediaIds.size(); ++i) {
+        const MediaAsset asset = m_library->mediaAsset(list.mediaIds.at(i));
+        if (asset.id.isEmpty())
+            continue;
+        if (!asset.exists())
+            missing << asset.name;
+        ServiceItem item = SlideBuilder::mediaItem(asset);
+        // Chaque média passe au suivant à sa fin ; le dernier finit au noir. Une image reste à l'écran.
+        if (asset.kind != QLatin1String("image") && !item.slides.isEmpty()) {
+            QJsonObject background = item.slides.first().content.value(QStringLiteral("background")).toObject();
+            background.insert(QStringLiteral("endAction"), i + 1 < list.mediaIds.size() ? QStringLiteral("next") : QStringLiteral("black"));
+            item.slides.first().content.insert(QStringLiteral("background"), background);
+        }
+        items.append(item);
+    }
+    if (items.size() == 1) {
+        report(false, tr("La liste « %1 » est vide.").arg(list.name));
+        return -1;
+    }
+    const int index = m_document->addItems(items, insertPosition(), tr("ajouter la liste « %1 »").arg(list.name));
+    if (index < 0) {
+        report(false, tr("Ajout au déroulé impossible : %1").arg(m_document->lastError()));
+        return -1;
+    }
+    if (!missing.isEmpty())
+        warn(tr("Fichiers introuvables dans la liste : %1. Reliez-les avant le direct.").arg(missing.join(QStringLiteral(", "))));
+    m_live->selectItem(index);
+    return index;
 }
 
 // --- Thèmes -----------------------------------------------------------------------------------------
