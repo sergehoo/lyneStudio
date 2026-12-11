@@ -45,7 +45,7 @@ Tout lancer sur ce poste avec des **données de démonstration** (base jetable, 
 tools/dev-admin.sh --demo
 ```
 
-Puis ouvrir `http://127.0.0.1:5174`. Sans `--demo`, le script utilise la base de développement telle qu'elle est. Avec `--compilee`, il sert la version compilée (celle qui serait déployée) au lieu du serveur de développement.
+Puis ouvrir `http://127.0.0.1:5174`. `--demo` **recrée** la base à chaque lancement. Après un arrêt (fermeture de l'application, redémarrage du poste), `tools/dev-admin.sh --reprise` relance la démonstration telle qu'elle a été laissée : mêmes comptes, même mot de passe, mêmes postes reliés, mêmes médias. Sans `--demo` ni `--reprise`, le script utilise la base de développement telle qu'elle est. Avec `--compilee`, il sert la version compilée (celle qui serait déployée) au lieu du serveur de développement.
 
 Essais du client et des règles d'affichage (17 cas, sans serveur) :
 

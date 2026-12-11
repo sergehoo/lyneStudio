@@ -5,6 +5,9 @@
 #   tools/dev-admin.sh          base de développement « lyne », telle qu'elle est
 #   tools/dev-admin.sh --demo   base jetable « lyne_demo », recréée à chaque lancement
 #                               avec des données de démonstration
+#   tools/dev-admin.sh --reprise  la base « lyne_demo » telle qu'elle a été laissée : rien n'est
+#                               recréé ; comptes, mot de passe, postes reliés et médias restent
+#                               ceux du dernier --demo (à utiliser après un arrêt)
 #   … --compilee                sert la version compilée de l'interface (celle qui serait
 #                               déployée) au lieu du serveur de développement
 #
@@ -20,15 +23,18 @@ ADMIN="$ROOT/apps/admin"
 API_PORT=${LYNE_API_PORT:-8010}
 ADMIN_PORT=${LYNE_ADMIN_PORT:-5174}
 DEMO=0
+RESUME=0
 BUILT=0
 for argument in "$@"; do
     case "$argument" in
         --demo) DEMO=1 ;;
+        --reprise) RESUME=1 ;;
         --compilee) BUILT=1 ;;
         *) echo "Option inconnue : $argument" >&2; exit 2 ;;
     esac
 done
 
+[ "$DEMO$RESUME" != 11 ] || { echo "--demo recrée la base de démonstration, --reprise la garde : choisissez l'un ou l'autre." >&2; exit 2; }
 [ -x "$PYTHON" ] || { echo "Environnement Python de l'API absent : voir services/api/README.md" >&2; exit 2; }
 [ -d "$ADMIN/node_modules" ] || { echo "Dépendances de l'interface absentes : cd apps/admin && pnpm install" >&2; exit 2; }
 mkdir -p "$ROOT/build"
@@ -77,6 +83,15 @@ NOTE_END
     )
     unset LYNE_DEMO_PASSWORD
     echo "Comptes de démonstration : $NOTE"
+elif [ "$RESUME" = 1 ]; then
+    # Reprise : la base et ses médias sont servis tels quels, rien n'est effacé ni recréé.
+    export LYNE_DB_NAME=lyne_demo
+    export LYNE_MEDIA_ROOT="$ROOT/build/demo-medias"
+    "$ROOT/tools/dev-postgres.sh" psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'lyne_demo'" | grep -q 1 \
+        || { echo "Aucune base de démonstration à reprendre : lancez d'abord tools/dev-admin.sh --demo." >&2; exit 1; }
+    "$PYTHON" manage.py migrate --check >/dev/null 2>&1 \
+        || { echo "La base de démonstration ne correspond plus au code de l'API (migrations en attente) : elle n'est pas modifiée. Recréez-la avec --demo." >&2; exit 1; }
+    echo "Démonstration reprise telle quelle — comptes inchangés : $ROOT/build/demo-comptes.txt"
 else
     "$PYTHON" manage.py migrate --noinput >/dev/null
 fi
