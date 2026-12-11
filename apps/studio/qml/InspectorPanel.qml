@@ -41,6 +41,8 @@ Panel {
             return qsTr("Compte à rebours")
         if (object.type === "image")
             return qsTr("Image")
+        if (object.type === "video")
+            return qsTr("Vidéo")
         if (object.type === "shape")
             return qsTr("Forme")
         const role = object.role === "title" ? qsTr("Titre") : (object.role === "caption" ? qsTr("Légende") : qsTr("Texte"))
@@ -487,6 +489,21 @@ Panel {
                     }
 
                     LButton {
+                        objectName: "duplicateObjectButton"
+                        text: qsTr("Dupliquer")
+                        hint: qsTr("Une copie de l'objet, légèrement décalée, devant lui")
+                        enabled: root.selectedObject !== null && root.current.type !== "video"
+                        disabledReason: root.selectedObject === null ? qsTr("Sélectionnez un objet")
+                                                                     : qsTr("Une vidéo ne se duplique pas : le direct n'a qu'un lecteur par diapositive")
+                        onClicked: {
+                            const copy = Studio.duplicateObject(root.item, root.slide, root.selectedObjectId)
+                            if (copy.length > 0)
+                                root.selectedObjectId = copy
+                        }
+                    }
+
+                    LButton {
+                        objectName: "removeObjectButton"
                         text: qsTr("Supprimer")
                         enabled: root.selectedObject !== null
                         disabledReason: qsTr("Sélectionnez un objet")
@@ -573,7 +590,7 @@ Panel {
                         spacing: 6
 
                         ColumnLayout {
-                            visible: root.current.type !== "image"
+                            visible: root.current.type !== "image" && root.current.type !== "video"
                             spacing: 2
                             Caption { text: qsTr("Couleur") }
                             BoundField {
@@ -596,6 +613,33 @@ Panel {
                         }
 
                         Item { Layout.fillWidth: true }
+                    }
+
+                    // Image ou vidéo posée : cadrage dans son cadre ; une vidéo peut tourner en boucle.
+                    RowLayout {
+                        visible: root.current.type === "image" || root.current.type === "video"
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        LComboBox {
+                            objectName: "objectFitBox"
+                            Layout.fillWidth: true
+                            textRole: "label"
+                            valueRole: "key"
+                            model: [{ key: "contain", label: qsTr("Montrer en entier") },
+                                    { key: "cover", label: qsTr("Remplir le cadre (rogné si besoin)") }]
+                            readonly property string wanted: root.current.fit || "contain"
+                            onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                            onActivated: root.setObject({ fit: currentValue })
+                        }
+
+                        LCheck {
+                            visible: root.current.type === "video"
+                            text: qsTr("En boucle")
+                            checked: root.current.loop !== false
+                            onToggled: root.setObject({ loop: checked })
+                        }
                     }
 
                     Caption { text: qsTr("Position et taille (% de l'écran) : X, Y, largeur, hauteur") }

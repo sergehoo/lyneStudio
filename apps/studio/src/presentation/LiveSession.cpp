@@ -45,6 +45,7 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
         m_selectedItemId.clear();
         m_selectedSlideId.clear();
         m_programResolved = SlideResolver::empty();
+        m_programPending = false;
         m_programSince = 0;
         m_lastPointer = {};
         m_rehearsal = m_black = m_safety = m_textCleared = m_mediaCleared = false;
@@ -73,6 +74,7 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
         m_resumeItemId.clear();
         m_resumeSlideId.clear();
         m_programResolved = SlideResolver::empty();
+        m_programPending = false;
         m_lastPointer = {};
         m_rehearsal = false;
         updateMedia();
@@ -367,6 +369,7 @@ void LiveSession::applyProgram(const Position &position)
     m_programItemId = item.id;
     m_programSlideId = slide.id;
     m_programResolved = resolveAt(position);
+    m_programPending = false;
     m_programSince = QDateTime::currentMSecsSinceEpoch();
     m_mediaCleared = false;
     m_resumeItemId.clear();
@@ -416,6 +419,21 @@ bool LiveSession::sendSelectionLive()
     const int item = selectedItem();
     const int slide = selectedSlide();
     return movePointer({ item, slide < 0 ? 0 : slide });
+}
+
+bool LiveSession::applyProgramEdits()
+{
+    const Position program = positionOf(m_programItemId, m_programSlideId);
+    if (!program.isValid() || !m_programPending)
+        return false;
+    m_programResolved = resolveAt(program);
+    m_programPending = false;
+    const ServiceItem &item = service().items.at(program.item);
+    logInfo(kCategory, tr("Retouches appliquées au programme : %1 — %2").arg(item.title, item.slides.at(program.slide).label));
+    updateMedia();
+    rebuildModels();
+    notify();
+    return true;
 }
 
 bool LiveSession::isResumeAvailable() const
@@ -554,15 +572,16 @@ void LiveSession::updateMedia()
         return;
 
     QString mediaId;
-    const QVariantMap background = m_programResolved.value(QStringLiteral("background")).toMap();
-    if (!m_mediaCleared && !background.value(QStringLiteral("missing")).toBool())
-        mediaId = SlideResolver::playableMediaId(m_programResolved);
+    // Le média de la diapositive : son fond vidéo ou son, sinon son objet vidéo.
+    const QVariantMap playable = SlideResolver::playableMedia(m_programResolved);
+    if (!m_mediaCleared && !playable.value(QStringLiteral("missing")).toBool())
+        mediaId = playable.value(QStringLiteral("mediaId")).toString();
 
     if (mediaId == m_loadedMediaId) {
         // Même média : rien n'est rechargé, la lecture continue pendant qu'on retouche la diapositive.
         // Seule la boucle d'un fond vidéo, si elle vient d'être réglée, s'applique tout de suite.
-        if (!mediaId.isEmpty() && background.contains(QStringLiteral("loop")))
-            m_media->setLooping(background.value(QStringLiteral("loop")).toBool());
+        if (!mediaId.isEmpty() && playable.contains(QStringLiteral("loop")))
+            m_media->setLooping(playable.value(QStringLiteral("loop")).toBool());
         return;
     }
     m_loadedMediaId = mediaId;
@@ -580,8 +599,8 @@ void LiveSession::updateMedia()
         payload = service().items.at(item).payload;
 
     // Un fond vidéo dit lui-même s'il tourne en boucle ; le média d'un élément « média » suit le réglage de l'élément.
-    m_media->setLooping(background.contains(QStringLiteral("loop")) ? background.value(QStringLiteral("loop")).toBool()
-                                                                    : payload.value(QStringLiteral("loop")).toBool(false));
+    m_media->setLooping(playable.contains(QStringLiteral("loop")) ? playable.value(QStringLiteral("loop")).toBool()
+                                                                  : payload.value(QStringLiteral("loop")).toBool(false));
     m_autoplayPending = payload.value(QStringLiteral("autoplay")).toBool(true);
     m_media->load(QUrl::fromLocalFile(asset.path));
 }
@@ -642,11 +661,11 @@ void LiveSession::selectSlide(int item, int slide)
 
 void LiveSession::refreshAfterDocumentChange()
 {
-    // La diapositive à l'antenne suit ses corrections ; si elle a été retirée
-    // du déroulé, ce qui est affiché reste affiché jusqu'au prochain envoi.
+    // Une retouche de la diapositive au programme reste HORS ANTENNE : la sortie garde la version
+    // envoyée jusqu'à « Appliquer au direct » ou un nouvel envoi. On note seulement qu'elle diffère.
+    // Si la diapositive a été retirée du déroulé, ce qui est affiché reste affiché jusqu'au prochain envoi.
     const Position program = positionOf(m_programItemId, m_programSlideId);
-    if (program.isValid())
-        m_programResolved = resolveAt(program);
+    m_programPending = program.isValid() && resolveAt(program) != m_programResolved;
 
     // Le pointeur suit sa diapositive quand le déroulé est réorganisé.
     const Position current = pointer();

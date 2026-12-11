@@ -27,6 +27,7 @@
 #include <mutex>
 #include <memory>
 #include <QJsonArray>
+#include <QQuickItemGrabResult>
 #include <QQuickItem>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -47,7 +48,13 @@
 #include <QUuid>
 #include <QWebSocket>
 
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 namespace lyne {
 
@@ -302,6 +309,7 @@ void SelfTest::run()
     stepStageDisplay();
     stepVideo();
     stepOutputFrame();
+    stepEditorMatchesOutput();
     stepAnimatedTitle();
     stepMissingMedia();
     stepUnsupportedMedia();
@@ -356,6 +364,18 @@ void SelfTest::finish()
 
     out() << '\n' << m_steps.size() << " essais, " << m_failures << " échec(s), " << m_skipped.size()
           << " non essayé(s). Rapport : " << file.fileName() << '\n' << Qt::flush;
+    file.close();
+
+    // Phase « prepare » : le programme s'arrête comme en cas de panne — sans fermer la base, sans rien
+    // ranger. La phase « reopen » vérifie que le service et la dernière retouche ont survécu.
+    if (m_options.phase == QLatin1String("prepare")) {
+        out() << "ARRÊT BRUTAL : le programme est tué sans fermeture propre\n" << Qt::flush;
+        std::fflush(nullptr);
+#ifdef Q_OS_UNIX
+        ::kill(::getpid(), SIGKILL);
+#endif
+        std::_Exit(m_failures == 0 ? 0 : 1);
+    }
     QCoreApplication::exit(m_failures == 0 ? 0 : 1);
 }
 
@@ -868,6 +888,129 @@ void SelfTest::stepOutputFrame()
         && captureRate >= 5;
     details.insert(QStringLiteral("videoUnaffected"), cheap);
     record(name, watching && first && second && gapFirst < 2.0 && gapSecond < 2.0 && moved > kDifferentImage && cheap, details);
+}
+
+// --- P1 : l'aperçu de l'éditeur est fidèle à la sortie réelle -------------------------------------------------
+// Une diapositive composée (fond dégradé assombri, forme, image, texte avec contour et fond de lisibilité,
+// texte animé) est envoyée en direct ; la vignette de l'éditeur et l'image relue sur la sortie sont comparées,
+// une fois l'animation terminée.
+void SelfTest::stepEditorMatchesOutput()
+{
+    const QString name = QStringLiteral("Éditeur : l'aperçu d'une diapositive composée correspond à l'image réelle de la sortie");
+    QJsonObject details;
+    OutputTap *tap = m_ctx.audienceOutput->tap();
+    if (!m_ctx.audienceOutput->isShowing() || !audienceWindow()) {
+        skip(name, QStringLiteral("la sortie Assemblée n'est pas ouverte"));
+        return;
+    }
+    const int savedItem = m_ctx.live->liveItem();
+    const int savedSlide = m_ctx.live->liveSlide();
+    StudioController *studio = m_ctx.studio;
+
+    const int item = studio->addFreeItem(QStringLiteral("Composition d'essai"));
+    bool built = item >= 0;
+    built = built && studio->setSlideBackground(item, 0, { { QStringLiteral("type"), QStringLiteral("gradient") },
+                                                           { QStringLiteral("from"), QStringLiteral("#1e4a7a") },
+                                                           { QStringLiteral("to"), QStringLiteral("#0a0f1a") },
+                                                           { QStringLiteral("dim"), 0.2 } });
+    const QString shape = studio->addObject(item, 0, QStringLiteral("shape"));
+    built = built && !shape.isEmpty()
+        && studio->updateObject(item, 0, shape, { { QStringLiteral("x"), 0.05 }, { QStringLiteral("y"), 0.72 }, { QStringLiteral("w"), 0.9 },
+                                                  { QStringLiteral("h"), 0.2 }, { QStringLiteral("color"), QStringLiteral("#c2410c") },
+                                                  { QStringLiteral("opacity"), 0.85 }, { QStringLiteral("radius"), 24 } });
+    const QString image = studio->addObject(item, 0, QStringLiteral("image"), m_imageId);
+    built = built && !image.isEmpty()
+        && studio->updateObject(item, 0, image, { { QStringLiteral("x"), 0.62 }, { QStringLiteral("y"), 0.08 }, { QStringLiteral("w"), 0.32 },
+                                                  { QStringLiteral("h"), 0.32 } });
+    const QString text = studio->addObject(item, 0, QStringLiteral("text"));
+    built = built && !text.isEmpty()
+        && studio->updateObject(item, 0, text, { { QStringLiteral("text"), QStringLiteral("Bienvenue à tous") }, { QStringLiteral("x"), 0.06 },
+                                                 { QStringLiteral("y"), 0.12 }, { QStringLiteral("w"), 0.52 }, { QStringLiteral("h"), 0.3 },
+                                                 { QStringLiteral("size"), 110 }, { QStringLiteral("color"), QStringLiteral("#fff7e6") },
+                                                 { QStringLiteral("outline"), QVariantMap { { QStringLiteral("width"), 3 }, { QStringLiteral("color"), QStringLiteral("#000000") } } },
+                                                 { QStringLiteral("scrim"), QVariantMap { { QStringLiteral("opacity"), 0.45 }, { QStringLiteral("padding"), 24 } } } });
+    const QString caption = studio->addObject(item, 0, QStringLiteral("text"));
+    built = built && !caption.isEmpty()
+        && studio->updateObject(item, 0, caption, { { QStringLiteral("text"), QStringLiteral("Culte d'essai — texte animé") }, { QStringLiteral("x"), 0.08 },
+                                                    { QStringLiteral("y"), 0.74 }, { QStringLiteral("w"), 0.84 }, { QStringLiteral("h"), 0.16 },
+                                                    { QStringLiteral("size"), 64 },
+                                                    { QStringLiteral("motion"), QVariantMap { { QStringLiteral("in"), QStringLiteral("rise") },
+                                                                                              { QStringLiteral("durationMs"), 700 } } } });
+    details.insert(QStringLiteral("built"), built);
+
+    // L'aperçu de l'éditeur : la vignette de la diapositive, telle que l'éditeur la dessine (arbre visuel).
+    const std::function<QQuickItem *(QQuickItem *)> thumbnailIn = [&](QQuickItem *root) -> QQuickItem * {
+        for (QQuickItem *child : root->childItems()) {
+            if (child->objectName() == QLatin1String("slideThumbView") && child->isVisible() && child->width() > 40)
+                return child;
+            if (QQuickItem *found = thumbnailIn(child))
+                return found;
+        }
+        return nullptr;
+    };
+    const auto grabThumbnail = [&] {
+        QImage image;
+        QQuickItem *thumb = thumbnailIn(m_ctx.mainWindow->contentItem());
+        details.insert(QStringLiteral("thumbnailFound"), thumb != nullptr);
+        if (!thumb)
+            return image;
+        // La vignette n'est pas tout à fait au 16:9 : la diapositive y est centrée, avec de fines bandes noires.
+        // On ne garde que la diapositive, comme sur la sortie.
+        const double scale = qMin(thumb->width() / 1920.0, thumb->height() / 1080.0);
+        const QRectF slideRect((thumb->width() - 1920.0 * scale) / 2, (thumb->height() - 1080.0 * scale) / 2, 1920.0 * scale, 1080.0 * scale);
+        const QSize full(qRound(thumb->width() * 4), qRound(thumb->height() * 4));
+        const QSharedPointer<QQuickItemGrabResult> grab = thumb->grabToImage(full);
+        bool ready = false;
+        if (grab) {
+            connect(grab.data(), &QQuickItemGrabResult::ready, this, [&ready] { ready = true; });
+            waitUntil([&] { return ready; }, 4000);
+            const QImage whole = grab->image();
+            const double fx = whole.width() / thumb->width();
+            const double fy = whole.height() / thumb->height();
+            image = whole.copy(QRect(qRound(slideRect.x() * fx), qRound(slideRect.y() * fy),
+                                     qRound(slideRect.width() * fx), qRound(slideRect.height() * fy)));
+            details.insert(QStringLiteral("thumbnailSize"), QStringLiteral("%1x%2").arg(thumb->width()).arg(thumb->height()));
+        }
+        return image;
+    };
+    m_ctx.live->selectItem(item);
+    m_ctx.live->selectSlide(item, 0);
+    pump(500);
+    const QImage preview = grabThumbnail();
+    if (!preview.isNull())
+        preview.save(QDir(m_options.outputDir).filePath(QStringLiteral("15-editeur-apercu.png")));
+
+    // À l'antenne : on attend la fin de l'animation, puis l'image relue sur la sortie.
+    const int serial = tap->frameSerial();
+    const bool sent = m_ctx.live->sendSelectionLive() && m_ctx.live->liveItem() == item;
+    pump(1600);
+    waitUntil([&] { return tap->frameSerial() > serial; }, 3000);
+    pump(500);
+    const QImage onOutput = tap->frame();
+    if (!onOutput.isNull())
+        onOutput.save(QDir(m_options.outputDir).filePath(QStringLiteral("15-sortie-reelle.png")));
+    QJsonObject scratch;
+    const QImage grabbed = capture(audienceWindow(), {}, &scratch);
+    const double gap = difference(preview, onOutput);
+    details.insert(QStringLiteral("editorVsOutput"), gap);
+    details.insert(QStringLiteral("frameVsOutputWindow"), difference(onOutput, grabbed));
+    details.insert(QStringLiteral("previewCaptured"), !preview.isNull());
+    // Contre-épreuve : la même comparaison avec une autre diapositive doit, elle, montrer un écart net.
+    const int other = itemIndexOfKind(QStringLiteral("song"));
+    m_ctx.live->selectItem(other);
+    m_ctx.live->selectSlide(other, 0);
+    pump(400);
+    const QImage otherPreview = grabThumbnail();
+    const double control = difference(otherPreview, onOutput);
+    details.insert(QStringLiteral("otherSlideVsOutput"), control);
+
+    // L'essai rend la régie comme il l'a trouvée.
+    studio->removeItem(item);
+    if (savedItem >= 0)
+        m_ctx.live->goTo(savedItem, savedSlide);
+    pump(300);
+
+    record(name, built && sent && !preview.isNull() && !onOutput.isNull() && gap < 3.0 && control > 2.0 * qMax(gap, 1.0), details);
 }
 
 // --- Critère 10 : média manquant ----------------------------------------------------------------
@@ -1863,6 +2006,11 @@ void SelfTest::stepPrepareForRestart()
     const bool live = m_ctx.live->goTo(bible, 1);
     pump(500);  // laisse la session enregistrer sa position
 
+    // Une dernière retouche, juste avant l'arrêt brutal qui termine cette phase : elle doit être là à la relance.
+    const QString lastEdit = m_ctx.studio->addObject(bible, 0, QStringLiteral("text"));
+    const bool edited = !lastEdit.isEmpty()
+        && m_ctx.studio->updateObject(bible, 0, lastEdit, { { QStringLiteral("text"), QStringLiteral("Retouche faite juste avant l'arrêt brutal") } });
+
     const QJsonObject expected {
         { QStringLiteral("service"), m_ctx.document->service().toJson() },
         { QStringLiteral("resumeLabel"), QStringLiteral("%1 — %2").arg(m_ctx.live->liveItemTitle(), m_ctx.live->liveSlideLabel()) },
@@ -1873,9 +2021,10 @@ void SelfTest::stepPrepareForRestart()
     const bool written = file.open(QIODevice::WriteOnly | QIODevice::Truncate)
         && file.write(QJsonDocument(expected).toJson()) > 0;
 
-    record(QStringLiteral("Service préparé et mis à l'antenne avant l'arrêt du programme"), live && written, {
+    record(QStringLiteral("Service préparé, mis à l'antenne et retouché juste avant un arrêt brutal du programme"), live && edited && written, {
         { QStringLiteral("items"), int(m_ctx.document->service().items.size()) },
         { QStringLiteral("position"), expected.value(QStringLiteral("resumeLabel")) },
+        { QStringLiteral("lastEdit"), edited },
     });
 
     // Une télécommande est jumelée avant l'arrêt : elle devra figurer encore à la relance.
@@ -1916,7 +2065,18 @@ void SelfTest::stepVerifyAfterRestart()
     details.insert(QStringLiteral("reopenedAutomatically"), reopened);
     details.insert(QStringLiteral("identical"), identical);
     details.insert(QStringLiteral("items"), int(m_ctx.document->service().items.size()));
-    record(QStringLiteral("Après redémarrage : dernier service rouvert, ordre et contenus identiques"), reopened && identical, details);
+    // La retouche faite juste avant l'arrêt brutal est bien là.
+    bool lastEditKept = false;
+    for (const ServiceItem &item : m_ctx.document->service().items) {
+        for (const Slide &slide : item.slides) {
+            const QJsonArray objects = slide.content.value(QStringLiteral("objects")).toArray();
+            for (const QJsonValue &object : objects)
+                lastEditKept = lastEditKept || object.toObject().value(QStringLiteral("text")).toString() == QStringLiteral("Retouche faite juste avant l'arrêt brutal");
+        }
+    }
+    details.insert(QStringLiteral("lastEditBeforeCrashKept"), lastEditKept);
+    record(QStringLiteral("Après un arrêt brutal : dernier service rouvert, ordre, contenus et dernière retouche identiques"),
+           reopened && identical && lastEditKept, details);
 
     QJsonObject resume;
     const bool offered = m_ctx.live->isResumeAvailable() && !m_ctx.live->isOnAir();

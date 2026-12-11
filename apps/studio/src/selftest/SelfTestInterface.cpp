@@ -738,6 +738,43 @@ void SelfTest::stepInterface()
         }
         clean(QStringLiteral("sortie ouverte"), uiAudit());
 
+        // Retoucher la diapositive au programme : la sortie n'en sait rien jusqu'à « Appliquer au direct ».
+        {
+            const int liveSlide = live->liveSlide();
+            check(QStringLiteral("hors antenne : vignette de la diapositive au programme"),
+                  uiClick(uiDelegate(QStringLiteral("slideGrid"), liveSlide)) && live->selectedItem() == live->liveItem()
+                      && live->selectedSlide() == liveSlide);
+            const QQuickItem *strip = uiItem(QStringLiteral("programEditStrip"));
+            check(QStringLiteral("hors antenne : la bande le rappelle, « Appliquer » grisé tant que rien n'est retouché"),
+                  strip && strip->isVisible() && !uiItem(QStringLiteral("applyEditsButton"))->isEnabled()
+                      && !uiItem(QStringLiteral("applyEditsButton"))->property("disabledReason").toString().isEmpty());
+            const QVariantMap sent = live->programSlide();
+            settle(300);
+            const QImage shownBefore = tap->frame();
+            check(QStringLiteral("hors antenne : « Scène »"), uiClick(uiItem(QStringLiteral("sceneButton"))));
+            check(QStringLiteral("hors antenne : un objet de la diapositive au programme est déplacé à la souris"),
+                  uiDrag(uiItem(QStringLiteral("sceneObject-0")), 70, -60) && live->isProgramPending());
+            settle(500);
+            details.insert(QStringLiteral("frameChangeWhilePending"), imageDifference(shownBefore, tap->frame()));
+            check(QStringLiteral("hors antenne : le programme et l'image de la sortie n'ont pas bougé"),
+                  live->programSlide() == sent && imageDifference(shownBefore, tap->frame()) < 0.5
+                      && sameAsOutput(QStringLiteral("frameVsOutputWhilePending"), &details));
+            check(QStringLiteral("hors antenne : « RETOUCHES EN ATTENTE » sur le cadre de sortie"),
+                  uiShowsText(QStringLiteral("RETOUCHES EN ATTENTE"), QStringLiteral("liveMonitor")) && air->isLive());
+            capture(window, QStringLiteral("i27-retouche-hors-antenne.png"), &scratch);
+            const int serial = tap->frameSerial();
+            check(QStringLiteral("« Appliquer au direct »"), uiClick(uiItem(QStringLiteral("applyEditsButton"))) && !live->isProgramPending()
+                                                                 && live->programSlide() != sent);
+            const bool updated = waitFor([&] { return tap->frameSerial() > serial; }, 3000);
+            details.insert(QStringLiteral("frameChangeOnApply"), imageDifference(shownBefore, tap->frame()));
+            check(QStringLiteral("appliquée : la sortie montre la retouche"),
+                  updated && imageDifference(shownBefore, tap->frame()) > 1.0 && sameAsOutput(QStringLiteral("frameVsOutputAfterApply"), &details));
+            // L'essai rend la diapositive comme il l'a trouvée.
+            m_ctx.studio->undo();
+            live->applyProgramEdits();
+            check(QStringLiteral("hors antenne : retour aux vignettes"), uiClick(uiItem(QStringLiteral("sceneButton"))));
+        }
+
         // 4. Sortie refermée : l'étiquette tombe, l'opérateur est averti, le programme et le service restent.
         output->close();
         settle(350);
@@ -1241,6 +1278,83 @@ void SelfTest::stepInterface()
         check(QStringLiteral("« + Forme » ajoute un objet à la scène"),
               uiClick(uiItem(QStringLiteral("addShapeObjectButton")))
                   && service.items.value(title).slides.value(0).content.value(QStringLiteral("objects")).toArray().size() == objects + 1);
+        const auto count = [&] { return int(service.items.value(title).slides.value(0).content.value(QStringLiteral("objects")).toArray().size()); };
+        // Amène un élément dans la partie visible de sa zone qui défile, comme à la molette.
+        const auto scrollTo = [&](QQuickItem *target) {
+            for (QQuickItem *parent = target ? target->parentItem() : nullptr; parent; parent = parent->parentItem()) {
+                if (!parent->inherits("QQuickFlickable"))
+                    continue;
+                if (QQuickItem *content = parent->property("contentItem").value<QQuickItem *>())
+                    parent->setProperty("contentY", qMax(0.0, target->mapToItem(content, QPointF(0, 0)).y() - parent->height() / 2));
+                break;
+            }
+            settle(200);
+            return target;
+        };
+        // Un texte présent dans une zone, même recouvert par un cadre de la scène.
+        const auto textPresent = [&](const QString &text, const QString &within) {
+            QList<QQuickItem *> items;
+            collect(uiItem(within), &items);
+            for (const QQuickItem *item : std::as_const(items)) {
+                if (item->inherits("QQuickText") && item->isVisible() && item->property("text").toString().contains(text))
+                    return true;
+            }
+            return false;
+        };
+        // Une ligne de liste par son titre.
+        const auto rowTitled = [&](const QString &list, const QString &rowTitle) -> QQuickItem * {
+            QList<QQuickItem *> items;
+            collect(uiItem(list), &items);
+            for (QQuickItem *item : std::as_const(items)) {
+                if (item->property("title").toString() == rowTitle && item->isVisible())
+                    return item;
+            }
+            return nullptr;
+        };
+        const auto press = [&](int key, Qt::KeyboardModifiers modifiers) {
+            QKeyEvent down(QEvent::KeyPress, key, modifiers);
+            QCoreApplication::sendEvent(window, &down);
+            QKeyEvent up(QEvent::KeyRelease, key, modifiers);
+            QCoreApplication::sendEvent(window, &up);
+            settle(250);
+        };
+        check(QStringLiteral("« Dupliquer » (inspecteur) copie l'objet choisi"),
+              uiClick(scrollTo(uiItem(QStringLiteral("duplicateObjectButton")))) && count() == objects + 2);
+        // La copie est choisie ; un clic sur elle dans la scène, puis Suppr la retire.
+        check(QStringLiteral("clic sur la copie dans la scène"), uiClick(uiItem(QStringLiteral("sceneObject-%1").arg(objects + 1))));
+        press(Qt::Key_Delete, Qt::NoModifier);
+        check(QStringLiteral("Suppr retire l'objet choisi"), count() == objects + 1);
+        // Suppr a laissé la scène sans objet choisi : on choisit la forme, puis ⌘D.
+        check(QStringLiteral("clic sur la forme dans la scène"), uiClick(uiItem(QStringLiteral("sceneObject-%1").arg(objects))));
+        press(Qt::Key_D, Qt::ControlModifier);
+        check(QStringLiteral("⌘D duplique l'objet choisi"), count() == objects + 2);
+        check(QStringLiteral("Annuler rend la diapositive d'avant"), m_ctx.studio->undo() && count() == objects + 1);
+        // Une vidéo de la bibliothèque, posée comme objet.
+        check(QStringLiteral("onglet Médias (vidéo)"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        settle(250);
+        {
+            QString videoName;
+            const QList<MediaAsset> assets = m_ctx.library->media();
+            for (const MediaAsset &asset : assets) {
+                if (asset.kind == QLatin1String("video") && asset.exists())
+                    videoName = asset.name;
+            }
+            check(QStringLiteral("la vidéo d'essai est choisie dans la liste"),
+                  !videoName.isEmpty() && uiClick(scrollTo(rowTitled(QStringLiteral("mediaList"), videoName))));
+            check(QStringLiteral("« Poser sur la diapositive » ajoute la vidéo à la scène"),
+                  uiClick(scrollTo(uiItem(QStringLiteral("mediaAsObjectButton")))) && count() == objects + 2
+                      && m_ctx.studio->slideHasPlayableMedia(title, 0));
+            settle(400);
+            check(QStringLiteral("la scène montre la vidéo par son image fixe et sa durée"),
+                  textPresent(QStringLiteral("Vidéo · 0:04"), QStringLiteral("sceneEditor")));
+            const QQuickItem *again = uiItem(QStringLiteral("mediaAsObjectButton"));
+            check(QStringLiteral("une seconde vidéo est refusée, avec la raison"),
+                  again && !again->isEnabled() && again->property("disabledReason").toString().contains(QStringLiteral("qu'un lecteur")));
+            capture(window, QStringLiteral("i28-scene-video.png"), &scratch);
+            check(QStringLiteral("la vidéo se retire avec Suppr"),
+                  uiClick(uiItem(QStringLiteral("sceneObject-%1").arg(objects + 1))) && (press(Qt::Key_Delete, Qt::NoModifier), count() == objects + 1));
+            check(QStringLiteral("retour à l'onglet Chants (scène)"), uiClick(uiButton(QStringLiteral("Chants"), QStringLiteral("libraryPanel"))));
+        }
 
         // Le fond : un dégradé propre à la diapositive, puis assombri.
         check(QStringLiteral("fond « Dégradé »"), uiClick(uiItem(QStringLiteral("backgroundGradientButton")))

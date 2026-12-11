@@ -56,6 +56,9 @@ Panel {
         const flags = []
         if (Live.rehearsal)
             return flags
+        // Retouches faites depuis l'envoi : elles ne sont pas à l'antenne.
+        if (Live.programPending)
+            flags.push({ label: qsTr("RETOUCHES EN ATTENTE"), tone: Theme.selection })
         // Au programme, mais pas projeté : la raison, à côté de l'étiquette.
         if (Air.program === "program")
             flags.push({ label: Air.programNote.toUpperCase(), tone: Air.room === "lost" ? Theme.error : Theme.warn })

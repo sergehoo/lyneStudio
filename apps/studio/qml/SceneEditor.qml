@@ -5,10 +5,28 @@ import Lyne.Backend
 // La scène : la diapositive choisie, en grand, où chaque objet se saisit à la
 // souris. Glisser un objet le déplace ; glisser sa poignée (en bas à droite)
 // le redimensionne. La retouche est enregistrée au relâchement, et annulable.
-// Le direct n'est pas touché : la sortie ne change qu'avec ce qui est
-// enregistré, comme pour toute retouche dans l'inspecteur.
+// Suppr (ou ⌫) retire l'objet choisi, ⌘D le duplique — les flèches restent à
+// « Suivant » et « Précédent ».
+// Le direct n'est pas touché : une retouche de la diapositive au programme reste
+// hors antenne jusqu'à « Appliquer au direct ».
 Item {
     id: root
+
+    Keys.onPressed: (event) => {
+        const chosen = RegieView.selectedObjectId
+        if (chosen.length === 0 || root.item < 0 || root.slide < 0)
+            return
+        if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+            if (Studio.removeObject(root.item, root.slide, chosen))
+                RegieView.selectedObjectId = ""
+            event.accepted = true
+        } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)) {
+            const copy = Studio.duplicateObject(root.item, root.slide, chosen)
+            if (copy.length > 0)
+                RegieView.selectedObjectId = copy
+            event.accepted = true
+        }
+    }
 
     property int item: -1
     property int slide: -1
@@ -40,7 +58,12 @@ Item {
         }
 
         // Un clic dans le vide ne choisit rien.
-        TapHandler { onTapped: RegieView.selectedObjectId = "" }
+        TapHandler {
+            onTapped: {
+                RegieView.selectedObjectId = ""
+                root.forceActiveFocus()
+            }
+        }
 
         Repeater {
             model: root.objects
@@ -85,6 +108,7 @@ Item {
 
                     onPressed: (mouse) => {
                         RegieView.selectedObjectId = frame.modelData.id
+                        root.forceActiveFocus()   // Suppr et ⌘D s'adressent maintenant à la scène
                         const point = mapToItem(canvas, mouse.x, mouse.y)
                         startX = point.x
                         startY = point.y
@@ -147,7 +171,8 @@ Item {
                 Rectangle {
                     visible: frame.chosen
                     x: 0
-                    y: -18
+                    // Au ras du haut de la scène, l'étiquette passe à l'intérieur du cadre pour ne rien recouvrir.
+                    y: frame.y < 20 ? 2 : -18
                     width: tag.implicitWidth + 10
                     height: 16
                     radius: 3
@@ -157,7 +182,8 @@ Item {
                         id: tag
                         anchors.centerIn: parent
                         text: frame.modelData.type === "text" ? qsTr("Texte") : (frame.modelData.type === "shape" ? qsTr("Forme")
-                              : (frame.modelData.type === "image" ? qsTr("Image") : qsTr("Compte à rebours")))
+                              : (frame.modelData.type === "image" ? qsTr("Image")
+                              : (frame.modelData.type === "video" ? qsTr("Vidéo") : qsTr("Compte à rebours"))))
                         color: "white"
                         font.pixelSize: 10
                         font.weight: Font.DemiBold

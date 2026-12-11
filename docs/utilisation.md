@@ -122,15 +122,26 @@ Lyne ne fournit aucun texte biblique. L'onglet Bible de la bibliothèque liste l
 
 ## Composer une diapositive : la scène et les fonds
 
-**La scène.** Dans la zone Édition, sélectionnez une diapositive puis **Scène** : elle s'affiche en grand, et chaque objet (texte, forme, image) se saisit à la souris.
+**La scène.** Dans la zone Édition, sélectionnez une diapositive puis **Scène** : elle s'affiche en grand, et chaque objet (texte, forme, image, vidéo) se saisit à la souris.
 
 - **Glisser** un objet le déplace ; **glisser sa poignée** (coin bas-droit) le redimensionne. La retouche est enregistrée au relâchement.
-- L'objet saisi est celui que détaille l'inspecteur : texte, police, taille, couleur, alignement, opacité, mouvement, lisibilité, et l'ordre des calques (▲ ▼).
-- « + Texte » et « + Forme » ajoutent un objet ; une **image** se pose depuis l'onglet Médias (« Poser sur la diapositive »).
+- **Suppr** (ou ⌫) retire l'objet choisi, **⌘D** le duplique (la copie, légèrement décalée, se place juste devant). Les flèches restent à « Suivant » et « Précédent ».
+- L'objet saisi est celui que détaille l'inspecteur : texte, police, taille, couleur, alignement, opacité, cadrage (image et vidéo), boucle (vidéo), mouvement, lisibilité, l'ordre des calques (▲ ▼), « Dupliquer » et « Supprimer ».
+- « + Texte » et « + Forme » ajoutent un objet ; une **image** ou une **vidéo** se pose depuis l'onglet Médias (« Poser sur la diapositive »).
+- **Une vidéo par diapositive** : le direct n'a qu'un lecteur. Une diapositive qui a déjà un fond vidéo ou son, ou une vidéo posée, refuse la seconde et dit pourquoi. Dans la régie, une vidéo posée se montre par son image fixe et sa durée ; elle ne joue qu'à l'antenne.
 - « Zones » affiche les zones de sécurité ; « Vignettes » revient à la vue d'ensemble.
 - Tout se rattrape avec **Annuler** (cent dernières modifications), et dupliquer une diapositive garde ses objets.
 
-L'antenne n'est pas perturbée : une diapositive en cours de retouche ne change à l'écran que lorsqu'une retouche est enregistrée, et la lecture d'une vidéo continue pendant qu'on édite autre chose.
+**Retoucher la diapositive au programme.** Une retouche — dans la scène, l'inspecteur ou les fonds — reste **hors antenne** : la sortie garde la version envoyée.
+
+- Dès que vous regardez la diapositive au programme, une bande le rappelle dans la zone Édition. Après une retouche, le cadre de sortie porte *RETOUCHES EN ATTENTE*.
+- **Appliquer au direct** (bande de la zone Édition, ou menu Présentation) envoie les retouches sans relancer la diapositive : un compte à rebours continue, une vidéo ne repart pas du début si son média n'a pas changé.
+- Un nouvel **Envoyer en direct** de la même diapositive les applique aussi, en la relançant.
+- Annuler la retouche fait disparaître l'attente.
+
+Les retouches des autres diapositives ne touchent jamais l'antenne, et la lecture d'une vidéo continue pendant qu'on édite autre chose.
+
+**Après une panne.** Chaque modification est écrite sur le poste au moment où elle est faite. Si Lyne Studio s'arrête brutalement (plantage, coupure), le service se rouvre au redémarrage avec ses dernières modifications, et la reprise du direct est proposée sans rien envoyer à l'écran.
 
 **Les fonds.** Dans l'inspecteur, « Fond de la diapositive » :
 

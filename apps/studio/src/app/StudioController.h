@@ -120,6 +120,10 @@ public:
     // Objets d'une diapositive. Une valeur absente (undefined) rend le réglage au thème.
     Q_INVOKABLE QString addObject(int item, int slide, const QString &type, const QString &mediaId = {});
     Q_INVOKABLE bool removeObject(int item, int slide, const QString &objectId);
+    // Copie de l'objet, légèrement décalée, juste devant lui. Renvoie l'identifiant de la copie.
+    Q_INVOKABLE QString duplicateObject(int item, int slide, const QString &objectId);
+    // La diapositive lit-elle déjà un média (fond vidéo ou son, objet vidéo) ? Le direct n'en lit qu'un.
+    Q_INVOKABLE bool slideHasPlayableMedia(int item, int slide) const;
     Q_INVOKABLE bool updateObject(int item, int slide, const QString &objectId, const QVariantMap &changes);
     Q_INVOKABLE bool reorderObject(int item, int slide, const QString &objectId, int delta);
     // Fond propre à une diapositive : { type: "theme" } | { type: "color", color } | { type: "gradient", from, to, direction }

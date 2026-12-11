@@ -44,6 +44,9 @@ QVariantMap safety(const QString &title, const QString &body, const QJsonObject 
 
 // Identifiant du média vidéo ou audio porté par le fond, s'il y en a un.
 QString playableMediaId(const QVariantMap &resolved);
+// Le média que lit la diapositive — fond vidéo ou son, sinon son objet vidéo : { mediaId, missing, loop? }.
+// Le direct n'a qu'un lecteur : une diapositive lit au plus un média.
+QVariantMap playableMedia(const QVariantMap &resolved);
 
 } // namespace SlideResolver
 

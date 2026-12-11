@@ -237,6 +237,7 @@ ApplicationWindow {
             MenuItem { text: qsTr("Diapositive précédente"); enabled: Live.hasPrevious; onTriggered: Live.previous() }
             MenuItem { text: qsTr("Diapositive suivante"); enabled: Live.hasNext; onTriggered: Live.next() }
             MenuItem { text: qsTr("Envoyer la sélection en direct"); enabled: Live.selectedItem >= 0; onTriggered: Live.sendSelectionLive() }
+            MenuItem { text: qsTr("Appliquer les retouches au direct"); enabled: Live.programPending; onTriggered: Live.applyProgramEdits() }
             MenuItem { text: qsTr("Mode répétition"); checkable: true; checked: Live.rehearsal; enabled: Live.serviceOpen; onTriggered: Live.rehearsal = !Live.rehearsal }
             MenuSeparator { }
             MenuItem { text: qsTr("Écran noir"); checkable: true; checked: Live.black; onTriggered: Live.toggleBlack() }

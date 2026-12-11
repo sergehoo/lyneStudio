@@ -84,9 +84,10 @@ Les diapositives d'un chant ou d'un passage sont **copiées** dans le service à
 | `text` | `role` (`title`, `body`, `caption`), `text` |
 | `countdown` | `role`, `seconds` |
 | `image` | `mediaId`, `fit` (`contain` par défaut, ou `cover`) |
+| `video` | `mediaId`, `fit` (`contain` par défaut, ou `cover`), `loop` (vrai par défaut). Une seule par diapositive, et pas à côté d'un fond vidéo ou son : le direct n'a qu'un lecteur |
 | `shape` | `color`, `radius` |
 
-Lyne Studio crée des objets `text` et `shape` (inspecteur ou scène), et des objets `image` depuis l'onglet Médias (« Poser sur la diapositive »). Une vidéo ne se pose pas comme objet : elle s'utilise en fond.
+Lyne Studio crée des objets `text` et `shape` (inspecteur ou scène), et des objets `image` et `video` depuis l'onglet Médias (« Poser sur la diapositive »).
 
 Champs facultatifs communs :
 

@@ -118,8 +118,13 @@ STATUS_MAIN=$?
 # --- Arrêt puis redémarrage réels du programme -------------------------------------
 RESTART="$OUT/redemarrage"
 mkdir -p "$RESTART"
+# La préparation se termine par un arrêt brutal (le programme se tue, comme en cas de panne) : son
+# code de sortie est donc celui d'un processus tué ; on juge la phase sur son propre compte rendu.
 "$APP" --selftest "$RESTART" --selftest-samples "$SAMPLES" --selftest-phase prepare > "$RESTART/prepare.log" 2>&1
 STATUS_PREPARE=$?
+if grep -q "ARRÊT BRUTAL" "$RESTART/prepare.log"; then
+    if grep -qE "essais, 0 échec" "$RESTART/prepare.log"; then STATUS_PREPARE=0; else STATUS_PREPARE=1; fi
+fi
 "$APP" --selftest "$RESTART" --selftest-phase reopen > "$RESTART/reopen.log" 2>&1
 STATUS_REOPEN=$?
 

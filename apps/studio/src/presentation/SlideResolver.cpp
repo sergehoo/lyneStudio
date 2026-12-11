@@ -205,7 +205,7 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
         if (explicitGeometry) {
             placement.rect = QRectF(object.value(QStringLiteral("x")).toDouble(), object.value(QStringLiteral("y")).toDouble(),
                                     object.value(QStringLiteral("w")).toDouble(), object.value(QStringLiteral("h")).toDouble());
-        } else if (type == QLatin1String("image") || type == QLatin1String("shape")) {
+        } else if (type == QLatin1String("image") || type == QLatin1String("video") || type == QLatin1String("shape")) {
             placement.rect = QRectF(0.25, 0.25, 0.5, 0.5);
         }
         resolved.insert(QStringLiteral("x"), placement.rect.x());
@@ -267,6 +267,20 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
             resolved.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
             resolved.insert(QStringLiteral("missing"), !found);
             resolved.insert(QStringLiteral("fit"), object.value(QStringLiteral("fit")).toString(QStringLiteral("contain")));
+            if (!found)
+                missing.append(asset.name.isEmpty() ? mediaId : asset.name);
+        } else if (type == QLatin1String("video")) {
+            // Une vidéo posée sur la diapositive : lue par le lecteur du direct, comme un fond vidéo.
+            const QString mediaId = object.value(QStringLiteral("mediaId")).toString();
+            const MediaAsset asset = lookup ? lookup(mediaId) : MediaAsset();
+            const bool found = !asset.id.isEmpty() && asset.exists();
+            resolved.insert(QStringLiteral("mediaId"), mediaId);
+            resolved.insert(QStringLiteral("mediaName"), asset.name);
+            resolved.insert(QStringLiteral("durationMs"), asset.durationMs);
+            resolved.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
+            resolved.insert(QStringLiteral("missing"), !found);
+            resolved.insert(QStringLiteral("fit"), object.value(QStringLiteral("fit")).toString(QStringLiteral("contain")));
+            resolved.insert(QStringLiteral("loop"), object.value(QStringLiteral("loop")).toBool(true));
             if (!found)
                 missing.append(asset.name.isEmpty() ? mediaId : asset.name);
         } else if (type == QLatin1String("shape")) {
@@ -353,8 +367,34 @@ QVariantMap safety(const QString &title, const QString &body, const QJsonObject 
     return resolve(slide, style);
 }
 
+QVariantMap playableMedia(const QVariantMap &resolved)
+{
+    const QVariantMap background = resolved.value(QStringLiteral("background")).toMap();
+    const QString kind = background.value(QStringLiteral("kind")).toString();
+    if (kind == QLatin1String("video") || kind == QLatin1String("audio")) {
+        QVariantMap media { { QStringLiteral("mediaId"), background.value(QStringLiteral("mediaId")) },
+                            { QStringLiteral("missing"), background.value(QStringLiteral("missing")).toBool() } };
+        if (background.contains(QStringLiteral("loop")))
+            media.insert(QStringLiteral("loop"), background.value(QStringLiteral("loop")).toBool());
+        return media;
+    }
+    const QVariantList objects = resolved.value(QStringLiteral("objects")).toList();
+    for (const QVariant &value : objects) {
+        const QVariantMap object = value.toMap();
+        if (object.value(QStringLiteral("type")).toString() == QLatin1String("video")) {
+            return { { QStringLiteral("mediaId"), object.value(QStringLiteral("mediaId")) },
+                     { QStringLiteral("missing"), object.value(QStringLiteral("missing")).toBool() },
+                     { QStringLiteral("loop"), object.value(QStringLiteral("loop")).toBool() } };
+        }
+    }
+    return {};
+}
+
 QString playableMediaId(const QVariantMap &resolved)
 {
+    const QString fromObject = playableMedia(resolved).value(QStringLiteral("mediaId")).toString();
+    if (!fromObject.isEmpty())
+        return fromObject;
     const QVariantMap background = resolved.value(QStringLiteral("background")).toMap();
     const QString kind = background.value(QStringLiteral("kind")).toString();
     if (kind == QLatin1String("video") || kind == QLatin1String("audio"))

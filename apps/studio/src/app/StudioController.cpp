@@ -841,6 +841,19 @@ QString StudioController::addObject(int item, int slide, const QString &type, co
         }
         object = { { QStringLiteral("id"), newId() }, { QStringLiteral("type"), QStringLiteral("image") },
                    { QStringLiteral("mediaId"), mediaId }, { QStringLiteral("fit"), QStringLiteral("contain") } };
+    } else if (type == QLatin1String("video")) {
+        if (m_library->mediaAsset(mediaId).kind != QLatin1String("video")) {
+            report(false, tr("Choisissez une vidéo de la bibliothèque."));
+            return {};
+        }
+        if (slideHasPlayableMedia(item, slide)) {
+            report(false, tr("Cette diapositive lit déjà un média (fond vidéo ou son, ou autre vidéo) : le direct n'a qu'un lecteur. "
+                             "Retirez-le d'abord, ou posez la vidéo sur une autre diapositive."));
+            return {};
+        }
+        object = { { QStringLiteral("id"), newId() }, { QStringLiteral("type"), QStringLiteral("video") },
+                   { QStringLiteral("mediaId"), mediaId }, { QStringLiteral("fit"), QStringLiteral("contain") },
+                   { QStringLiteral("loop"), true } };
     } else {
         report(false, tr("Type d'objet inconnu : %1").arg(type));
         return {};
@@ -868,6 +881,56 @@ bool StudioController::removeObject(int item, int slide, const QString &objectId
         }
     }
     return report(false, tr("Objet introuvable sur cette diapositive."));
+}
+
+bool StudioController::slideHasPlayableMedia(int item, int slide) const
+{
+    if (item < 0 || item >= m_document->service().items.size() || slide < 0
+        || slide >= m_document->service().items.at(item).slides.size())
+        return false;
+    const QJsonObject content = m_document->service().items.at(item).slides.at(slide).content;
+    const QJsonObject background = content.value(QStringLiteral("background")).toObject();
+    if (background.value(QStringLiteral("type")).toString() == QLatin1String("media")) {
+        const QString kind = m_library->mediaAsset(background.value(QStringLiteral("mediaId")).toString()).kind;
+        if (kind == QLatin1String("video") || kind == QLatin1String("audio"))
+            return true;
+    }
+    const QJsonArray objects = content.value(QStringLiteral("objects")).toArray();
+    for (const QJsonValue &object : objects) {
+        if (object.toObject().value(QStringLiteral("type")).toString() == QLatin1String("video"))
+            return true;
+    }
+    return false;
+}
+
+QString StudioController::duplicateObject(int item, int slide, const QString &objectId)
+{
+    if (!validSlide(item, slide)) {
+        report(false, tr("Diapositive introuvable."));
+        return {};
+    }
+    QJsonArray objects = objectsOf(item, slide);
+    for (int i = 0; i < objects.size(); ++i) {
+        QJsonObject copy = objects.at(i).toObject();
+        if (copy.value(QStringLiteral("id")).toString() != objectId)
+            continue;
+        if (copy.value(QStringLiteral("type")).toString() == QLatin1String("video")) {
+            report(false, tr("Une vidéo ne se duplique pas sur la même diapositive : le direct n'a qu'un lecteur."));
+            return {};
+        }
+        copy.insert(QStringLiteral("id"), newId());
+        // Décalée pour se voir, sans sortir de l'écran.
+        if (copy.contains(QStringLiteral("x")) && copy.contains(QStringLiteral("w"))) {
+            const double w = copy.value(QStringLiteral("w")).toDouble();
+            const double h = copy.value(QStringLiteral("h")).toDouble();
+            copy.insert(QStringLiteral("x"), qBound(0.0, copy.value(QStringLiteral("x")).toDouble() + 0.03, 1.0 - w));
+            copy.insert(QStringLiteral("y"), qBound(0.0, copy.value(QStringLiteral("y")).toDouble() + 0.03, 1.0 - h));
+        }
+        objects.insert(i + 1, copy);
+        return storeObjects(item, slide, objects, tr("dupliquer un objet")) ? copy.value(QStringLiteral("id")).toString() : QString();
+    }
+    report(false, tr("Objet introuvable sur cette diapositive."));
+    return {};
 }
 
 bool StudioController::updateObject(int item, int slide, const QString &objectId, const QVariantMap &changes)
@@ -930,8 +993,17 @@ bool StudioController::setSlideBackground(int item, int slide, const QVariantMap
                                                       ? QStringLiteral("horizontal") : QStringLiteral("vertical"));
     } else if (type == QLatin1String("media")) {
         const QString mediaId = background.value(QStringLiteral("mediaId")).toString();
-        if (m_library->mediaAsset(mediaId).id.isEmpty())
+        const MediaAsset asset = m_library->mediaAsset(mediaId);
+        if (asset.id.isEmpty())
             return report(false, tr("Média introuvable dans la bibliothèque."));
+        // Un fond qui se lit (vidéo, son) n'a pas sa place à côté d'un objet vidéo : le direct n'a qu'un lecteur.
+        if (asset.kind == QLatin1String("video") || asset.kind == QLatin1String("audio")) {
+            const QJsonArray objects = objectsOf(item, slide);
+            for (const QJsonValue &object : objects) {
+                if (object.toObject().value(QStringLiteral("type")).toString() == QLatin1String("video"))
+                    return report(false, tr("Cette diapositive porte déjà une vidéo : le direct n'a qu'un lecteur. Retirez-la d'abord."));
+            }
+        }
         stored.insert(QStringLiteral("mediaId"), mediaId);
         // Cadrage, opacité, boucle : gardés seulement s'ils sont demandés ; sinon le rendu applique ses habitudes.
         const QString fit = background.value(QStringLiteral("fit")).toString();

@@ -466,16 +466,44 @@ private slots:
         QCOMPARE(m_live->liveItem(), -1);
     }
 
-    void liveSlideFollowsCorrectionsAndSurvivesDeletion()
+    void liveSlideKeepsWhatWasSentUntilEditsAreAppliedAndSurvivesDeletion()
     {
         buildService();
         QVERIFY(m_live->goTo(1, 1));
+        const QString sent = m_live->programSlide().value("plainText").toString();
+        QVERIFY(!m_live->isProgramPending());
+        QVERIFY(!m_live->applyProgramEdits());   // rien à appliquer
 
-        // Corriger une faute dans la diapositive à l'antenne se voit tout de suite.
+        // Corriger la diapositive au programme : la retouche reste hors antenne, et c'est signalé.
         Slide slide = m_document->service().items.at(1).slides.at(1);
         slide.content = SlideBuilder::textSlide("Texte corrigé").content;
         QVERIFY(m_document->updateSlide(1, 1, slide));
+        QCOMPARE(m_live->programSlide().value("plainText").toString(), sent);
+        QCOMPARE(m_live->currentSlide().value("plainText").toString(), sent);
+        QVERIFY(m_live->isProgramPending());
+        // Annuler la retouche : plus rien en attente.
+        QVERIFY(m_document->undo());
+        QVERIFY(!m_live->isProgramPending());
+        QVERIFY(m_document->redo());
+        QVERIFY(m_live->isProgramPending());
+        // « Appliquer au direct » : la retouche passe à l'antenne, sans relancer la diapositive.
+        const qint64 since = m_live->programSince();
+        QVERIFY(m_live->applyProgramEdits());
         QCOMPARE(m_live->programSlide().value("plainText").toString(), QString("Texte corrigé"));
+        QVERIFY(!m_live->isProgramPending());
+        QCOMPARE(m_live->programSince(), since);
+        // Un nouvel envoi applique aussi les retouches.
+        slide.content = SlideBuilder::textSlide("Seconde correction").content;
+        QVERIFY(m_document->updateSlide(1, 1, slide));
+        QVERIFY(m_live->isProgramPending());
+        QVERIFY(m_live->goTo(1, 1));
+        QCOMPARE(m_live->programSlide().value("plainText").toString(), QString("Seconde correction"));
+        QVERIFY(!m_live->isProgramPending());
+        // Retoucher une autre diapositive ne met rien en attente.
+        Slide other = m_document->service().items.at(1).slides.at(0);
+        other.content = SlideBuilder::textSlide("Ailleurs").content;
+        QVERIFY(m_document->updateSlide(1, 0, other));
+        QVERIFY(!m_live->isProgramPending());
 
         // Réorganiser le déroulé ne perd pas la position.
         QVERIFY(m_document->moveItem(1, 4));

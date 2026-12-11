@@ -50,6 +50,9 @@ class LiveSession : public QObject
     Q_PROPERTY(QVariantMap safetySlide READ safetySlide NOTIFY changed)
     Q_PROPERTY(qint64 programSince READ programSince NOTIFY changed)
     Q_PROPERTY(QStringList programWarnings READ programWarnings NOTIFY changed)
+    // La diapositive au programme a été retouchée depuis son envoi : les retouches restent hors antenne
+    // jusqu'à « Appliquer au direct » ou un nouvel « Envoyer en direct ».
+    Q_PROPERTY(bool programPending READ isProgramPending NOTIFY changed)
 
     Q_PROPERTY(bool rehearsal READ isRehearsal WRITE setRehearsal NOTIFY changed)
     Q_PROPERTY(bool black READ isBlack NOTIFY changed)
@@ -95,6 +98,7 @@ public:
     QVariantMap safetySlide() const;
     qint64 programSince() const { return m_programSince; }
     QStringList programWarnings() const;
+    bool isProgramPending() const { return m_programPending; }
 
     bool isRehearsal() const { return m_rehearsal; }
     bool isBlack() const { return m_black; }
@@ -123,6 +127,9 @@ public:
     QVariantList previewSlides(const ServiceItem &item) const;
     Q_INVOKABLE bool sendSelectionLive();           // « Envoyer en direct »
     Q_INVOKABLE bool resume();                      // reprendre là où le direct s'est arrêté
+    // Envoie à l'antenne les retouches faites sur la diapositive au programme, sans la relancer : le
+    // compte à rebours continue, la vidéo ne repart pas du début si son média n'a pas changé.
+    Q_INVOKABLE bool applyProgramEdits();
     Q_INVOKABLE void dismissResume();
 
     // --- Sécurités d'affichage -------------------------------------------------------
@@ -199,6 +206,7 @@ private:
     qint64 m_programSince = 0;
     int m_revision = 0;
     bool m_rehearsal = false;
+    bool m_programPending = false;
     bool m_black = false;
     bool m_safety = false;
     bool m_textCleared = false;

@@ -123,6 +123,7 @@ private:
     void stepStageDisplay();
     void stepVideo();
     void stepOutputFrame();
+    void stepEditorMatchesOutput();
     void stepAnimatedTitle();
     void stepMissingMedia();
     void stepUnsupportedMedia();

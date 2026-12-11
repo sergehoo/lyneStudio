@@ -171,9 +171,60 @@ Panel {
                 visible: root.height >= 300
                 height: 32
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("Clic : sélectionner · Double-clic : envoyer en direct")
+                text: root.scene ? qsTr("Glisser : déplacer · Poignée : redimensionner · Suppr : retirer · ⌘D : dupliquer")
+                                 : qsTr("Clic : sélectionner · Double-clic : envoyer en direct")
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSmall
+            }
+        }
+
+        // La diapositive au programme se retouche HORS ANTENNE : la sortie garde la version envoyée
+        // jusqu'à « Appliquer au direct » (ou un nouvel envoi). Rappelé ici dès qu'on la regarde.
+        Rectangle {
+            objectName: "programEditStrip"
+            readonly property bool onProgramSlide: Live.onAir && !Live.rehearsal && Live.selectedItem === Live.liveItem
+                                                   && Live.selectedSlide === Live.liveSlide
+            visible: onProgramSlide || (Live.programPending && Live.selectedItem === Live.liveItem)
+            Layout.fillWidth: true
+            implicitHeight: stripRow.implicitHeight + 10
+            radius: Theme.radius
+            color: Qt.rgba(Theme.selection.r, Theme.selection.g, Theme.selection.b, Live.programPending ? 0.22 : 0.10)
+            border.width: 1
+            border.color: Live.programPending ? Theme.selection : Theme.border
+
+            RowLayout {
+                id: stripRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 10
+                anchors.rightMargin: 5
+                spacing: 8
+
+                FullText {
+                    objectName: "programEditNote"
+                    Layout.fillWidth: true
+                    text: Live.programPending
+                          ? qsTr("Retouches hors antenne : la sortie garde la version envoyée de « %1 ».").arg(Live.liveSlideLabel || Live.liveItemTitle)
+                          : qsTr("Diapositive au programme : vos retouches resteront hors antenne jusqu'à « Appliquer au direct ».")
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSmall
+                    font.weight: Live.programPending ? Font.DemiBold : Font.Normal
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                }
+
+                LButton {
+                    objectName: "applyEditsButton"
+                    text: qsTr("Appliquer au direct")
+                    implicitHeight: 28
+                    primary: Live.programPending
+                    accent: Theme.selection
+                    hint: qsTr("Envoie les retouches à l'antenne sans relancer la diapositive : un compte à rebours continue, une vidéo ne repart pas du début")
+                    enabled: Live.programPending
+                    disabledReason: qsTr("Aucune retouche en attente : la sortie montre déjà cette version")
+                    onClicked: Live.applyProgramEdits()
+                }
             }
         }
 
@@ -231,6 +282,7 @@ Panel {
                                                 : (cell.next ? Theme.preview : (cell.selected ? Theme.selection : Theme.border))
 
                         SlideView {
+                            objectName: "slideThumbView"
                             anchors.fill: parent
                             anchors.margins: 3
                             slide: cell.slide

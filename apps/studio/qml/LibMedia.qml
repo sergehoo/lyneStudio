@@ -217,14 +217,18 @@ Item {
                 objectName: "mediaAsObjectButton"
                 Layout.fillWidth: true
                 text: qsTr("Poser sur la diapositive")
-                hint: qsTr("Ajoute cette image comme objet de la diapositive sélectionnée : elle se déplace et se redimensionne dans la scène")
-                enabled: root.selectedId.length > 0 && root.selected.missing !== true && root.selected.kind === "image"
-                         && Live.selectedItem >= 0 && Live.selectedSlide >= 0
+                hint: qsTr("Ajoute cette image ou cette vidéo comme objet de la diapositive sélectionnée : elle se déplace et se redimensionne dans la scène")
+                readonly property bool videoTaken: (Live.revision, root.selected.kind === "video" && Live.selectedItem >= 0 && Live.selectedSlide >= 0
+                                                    && Studio.slideHasPlayableMedia(Live.selectedItem, Live.selectedSlide))
+                enabled: root.selectedId.length > 0 && root.selected.missing !== true
+                         && (root.selected.kind === "image" || root.selected.kind === "video")
+                         && Live.selectedItem >= 0 && Live.selectedSlide >= 0 && !videoTaken
                 disabledReason: root.selectedId.length === 0 ? qsTr("Sélectionnez un média")
                               : (root.selected.missing === true ? qsTr("Le fichier de ce média est introuvable")
-                              : (root.selected.kind !== "image" ? qsTr("Seule une image se pose comme objet ; une vidéo s'utilise en fond de diapositive")
-                                                                : qsTr("Sélectionnez une diapositive dans le déroulé")))
-                onClicked: RegieView.selectedObjectId = Studio.addObject(Live.selectedItem, Live.selectedSlide, "image", root.selectedId)
+                              : (root.selected.kind === "audio" ? qsTr("Un son ne se pose pas sur la diapositive : utilisez-le en fond")
+                              : (Live.selectedItem < 0 || Live.selectedSlide < 0 ? qsTr("Sélectionnez une diapositive dans le déroulé")
+                              : qsTr("Cette diapositive lit déjà un média (fond vidéo ou son, ou autre vidéo) : le direct n'a qu'un lecteur"))))
+                onClicked: RegieView.selectedObjectId = Studio.addObject(Live.selectedItem, Live.selectedSlide, root.selected.kind, root.selectedId)
             }
 
             RowLayout {

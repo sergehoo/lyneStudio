@@ -351,6 +351,67 @@ Item {
                         asynchronous: true
                     }
 
+                    // Objet vidéo : à l'antenne (et sur le moniteur du programme), l'image du lecteur du direct ;
+                    // ailleurs, son image fixe et sa durée — jamais une lecture qui n'a pas lieu.
+                    Loader {
+                        anchors.fill: parent
+                        active: holder.modelData.type === "video" && !root.hideMedia
+                        sourceComponent: Item {
+                            readonly property var media: holder.modelData
+                            readonly property bool playsHere: root.showVideo && !media.missing
+
+                            VideoOutput {
+                                id: objectVideo
+                                anchors.fill: parent
+                                visible: parent.playsHere
+                                fillMode: parent.media.fit === "cover" ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
+                                Component.onCompleted: if (parent.playsHere) MediaEngine.attachSink(objectVideo.videoSink)
+                                Component.onDestruction: MediaEngine.detachSink(objectVideo.videoSink)
+                            }
+
+                            Image {
+                                id: objectPoster
+                                anchors.fill: parent
+                                readonly property bool wanted: !parent.playsHere && root.operatorView && (parent.media.source || "").length > 0
+                                visible: wanted && status === Image.Ready
+                                source: wanted ? "image://poster/" + encodeURIComponent(parent.media.source) : ""
+                                fillMode: parent.media.fit === "cover" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: true
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: !parent.playsHere && root.operatorView && !objectPoster.visible
+                                color: "#1d222b"
+                                border.width: 3
+                                border.color: parent.media.missing ? "#ff5d5d" : "#55ffffff"
+                            }
+
+                            Rectangle {
+                                visible: !parent.playsHere && root.operatorView
+                                x: 24
+                                y: parent.height - height - 24
+                                width: objectTag.implicitWidth + 44
+                                height: objectTag.implicitHeight + 24
+                                radius: 14
+                                color: "#d90e1013"
+
+                                Text {
+                                    id: objectTag
+                                    anchors.centerIn: parent
+                                    readonly property int seconds: Math.round((holder.modelData.durationMs || 0) / 1000)
+                                    text: holder.modelData.missing ? qsTr("Vidéo introuvable : %1").arg(holder.modelData.mediaName || "")
+                                                                   : qsTr("Vidéo") + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":"
+                                                                                       + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
+                                    color: holder.modelData.missing ? "#ff8a8a" : "#eceef2"
+                                    font.pixelSize: 48
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                    }
+
                     // Fond de lisibilité : un aplat sombre juste derrière le texte, à ses dimensions.
                     Rectangle {
                         readonly property real pad: holder.modelData.scrimPadding || 0

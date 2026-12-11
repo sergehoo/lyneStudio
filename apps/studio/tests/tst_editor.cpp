@@ -147,26 +147,99 @@ private slots:
         QCOMPARE(engine.source(), QUrl::fromLocalFile(m_library->mediaAsset(m_video).path));
         QVERIFY(engine.isLooping());
 
-        // Retoucher la diapositive en direct (texte, objet, assombrissement) ne recharge pas le média.
+        // Retoucher la diapositive au programme (texte, objet, assombrissement, boucle) : rien ne bouge à
+        // l'antenne, et le média n'est pas rechargé.
         QSignalSpy reloaded(&engine, &MediaEngine::sourceChanged);
         const QString text = m_studio->addObject(0, 0, "text");
         QVERIFY(m_studio->updateObject(0, 0, text, { { "x", 0.2 }, { "y", 0.2 }, { "w", 0.4 }, { "h", 0.2 } }));
         QVERIFY(m_studio->setBackgroundOption(0, 0, "dim", 0.3));
         QVERIFY(m_studio->setBackgroundOption(0, 0, "fit", "contain"));
-        QCOMPARE(reloaded.count(), 0);
-        QCOMPARE(m_live->programSlide().value("background").toMap().value("dim").toDouble(), 0.3);   // l'antenne suit la retouche
-
-        // La boucle, elle, s'applique tout de suite, sans recharger.
         QVERIFY(m_studio->setBackgroundOption(0, 0, "loop", false));
+        QCOMPARE(reloaded.count(), 0);
+        QVERIFY(m_live->isProgramPending());
+        QCOMPARE(m_live->programSlide().value("background").toMap().value("dim").toDouble(), 0.0);   // l'antenne garde ce qui a été envoyé
+        QVERIFY(engine.isLooping());
+
+        // « Appliquer au direct » : tout passe d'un coup, la vidéo continue sans être rechargée.
+        QVERIFY(m_live->applyProgramEdits());
+        QCOMPARE(m_live->programSlide().value("background").toMap().value("dim").toDouble(), 0.3);
+        QCOMPARE(m_live->programSlide().value("background").toMap().value("fit").toString(), QString("contain"));
         QVERIFY(!engine.isLooping());
+        QCOMPARE(reloaded.count(), 0);
+        // Annuler la boucle coupée, puis appliquer : elle revient, toujours sans recharger.
         QVERIFY(m_studio->undo());
+        QVERIFY(m_live->applyProgramEdits());
         QVERIFY(engine.isLooping());
         QCOMPARE(reloaded.count(), 0);
 
-        // Changer de média de fond, en revanche, charge le nouveau.
+        // Changer de média de fond, une fois appliqué, charge le nouveau.
         QVERIFY(m_studio->setSlideBackground(0, 0, { { "type", "color" }, { "color", "#000000" } }));
+        QCOMPARE(engine.source(), QUrl::fromLocalFile(m_library->mediaAsset(m_video).path));
+        QVERIFY(m_live->applyProgramEdits());
         QVERIFY(engine.source().isEmpty());
         m_live->setMediaEngine(nullptr);
+    }
+
+    void aVideoIsPlacedOnTheSlideOnePerSlide()
+    {
+        // Une vidéo posée comme objet : c'est elle que lit le direct.
+        const QString video = m_studio->addObject(0, 0, "video", m_video);
+        QVERIFY(!video.isEmpty());
+        QVERIFY(m_studio->slideHasPlayableMedia(0, 0));
+        QVariantMap resolved = m_live->resolvedSlide(0, 0);
+        QVariantMap object;
+        for (const QVariant &value : resolved.value("objects").toList()) {
+            if (value.toMap().value("id").toString() == video)
+                object = value.toMap();
+        }
+        QCOMPARE(object.value("type").toString(), QString("video"));
+        QVERIFY(!object.value("source").toString().isEmpty());
+        QVERIFY(object.value("loop").toBool());
+        QCOMPARE(SlideResolver::playableMediaId(resolved), m_video);
+        QCOMPARE(SlideResolver::playableMedia(resolved).value("loop").toBool(), true);
+
+        // Le direct n'a qu'un lecteur : une seconde vidéo, ou un fond vidéo, sont refusés avec la raison.
+        QVERIFY(m_studio->addObject(0, 0, "video", m_video).isEmpty());
+        QVERIFY(!m_studio->setSlideBackground(0, 0, { { "type", "media" }, { "mediaId", m_video } }));
+        QVERIFY(m_studio->setSlideBackground(0, 0, { { "type", "media" }, { "mediaId", m_image } }));   // une image, oui
+        QVERIFY(m_studio->duplicateObject(0, 0, video).isEmpty());
+        QVERIFY(m_studio->addObject(0, 0, "video", m_image).isEmpty());                                 // pas une vidéo
+
+        // À l'antenne, le lecteur charge la vidéo de l'objet, avec son réglage de boucle.
+        MediaEngine engine;
+        engine.setMuted(true);
+        m_live->setMediaEngine(&engine);
+        QVERIFY(m_live->goTo(0, 0));
+        QCOMPARE(engine.source(), QUrl::fromLocalFile(m_library->mediaAsset(m_video).path));
+        QVERIFY(engine.isLooping());
+        m_live->setMediaEngine(nullptr);
+
+        // Retirée, la diapositive peut de nouveau recevoir une vidéo.
+        QVERIFY(m_studio->removeObject(0, 0, video));
+        QVERIFY(!m_studio->slideHasPlayableMedia(0, 0));
+        QVERIFY(!m_studio->addObject(0, 0, "video", m_video).isEmpty());
+    }
+
+    void anObjectIsDuplicatedJustInFrontAndShifted()
+    {
+        const QString shape = m_studio->addObject(0, 0, "shape");
+        QVERIFY(m_studio->updateObject(0, 0, shape, { { "x", 0.9 }, { "y", 0.1 }, { "w", 0.1 }, { "h", 0.2 } }));
+        const int count = int(m_document->service().items.at(0).slides.at(0).content.value("objects").toArray().size());
+        const QString copy = m_studio->duplicateObject(0, 0, shape);
+        QVERIFY(!copy.isEmpty() && copy != shape);
+        const QJsonArray objects = m_document->service().items.at(0).slides.at(0).content.value("objects").toArray();
+        QCOMPARE(objects.size(), count + 1);
+        int at = -1;
+        for (int i = 0; i < objects.size(); ++i) {
+            if (objects.at(i).toObject().value("id").toString() == copy)
+                at = i;
+        }
+        QCOMPARE(objects.at(at - 1).toObject().value("id").toString(), shape);       // juste devant l'original
+        QCOMPARE(objects.at(at).toObject().value("x").toDouble(), 0.9);              // déjà au bord : reste dans l'écran
+        QCOMPARE(objects.at(at).toObject().value("y").toDouble(), 0.13);
+        QVERIFY(m_studio->undo());
+        QCOMPARE(m_document->service().items.at(0).slides.at(0).content.value("objects").toArray().size(), count);
+        QVERIFY(m_studio->duplicateObject(0, 0, "inconnu").isEmpty());
     }
 
     void objectsAreAddedPlacedResizedOrderedAndEverythingUndoes()
