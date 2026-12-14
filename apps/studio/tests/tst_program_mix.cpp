@@ -1,0 +1,86 @@
+// Le programme en canaux (M1) : chaque canal s'affiche et s'efface seul, les gestes du direct gardent leurs règles,
+// et le format garde ce qu'il ne connaît pas encore.
+
+#include "presentation/ProgramMix.h"
+
+#include <QJsonArray>
+#include <QtTest>
+
+using namespace lyne;
+
+class ProgramMixTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void byDefaultEverythingOrdinaryIsShown()
+    {
+        const ProgramMix mix;
+        QCOMPARE(Mix::channels(), QStringList({ "background", "content", "announcements", "safety", "black" }));
+        QVERIFY(Mix::isShown(mix, "background") && Mix::isShown(mix, "content"));
+        QVERIFY(!Mix::isShown(mix, "announcements") && !Mix::isShown(mix, "safety") && !Mix::isShown(mix, "black"));
+        QVERIFY(Mix::summary(mix).isEmpty());
+        QCOMPARE(mix.background.mode, QString("slide"));
+    }
+
+    void eachChannelMovesAloneAndAnUnknownNameChangesNothing()
+    {
+        for (const QString &channel : Mix::channels()) {
+            const ProgramMix base;
+            const bool was = Mix::isShown(base, channel);
+            const ProgramMix toggled = Mix::withChannel(base, channel, !was);
+            QCOMPARE(Mix::isShown(toggled, channel), !was);
+            for (const QString &other : Mix::channels()) {
+                if (other != channel)
+                    QVERIFY2(Mix::isShown(toggled, other) == Mix::isShown(base, other), qPrintable(channel + " → " + other));
+            }
+        }
+        QVERIFY(Mix::withChannel(ProgramMix(), "inconnu", true) == ProgramMix());
+        QVERIFY(!Mix::isChannel("inconnu") && Mix::isChannel("black"));
+    }
+
+    void clearAllEmptiesTheOutputAndLiftsTheSafeties()
+    {
+        ProgramMix mix;
+        mix.black = mix.safety = mix.overlay.announcements = true;
+        mix = Mix::clearedAll(mix);
+        QVERIFY(mix.content.cleared && mix.background.cleared);
+        QVERIFY(!mix.overlay.announcements && !mix.safety && !mix.black);
+        QCOMPARE(Mix::summary(mix), QStringList({ "texte effacé", "média effacé" }));
+    }
+
+    void liveGesturesKeepTheirRules()
+    {
+        ProgramMix mix = Mix::clearedAll(ProgramMix());
+        mix.black = true;
+        // Une autre diapositive réaffiche le texte, rien d'autre.
+        const ProgramMix nextSlide = Mix::after(mix, Mix::Event::SlideChanged);
+        QVERIFY(!nextSlide.content.cleared && nextSlide.background.cleared && nextSlide.black);
+        // Un nouvel envoi réaffiche le média, rien d'autre.
+        const ProgramMix applied = Mix::after(mix, Mix::Event::ProgramApplied);
+        QVERIFY(!applied.background.cleared && applied.content.cleared && applied.black);
+        // Un autre service repart de zéro.
+        QVERIFY(Mix::after(mix, Mix::Event::ServiceOpened) == ProgramMix());
+    }
+
+    void theFormatRoundTripsAndKeepsWhatItDoesNotKnow()
+    {
+        ProgramMix mix;
+        mix.black = true;
+        mix.content.cleared = true;
+        mix.overlay.announcements = true;
+        QJsonObject json = mix.toJson();
+        // Une version plus récente aura d'autres canaux : ils traversent sans être perdus.
+        json.insert("pips", QJsonArray { QJsonObject { { "id", "pip-1" }, { "sourceId", "camera-2" } } });
+        json.insert("ticker", QJsonObject { { "shown", true }, { "speed", 120 } });
+        const ProgramMix read = ProgramMix::fromJson(json);
+        QVERIFY(read.black && read.content.cleared && read.overlay.announcements && !read.safety);
+        QCOMPARE(read.toJson(), json);
+        // Abîmé ou vide : l'état ordinaire.
+        QVERIFY(ProgramMix::fromJson({}) == ProgramMix());
+        QVERIFY(ProgramMix::fromJson(QJsonObject { { "black", "oui" }, { "content", 3 } }) == ProgramMix());
+    }
+};
+
+QTEST_MAIN(ProgramMixTest)
+#include "tst_program_mix.moc"

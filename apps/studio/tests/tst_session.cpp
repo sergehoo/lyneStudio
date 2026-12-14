@@ -686,6 +686,43 @@ private slots:
         QVERIFY(!declined.resume());
     }
 
+    void channelsMoveAloneAndComeBackWithAResume()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QVERIFY(m_live->goTo(3, 0));
+        // Chaque canal par son nom, les autres ne bougent pas.
+        QVERIFY(m_live->setChannelShown("black", true));
+        QVERIFY(m_live->isBlack() && !m_live->isSafety() && !m_live->isTextCleared());
+        QVERIFY(m_live->setChannelShown("content", false));
+        QVERIFY(m_live->isTextCleared() && m_live->isBlack());
+        QVERIFY(!m_live->setChannelShown("inconnu", true));
+        QVERIFY(!m_live->setChannelShown("announcements", true));             // aucune annonce au déroulé : rien ne s'affiche
+        const QVariantMap mix = m_live->mixMap();
+        QVERIFY(mix.value("black").toBool());
+        QVERIFY(!mix.value("shown").toMap().value("content").toBool());
+        QVERIFY(mix.value("shown").toMap().value("background").toBool());
+        QCOMPARE(mix.value("background").toMap().value("mode").toString(), QString("slide"));
+        // Une autre diapositive réaffiche le texte, le noir reste.
+        QVERIFY(m_live->goTo(3, 1));
+        QVERIFY(!m_live->isTextCleared() && m_live->isBlack());
+        QVERIFY(m_live->setChannelShown("content", false));
+        QCoreApplication::processEvents();                                     // l'état est enregistré juste après
+
+        // Arrêt brutal : la reprise rend la position ET les canaux (le noir reste noir, le texte reste effacé).
+        ServiceDocument document(m_library);
+        LiveSession live(&document, m_library);
+        QVERIFY(document.open(serviceId));
+        QVERIFY(!live.isOnAir() && !live.isBlack());                           // rien avant le geste de l'opérateur
+        QVERIFY(live.resume());
+        QCOMPARE(live.liveSlide(), 1);
+        QVERIFY(live.isBlack() && live.isTextCleared() && !live.isSafety() && !live.isMediaCleared());
+        // Un autre service repart de zéro.
+        QVERIFY(m_live->setChannelShown("safety", true));
+        QVERIFY(m_document->create("Autre service"));
+        QVERIFY(!m_live->isBlack() && !m_live->isSafety() && !m_live->isTextCleared());
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);

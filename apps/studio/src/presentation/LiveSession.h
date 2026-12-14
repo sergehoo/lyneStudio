@@ -2,6 +2,7 @@
 
 #include "core/VariantListModel.h"
 #include "data/Model.h"
+#include "presentation/ProgramMix.h"
 
 #include <QHash>
 #include <QJsonObject>
@@ -62,6 +63,9 @@ class LiveSession : public QObject
 
     Q_PROPERTY(bool rehearsal READ isRehearsal WRITE setRehearsal NOTIFY changed)
     Q_PROPERTY(bool black READ isBlack NOTIFY changed)
+    // Les canaux du programme : { background: { mode, cleared }, content: { cleared }, overlay: { announcements },
+    // safety, black, shown: { canal: vrai si affiché } }.
+    Q_PROPERTY(QVariantMap mix READ mixMap NOTIFY changed)
     Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
     Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
     Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
@@ -117,10 +121,10 @@ public:
     QString mediaEndAction() const { return m_mediaEndAction; }
 
     bool isRehearsal() const { return m_rehearsal; }
-    bool isBlack() const { return m_black; }
-    bool isSafety() const { return m_safety; }
-    bool isTextCleared() const { return m_textCleared; }
-    bool isMediaCleared() const { return m_mediaCleared; }
+    bool isBlack() const { return m_mix.black; }
+    bool isSafety() const { return m_mix.safety; }
+    bool isTextCleared() const { return m_mix.content.cleared; }
+    bool isMediaCleared() const { return m_mix.background.cleared; }
 
     int selectedItem() const;
     int selectedSlide() const;
@@ -156,6 +160,11 @@ public:
     Q_INVOKABLE void setTextCleared(bool on);
     Q_INVOKABLE void setMediaCleared(bool on);
     Q_INVOKABLE void clearAll();
+    // Affiche ou efface un canal : background, content, announcements, safety, black. Faux si le nom est inconnu
+    // ou si rien ne peut s'afficher (annonces sans annonce au déroulé).
+    Q_INVOKABLE bool setChannelShown(const QString &channel, bool shown);
+    QVariantMap mixMap() const;
+    const ProgramMix &mix() const { return m_mix; }
     void setRehearsal(bool on);
 
     // --- Calque des annonces ------------------------------------------------------------
@@ -164,7 +173,7 @@ public:
     // Chacune reste la durée de son élément (entre 3 et 120 s), sinon kAnnouncementSeconds.
     // « Effacer annonces » (ou « Effacer tout ») rend le programme tel qu'il était.
     static constexpr int kAnnouncementSeconds = 8;
-    bool isAnnouncementsOn() const { return m_announcementsOn; }
+    bool isAnnouncementsOn() const { return m_mix.overlay.announcements; }
     QVariantMap announcementSlide() const;
     QString announcementLabel() const;
     int announcementCount() const { return int(announcementSequence().size()); }
@@ -250,17 +259,15 @@ private:
     bool m_mediaEnded = false;
     QString m_mediaEndAction;
     void onMediaFinished();
-    bool m_black = false;
-    bool m_safety = false;
-    bool m_textCleared = false;
-    bool m_mediaCleared = false;
+    // Le programme en canaux (fond, contenu, annonces, sécurité, noir) : chacun s'affiche et s'efface seul.
+    ProgramMix m_mix;
+    ProgramMix m_resumeMix;            // état des canaux à rendre avec la reprise
     bool m_autoplayPending = false;
 
     SequencePlayer *m_sequence = nullptr;
     QVariantMap m_sequenceResolved;
     qint64 m_sequenceSince = 0;
 
-    bool m_announcementsOn = false;
     QString m_announcementItemId;
     QString m_announcementSlideId;
     QVariantMap m_announcementResolved;

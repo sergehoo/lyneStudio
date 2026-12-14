@@ -106,6 +106,8 @@ set(LYNE_CORE_SOURCES
     src/media/MediaWaveform.cpp
     src/media/BackgroundTemplates.cpp
     src/outputs/FrameClock.cpp
+    src/presentation/ProgramMix.cpp
+    src/presentation/ProgramMix.h
     src/outputs/FrameClock.h
     src/core/MainThreadWatchdog.cpp
     src/core/MainThreadWatchdog.h

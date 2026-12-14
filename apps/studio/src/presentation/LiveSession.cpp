@@ -8,6 +8,7 @@
 #include "presentation/SlideResolver.h"
 
 #include <QDateTime>
+#include <QJsonDocument>
 #include <QUrl>
 
 #include <algorithm>
@@ -20,6 +21,7 @@ const QString kCategory = QStringLiteral("direct");
 const QString kSessionService = QStringLiteral("session.serviceId");
 const QString kSessionItem = QStringLiteral("session.itemId");
 const QString kSessionSlide = QStringLiteral("session.slideId");
+const QString kSessionMix = QStringLiteral("session.mix");
 } // namespace
 
 LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *parent)
@@ -53,8 +55,9 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
         m_programPending = false;
         m_programSince = 0;
         m_lastPointer = {};
-        m_rehearsal = m_black = m_safety = m_textCleared = m_mediaCleared = false;
-        m_announcementsOn = false;
+        m_rehearsal = false;
+        m_mix = Mix::after(m_mix, Mix::Event::ServiceOpened);
+        m_resumeMix = ProgramMix();
         m_announcementTimer.stop();
 
         // Reprise : si ce service était à l'antenne lors de la dernière
@@ -67,6 +70,8 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
             if (positionOf(itemId, slideId).isValid()) {
                 m_resumeItemId = itemId;
                 m_resumeSlideId = slideId;
+                // L'état des canaux à cet instant (noir, sécurité, effacements, annonces) revient avec la reprise.
+                m_resumeMix = ProgramMix::fromJson(QJsonDocument::fromJson(m_library->setting(kSessionMix).toUtf8()).object());
             }
         }
     });
@@ -362,7 +367,7 @@ bool LiveSession::movePointer(const Position &position)
     m_lastPointer = position;
     m_selectedItemId = m_pointerItemId;
     m_selectedSlideId = m_pointerSlideId;
-    m_textCleared = false;  // changer de diapositive réaffiche le texte
+    m_mix = Mix::after(m_mix, Mix::Event::SlideChanged);  // changer de diapositive réaffiche le texte
 
     if (m_rehearsal) {
         logInfo(kCategory, tr("Répétition : %1 — %2 (rien n'est envoyé aux sorties publiques)")
@@ -387,7 +392,7 @@ void LiveSession::applyProgram(const Position &position)
     m_programPending = false;
     m_mediaEnded = false;
     m_programSince = QDateTime::currentMSecsSinceEpoch();
-    m_mediaCleared = false;
+    m_mix = Mix::after(m_mix, Mix::Event::ProgramApplied);
     m_resumeItemId.clear();
     m_resumeSlideId.clear();
 
@@ -491,8 +496,26 @@ bool LiveSession::resume()
     const Position position = positionOf(m_resumeItemId, m_resumeSlideId);
     if (!position.isValid())
         return false;
-    logInfo(kCategory, tr("Reprise du direct à la position enregistrée."));
-    return movePointer(position);
+    const ProgramMix saved = m_resumeMix;
+    if (!movePointer(position))
+        return false;
+    // Les canaux reprennent l'état d'avant l'arrêt : un écran noir reste noir, un texte effacé reste effacé.
+    const QStringList restored = Mix::summary(saved);
+    m_mix.black = saved.black;
+    m_mix.safety = saved.safety;
+    m_mix.content.cleared = saved.content.cleared;
+    if (m_mix.background.cleared != saved.background.cleared) {
+        m_mix.background.cleared = saved.background.cleared;
+        updateMedia();
+    }
+    m_resumeMix = ProgramMix();
+    if (saved.overlay.announcements)
+        startAnnouncements();
+    logInfo(kCategory, restored.isEmpty() ? tr("Reprise du direct à la position enregistrée.")
+                                          : tr("Reprise du direct à la position enregistrée, avec : %1.").arg(restored.join(QStringLiteral(", "))));
+    persistSession();
+    notify();
+    return true;
 }
 
 void LiveSession::dismissResume()
@@ -510,12 +533,14 @@ void LiveSession::persistSession()
     const QString serviceId = service().id;
     const QString itemId = m_programItemId;
     const QString slideId = m_programSlideId;
-    QMetaObject::invokeMethod(this, [this, serviceId, itemId, slideId] {
+    const QString mix = QString::fromUtf8(QJsonDocument(m_mix.toJson()).toJson(QJsonDocument::Compact));
+    QMetaObject::invokeMethod(this, [this, serviceId, itemId, slideId, mix] {
         if (!m_library->isOpen())
             return;
         m_library->setSetting(kSessionService, serviceId);
         m_library->setSetting(kSessionItem, itemId);
         m_library->setSetting(kSessionSlide, slideId);
+        m_library->setSetting(kSessionMix, mix);
     }, Qt::QueuedConnection);
 }
 
@@ -523,64 +548,92 @@ void LiveSession::persistSession()
 
 void LiveSession::setBlack(bool on)
 {
-    if (m_black == on)
+    if (m_mix.black == on)
         return;
-    m_black = on;
+    m_mix.black = on;
     logInfo(kCategory, on ? tr("Écran noir activé — le contenu est conservé derrière le noir.")
                           : tr("Écran noir retiré — contenu précédent restauré."));
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
 }
 
 void LiveSession::toggleBlack()
 {
-    setBlack(!m_black);
+    setBlack(!m_mix.black);
 }
 
 void LiveSession::setSafety(bool on)
 {
-    if (m_safety == on)
+    if (m_mix.safety == on)
         return;
-    m_safety = on;
+    m_mix.safety = on;
     logInfo(kCategory, on ? tr("Diapositive de sécurité affichée.") : tr("Diapositive de sécurité retirée."));
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
 }
 
 void LiveSession::toggleSafety()
 {
-    setSafety(!m_safety);
+    setSafety(!m_mix.safety);
 }
 
 void LiveSession::setTextCleared(bool on)
 {
-    if (m_textCleared == on)
+    if (m_mix.content.cleared == on)
         return;
-    m_textCleared = on;
+    m_mix.content.cleared = on;
     logInfo(kCategory, on ? tr("Calque texte effacé.") : tr("Calque texte rétabli."));
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
 }
 
 void LiveSession::setMediaCleared(bool on)
 {
-    if (m_mediaCleared == on)
+    if (m_mix.background.cleared == on)
         return;
-    m_mediaCleared = on;
+    m_mix.background.cleared = on;
     logInfo(kCategory, on ? tr("Média retiré de l'antenne et arrêté.") : tr("Média rétabli."));
     updateMedia();
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
+}
+
+QVariantMap LiveSession::mixMap() const
+{
+    QVariantMap map = m_mix.toJson().toVariantMap();
+    QVariantMap shown;
+    for (const QString &channel : Mix::channels())
+        shown.insert(channel, Mix::isShown(m_mix, channel));
+    map.insert(QStringLiteral("shown"), shown);
+    return map;
+}
+
+bool LiveSession::setChannelShown(const QString &channel, bool shown)
+{
+    if (channel == QLatin1String("background"))
+        setMediaCleared(!shown);
+    else if (channel == QLatin1String("content"))
+        setTextCleared(!shown);
+    else if (channel == QLatin1String("announcements"))
+        return shown ? startAnnouncements() : (clearAnnouncements(), true);
+    else if (channel == QLatin1String("safety"))
+        setSafety(shown);
+    else if (channel == QLatin1String("black"))
+        setBlack(shown);
+    else
+        return false;
+    return true;
 }
 
 void LiveSession::clearAll()
 {
     // « Effacer tout » : plus de texte ni de média à l'antenne, sécurités
     // levées. Le déroulé et la position ne changent pas.
-    m_textCleared = true;
-    m_mediaCleared = true;
-    m_black = false;
-    m_safety = false;
-    m_announcementsOn = false;
+    m_mix = Mix::clearedAll(m_mix);
     m_announcementTimer.stop();
     logInfo(kCategory, tr("Effacer tout : sortie vidée, déroulé et position conservés."));
     updateMedia();
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
 }
 
@@ -602,12 +655,12 @@ QList<LiveSession::Position> LiveSession::announcementSequence() const
 
 QVariantMap LiveSession::announcementSlide() const
 {
-    return m_announcementsOn ? m_announcementResolved : QVariantMap();
+    return m_mix.overlay.announcements ? m_announcementResolved : QVariantMap();
 }
 
 QString LiveSession::announcementLabel() const
 {
-    if (!m_announcementsOn)
+    if (!m_mix.overlay.announcements)
         return {};
     const QList<Position> all = announcementSequence();
     const Position current = positionOf(m_announcementItemId, m_announcementSlideId);
@@ -628,7 +681,7 @@ void LiveSession::showAnnouncement(const Position &position)
 
 bool LiveSession::startAnnouncements()
 {
-    if (m_announcementsOn) {
+    if (m_mix.overlay.announcements) {
         nextAnnouncement();
         return true;
     }
@@ -637,16 +690,17 @@ bool LiveSession::startAnnouncements()
         logWarning(kCategory, tr("Aucune annonce dans le déroulé : rien à lancer."));
         return false;
     }
-    m_announcementsOn = true;
+    m_mix.overlay.announcements = true;
     showAnnouncement(all.constFirst());
     logInfo(kCategory, tr("Annonces lancées par-dessus le programme : %n annonce(s) en boucle.", "", int(all.size())));
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
     return true;
 }
 
 void LiveSession::nextAnnouncement()
 {
-    if (!m_announcementsOn)
+    if (!m_mix.overlay.announcements)
         return;
     const QList<Position> all = announcementSequence();
     if (all.isEmpty()) {
@@ -660,12 +714,13 @@ void LiveSession::nextAnnouncement()
 
 void LiveSession::clearAnnouncements()
 {
-    if (!m_announcementsOn)
+    if (!m_mix.overlay.announcements)
         return;
-    m_announcementsOn = false;
+    m_mix.overlay.announcements = false;
     m_announcementTimer.stop();
     m_announcementResolved.clear();
     logInfo(kCategory, tr("Annonces effacées : le programme est rendu tel qu'il était."));
+    persistSession();   // l'état des canaux revient avec une reprise après arrêt
     notify();
 }
 
@@ -673,12 +728,12 @@ void LiveSession::followAnnouncements()
 {
     // Le déroulé a changé : l'annonce affichée suit ses retouches ; retirée, masquée ou changée de nature,
     // la boucle passe à la première annonce restante, ou s'arrête s'il n'y en a plus.
-    if (!m_announcementsOn)
+    if (!m_mix.overlay.announcements)
         return;
     const QList<Position> all = announcementSequence();
     const Position current = positionOf(m_announcementItemId, m_announcementSlideId);
     if (all.isEmpty()) {
-        m_announcementsOn = false;
+        m_mix.overlay.announcements = false;
         m_announcementTimer.stop();
         m_announcementResolved.clear();
         logWarning(kCategory, tr("Plus aucune annonce dans le déroulé : calque des annonces effacé."));
@@ -724,7 +779,7 @@ void LiveSession::updateSequence()
     if (!m_sequence)
         return;
     // « Effacer média » coupe le son de la séquence ; ses images se masquent dans la vue.
-    m_sequence->setSilenced(m_mediaCleared);
+    m_sequence->setSilenced(m_mix.background.cleared);
     if (m_programResolved.value(QStringLiteral("layout")).toString() != QLatin1String("sequence")) {
         m_sequence->unload();
         m_sequenceResolved.clear();
@@ -764,7 +819,7 @@ void LiveSession::updateMedia()
     QString mediaId;
     // Le média de la diapositive : son fond vidéo ou son, sinon son objet vidéo.
     const QVariantMap playable = SlideResolver::playableMedia(m_programResolved);
-    if (!m_mediaCleared && !playable.value(QStringLiteral("missing")).toBool())
+    if (!m_mix.background.cleared && !playable.value(QStringLiteral("missing")).toBool())
         mediaId = playable.value(QStringLiteral("mediaId")).toString();
 
     if (mediaId == m_loadedMediaId) {
@@ -993,11 +1048,11 @@ QJsonObject LiveSession::snapshot() const
         { QStringLiteral("nextLabel"), nextLabel() },
         { QStringLiteral("hasNext"), hasNext() },
         { QStringLiteral("hasPrevious"), hasPrevious() },
-        { QStringLiteral("black"), m_black },
-        { QStringLiteral("safety"), m_safety },
-        { QStringLiteral("textCleared"), m_textCleared },
-        { QStringLiteral("mediaCleared"), m_mediaCleared },
-        { QStringLiteral("announcements"), m_announcementsOn },
+        { QStringLiteral("black"), m_mix.black },
+        { QStringLiteral("safety"), m_mix.safety },
+        { QStringLiteral("textCleared"), m_mix.content.cleared },
+        { QStringLiteral("mediaCleared"), m_mix.background.cleared },
+        { QStringLiteral("announcements"), m_mix.overlay.announcements },
         { QStringLiteral("announcementLabel"), announcementLabel() },
         { QStringLiteral("rundown"), rundownArray },
     };

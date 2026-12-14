@@ -391,6 +391,7 @@ Côté organisation, l'[interface web Lyne Admin](../apps/admin/README.md) perme
 
 - Au lancement, le dernier service se rouvre.
 - S'il était à l'antenne, un bandeau propose de **reprendre à la même diapositive**. Rien n'est envoyé à l'écran sans votre accord.
+- La reprise rend aussi l'**état des calques** au moment de l'arrêt : un écran noir reste noir, la diapositive de sécurité reste affichée, un texte ou un média effacé le reste, et les annonces repartent si elles passaient. Le journal dit ce qui a été rendu.
 
 ## Emporter et sauvegarder
 
