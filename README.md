@@ -121,7 +121,7 @@ docs/              guides, architecture, formats, protocole, contrat de l'API, d
 ## Documentation
 
 - Comptes rendus : [Finalisation de Lyne Studio (P0 à P6)](docs/finalisation-studio-compte-rendu.md) · [Phase 2](docs/phase-2-compte-rendu.md) · [Phase 1](docs/phase-1-compte-rendu.md) · [Phase 0](docs/phase-0-compte-rendu.md)
-- Phase 2 : [préparation technique](docs/phase-2/preparation-technique.md) · [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) · [protocole d'essai sur téléphones](docs/phase-2/essai-telephones.md)
+- Phase 2 : [préparation technique](docs/phase-2/preparation-technique.md) · [décision sur le transport](docs/decisions/0001-transport-liaison-locale.md) · [décision sur les licences (Qt sous LGPL)](docs/decisions/0002-licence-qt-lgpl.md) · [protocole d'essai sur téléphones](docs/phase-2/essai-telephones.md)
 - [Guide de régie](docs/utilisation.md) : préparer un service, régler les écrans, conduire le direct, télécommande
 - [Installation et développement](docs/installation.md)
 - [Architecture](docs/architecture.md)
