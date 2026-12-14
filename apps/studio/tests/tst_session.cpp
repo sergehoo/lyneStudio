@@ -903,6 +903,61 @@ private slots:
         QVERIFY(!m_live->isPreviewPrepared());
     }
 
+    // Le bandeau : une diapositive du déroulé par-dessus la base, qui ne bouge pas ; « Effacer texte » ne le touche
+    // pas, « Effacer tout » le retire, une reprise le rend, la régie le prépare et l'envoie.
+    void aBandShowsASlideOverTheBaseWithoutMovingIt()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QVERIFY(m_live->goTo(4, 0));                                            // base : le média
+        QVERIFY(m_live->bandSlide().isEmpty());
+        QVERIFY(!m_live->showBand(0, 0));                                       // une section
+        QVERIFY(!m_live->showBand(3, 99));
+        QVERIFY(!m_live->setChannelShown("band", true));                        // aucun bandeau encore montré
+        QVERIFY(m_live->showBand(3, 0));
+        QCOMPARE(m_live->liveItem(), 4);
+        const QVariantMap band = m_live->bandSlide();
+        QVERIFY(band.value("id").toString().startsWith("bandeau-"));
+        QCOMPARE(band.value("background").toMap().value("kind").toString(), QString("transparent"));
+        QVERIFY(band.value("band").toMap().value("present").toBool());
+        QVERIFY(m_live->mixMap().value("shown").toMap().value("band").toBool());
+        QVERIFY(m_live->liveScene().overlay(Scenes::kBandId)->on);
+        QCOMPARE(Scenes::stack(m_live->liveScene()).last().id, Scenes::kBandId);
+        m_live->setTextCleared(true);
+        QVERIFY(!m_live->bandSlide().isEmpty());
+        m_live->setTextCleared(false);
+        QVERIFY(m_live->goTo(1, 0));                                             // la base change, le bandeau reste
+        QCOMPARE(m_live->bandItem(), 3);
+        QCoreApplication::processEvents();
+
+        // Arrêt brutal : la reprise rend le bandeau.
+        {
+            ServiceDocument document(m_library);
+            LiveSession live(&document, m_library);
+            QVERIFY(document.open(serviceId));
+            QVERIFY(live.resume());
+            QCOMPARE(live.bandItem(), 3);
+        }
+        // Retiré puis rendu par son canal ; « Effacer tout » le retire.
+        m_live->hideBand();
+        QVERIFY(m_live->bandSlide().isEmpty());
+        QVERIFY(m_live->setChannelShown("band", true));
+        QCOMPARE(m_live->bandItem(), 3);
+        m_live->clearAll();
+        QCOMPARE(m_live->bandItem(), -1);
+        // Par la régie : préparé sans toucher l'antenne, puis pris ; effacé comme un calque.
+        QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "kind", "band" }, { "params", QVariantMap { { "item", 3 }, { "slide", 0 } } } }));
+        QCOMPARE(m_live->bandItem(), -1);
+        QVERIFY(m_live->previewScene().overlay(Scenes::kBandId)->on);
+        QVERIFY(m_live->takePreviewToLive());
+        QCOMPARE(m_live->bandItem(), 3);
+        QVERIFY(m_live->clearLayer(Scenes::kBandId));
+        QCOMPARE(m_live->bandItem(), -1);
+        QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "kind", "band" }, { "params", QVariantMap { { "item", 0 } } } }));
+        QVERIFY(m_live->sendDirectToLive({ { "track", "overlay" }, { "id", "bandeau" }, { "params", QVariantMap { { "item", 3 }, { "slide", 0 } } } }));
+        QCOMPARE(m_live->bandItem(), 3);
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);

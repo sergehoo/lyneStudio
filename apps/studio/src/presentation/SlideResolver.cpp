@@ -299,6 +299,36 @@ QVariantMap resolveTransition(const QJsonObject &transition)
     };
 }
 
+QVariantMap resolveBand(const Slide &slide, QJsonObject themeStyle, const MediaLookup &lookup)
+{
+    themeStyle.remove(QStringLiteral("zones"));
+    themeStyle.remove(QStringLiteral("layers"));
+    themeStyle.remove(QStringLiteral("freeTexts"));
+    if (themeStyle.value(QStringLiteral("band")).toObject().isEmpty()) {
+        themeStyle.insert(QStringLiteral("band"), QJsonObject { { QStringLiteral("y"), 0.74 }, { QStringLiteral("height"), 0.2 },
+                                                                { QStringLiteral("color"), QStringLiteral("#000000") },
+                                                                { QStringLiteral("opacity"), 0.8 } });
+    }
+    // Les objets placés à la main gardent leur place ; le bandeau range ceux qui n'en ont pas.
+    Slide band = slide;
+    QJsonObject content = band.content;
+    QJsonArray objects;
+    for (const QJsonValue &value : content.value(QStringLiteral("objects")).toArray()) {
+        const QString type = value.toObject().value(QStringLiteral("type")).toString(QStringLiteral("text"));
+        if (type != QLatin1String("image") && type != QLatin1String("video"))
+            objects.append(value);
+    }
+    content.insert(QStringLiteral("objects"), objects);
+    content.remove(QStringLiteral("background"));
+    band.content = content;
+    QVariantMap result = resolve(band, themeStyle, lookup);
+    result.insert(QStringLiteral("id"), QStringLiteral("bandeau-") + slide.id);
+    result.insert(QStringLiteral("background"), QVariantMap { { QStringLiteral("kind"), QStringLiteral("transparent") } });
+    result.insert(QStringLiteral("themeLayers"), QVariantList {});
+    result.insert(QStringLiteral("themeTexts"), QVariantList {});
+    return result;
+}
+
 QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const MediaLookup &lookup)
 {
     QStringList missing;

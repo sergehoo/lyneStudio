@@ -540,6 +540,37 @@ private slots:
         QCOMPARE(m_desk->history().at(1).toMap().value("reference").toString(), QString("Psaumes 23:1-2"));
     }
 
+    // En bandeau : le verset passe par-dessus ce qui est à l'antenne, qui reste ; le choix est gardé.
+    void aVerseCanGoOnAirAsABandOverTheBase()
+    {
+        QVERIFY(m_studio->newService("Culte d'essai"));
+        QCOMPARE(m_studio->addAnnouncement("Accueil", "Bienvenue"), 0);
+        QVERIFY(m_live->goToItem(0));
+        m_desk->setOption("versesPerSlide", 1);
+        m_desk->setQuery("Jean 3");
+        QSignalSpy target(m_desk.get(), &BibleDesk::liveTargetChanged);
+        m_desk->setLiveTarget("band");
+        m_desk->setLiveTarget("ailleurs");                                         // inconnu : plein écran
+        QCOMPARE(m_desk->liveTarget(), QString("full"));
+        m_desk->setLiveTarget("band");
+        QCOMPARE(target.count(), 3);
+        const QVariantMap first = m_desk->sendVerseLive(3, 16);
+        QVERIFY2(first.value("ok").toBool(), qPrintable(first.value("message").toString()));
+        QVERIFY(first.value("message").toString().contains("bandeau"));
+        QCOMPARE(m_live->liveItem(), 0);                                           // la base reste
+        QCOMPARE(m_live->bandItem(), 1);
+        QVERIFY(m_live->bandLabel().contains("3:16"));
+        QCOMPARE(m_desk->liveVerses().value("verse").toInt(), 16);
+        QVERIFY(m_desk->sendVerseLive(3, 17).value("ok").toBool());
+        QCOMPARE(m_document->service().items.size(), 2);                          // même élément, rien d'ajouté
+        QVERIFY(m_live->bandLabel().contains("3:17"));
+        QCOMPARE(m_live->liveItem(), 0);
+        // Le choix est gardé d'une séance à l'autre.
+        BibleDesk again(m_library.get(), m_studio.get(), m_live.get());
+        QCOMPARE(again.liveTarget(), QString("band"));
+        m_desk->setLiveTarget("full");
+    }
+
     void aClickOnAVerseSendsItsSlideOnAirWithoutFloodingTheRundown()
     {
         QVERIFY(m_studio->newService("Culte d'essai"));

@@ -1269,6 +1269,23 @@ void SelfTest::stepInterface()
                                                                                     && uiItem(QStringLiteral("bibleField"))->property("text").toString().endsWith(QStringLiteral("1:2")));
             check(QStringLiteral("« Clic = direct » rallumé"), uiClick(uiItem(QStringLiteral("bibleClickLiveButton")))
                                                                && uiItem(QStringLiteral("bibleClickLiveButton"))->property("active").toBool());
+            // En bandeau : le verset passe par-dessus la base, qui reste ; « Bandeau ✕ » (barre) le retire.
+            const int baseBefore = live->liveItem();
+            // Le passage entier, comme au premier clic : son élément du déroulé est repris, rien n'est ajouté.
+            check(QStringLiteral("passage entier retapé"), uiClick(uiButton(QStringLiteral("✕"), QStringLiteral("biblePanel"))));
+            uiType(QStringLiteral("Romains 1:1-4"));
+            settle(400);
+            check(QStringLiteral("« Plein écran » → « En bandeau »"), uiClick(uiItem(QStringLiteral("bibleTargetButton")))
+                                                                     && uiItem(QStringLiteral("bibleTargetButton"))->property("active").toBool());
+            check(QStringLiteral("en bandeau : clic sur le verset 2, la base reste, le verset est surligné"),
+                  uiClick(uiItem(QStringLiteral("bibleVerse-1-2"))) && (settle(400), live->bandItem() == readingItem)
+                      && live->liveItem() == baseBefore && verseLive("bibleVerse-1-2") && int(service.items.size()) == countAfterFirst);
+            check(QStringLiteral("« Bandeau ✕ » paraît dans la barre"), uiItem(QStringLiteral("bandButton"))->isVisible());
+            capture(window, QStringLiteral("i48-bible-bandeau.png"), &scratch);
+            check(QStringLiteral("« Bandeau ✕ » le retire"), uiClick(uiItem(QStringLiteral("bandButton")))
+                                                            && (settle(300), live->bandItem() < 0 && !uiItem(QStringLiteral("bandButton"))->isVisible()));
+            check(QStringLiteral("retour au plein écran"), uiClick(uiItem(QStringLiteral("bibleTargetButton")))
+                                                          && !uiItem(QStringLiteral("bibleTargetButton"))->property("active").toBool());
             // Remise en état pour la suite du parcours.
             if (int(service.items.size()) > countBefore)
                 m_ctx.studio->removeItem(readingItem);
@@ -1280,7 +1297,8 @@ void SelfTest::stepInterface()
         check(QStringLiteral("retour à la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-edition")))
                                                              && uiItem(QStringLiteral("editionPanel"))->isVisible());
     }
-    end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste, verset envoyé d'un clic"));
+    end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste, verset envoyé d'un clic, "
+                       "en plein écran ou en bandeau par-dessus la base"));
 
     // --- Titres animés : modèle, aperçu qui se joue, ajout, antenne, animations coupées --------------------
     begin();

@@ -111,6 +111,7 @@ namespace Scenes {
 
 inline const QString kTickerId = QStringLiteral("defilant");
 inline const QString kAnnouncementsId = QStringLiteral("annonces");
+inline const QString kBandId = QStringLiteral("bandeau");
 
 QStringList overlayKinds();
 bool isText(LayerClass layerClass);

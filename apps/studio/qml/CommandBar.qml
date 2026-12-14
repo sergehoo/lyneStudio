@@ -247,6 +247,17 @@ Rectangle {
                     onClicked: Live.setMediaCleared(!Live.mediaCleared)
                 }
 
+                // Bandeau à l'antenne (verset, texte par-dessus la base) : visible seulement pendant qu'il passe.
+                LButton {
+                    objectName: "bandButton"
+                    visible: (Live.bandSlide.id || "").length > 0
+                    text: qsTr("Bandeau ✕")
+                    active: true
+                    accent: Theme.live
+                    hint: qsTr("Bandeau à l'antenne : %1. Cliquer pour le retirer ; la base reste").arg(Live.bandLabel)
+                    onClicked: Live.hideBand()
+                }
+
                 // Bande défilante à l'antenne : visible seulement pendant qu'elle passe ; un clic la retire (ses messages restent).
                 LButton {
                     objectName: "tickerButton"

@@ -16,7 +16,7 @@ private slots:
     void byDefaultEverythingOrdinaryIsShown()
     {
         const ProgramMix mix;
-        QCOMPARE(Mix::channels(), QStringList({ "background", "content", "ticker", "announcements", "safety", "black" }));
+        QCOMPARE(Mix::channels(), QStringList({ "background", "content", "band", "ticker", "announcements", "safety", "black" }));
         QVERIFY(Mix::isShown(mix, "background") && Mix::isShown(mix, "content"));
         QVERIFY(!Mix::isShown(mix, "announcements") && !Mix::isShown(mix, "safety") && !Mix::isShown(mix, "black"));
         QVERIFY(Mix::summary(mix).isEmpty());
@@ -28,6 +28,7 @@ private slots:
         for (const QString &channel : Mix::channels()) {
             ProgramMix base;
             base.ticker.messages = { "Bienvenue" };       // une bande sans message ne s'affiche pas
+            base.band.itemId = "jean-3";                  // ni un bandeau sans diapositive
             const bool was = Mix::isShown(base, channel);
             const ProgramMix toggled = Mix::withChannel(base, channel, !was);
             QCOMPARE(Mix::isShown(toggled, channel), !was);

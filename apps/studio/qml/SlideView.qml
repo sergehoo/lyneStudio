@@ -35,6 +35,11 @@ Item {
     property var pinnedBackground: ({})
     // Bande défilante du programme (composition en direct) : au-dessus du contenu, sous les annonces.
     property var ticker: ({})
+    // Bandeau : une diapositive résolue en bandeau (fond transparent), par-dessus la base, sous la bande défilante.
+    property var band: ({})
+    readonly property bool banded: (band.id || "").length > 0
+    property var lastBand: ({})
+    onBandChanged: if (root.banded) root.lastBand = root.band
     readonly property bool pinned: (pinnedBackground.kind || "").length > 0
     onPinnedChanged: show()
 
@@ -146,6 +151,17 @@ Item {
                 back.opacity = 0
                 back.slide = ({})
             }
+        }
+
+        SlideLayer {
+            id: bandLayer
+            objectName: "bandLayer"
+            visible: opacity > 0
+            opacity: root.banded ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+            // Garde le dernier bandeau pendant qu'il s'efface.
+            slide: root.banded ? root.band : root.lastBand
+            operatorView: root.operatorView
         }
 
         TickerLayer {

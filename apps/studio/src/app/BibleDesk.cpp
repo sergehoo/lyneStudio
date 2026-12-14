@@ -45,6 +45,7 @@ BibleDesk::BibleDesk(Library *library, StudioController *studio, LiveSession *li
         const QJsonObject desk = m_library->settingObject(QStringLiteral("bible.desk"));
         m_translationId = desk.value(QStringLiteral("translation")).toString();
         m_searchEverywhere = desk.value(QStringLiteral("everywhere")).toBool();
+        m_liveTarget = m_library->setting(QStringLiteral("bible.liveTarget")) == QLatin1String("band") ? QStringLiteral("band") : QStringLiteral("full");
         for (const QJsonValue &id : desk.value(QStringLiteral("compare")).toArray())
             m_compareIds << id.toString();
         loadShelves();
@@ -596,11 +597,15 @@ QVariantMap BibleDesk::sendLive()
     const int index = m_studio->addBuiltItem(item);
     if (index < 0)
         return { { QStringLiteral("ok"), false }, { QStringLiteral("message"), tr("Ouvrez ou créez d'abord un service.") } };
-    const bool live = m_live->goToItem(index);
+    const bool band = m_liveTarget == QLatin1String("band");
+    const bool live = band ? m_live->showBand(index, 0) : m_live->goToItem(index);
     remember(item.title);
-    logInfo(kCategory, tr("Passage envoyé à l'antenne depuis l'espace Bible : %1 (%2).").arg(item.title, m_translation.abbreviation));
+    logInfo(kCategory, (band ? tr("Passage envoyé en bandeau depuis l'espace Bible : %1 (%2).")
+                             : tr("Passage envoyé à l'antenne depuis l'espace Bible : %1 (%2)."))
+                           .arg(item.title, m_translation.abbreviation));
+    emit liveVersesChanged();
     return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index },
-             { QStringLiteral("message"), live ? tr("« %1 » est à l'antenne.").arg(item.title)
+             { QStringLiteral("message"), live ? (band ? tr("« %1 » en bandeau à l'antenne.") : tr("« %1 » est à l'antenne.")).arg(item.title)
                                                : tr("« %1 » est au déroulé, mais n'a pas pu passer à l'antenne.").arg(item.title) } };
 }
 
@@ -667,24 +672,42 @@ QVariantMap BibleDesk::sendVerseLive(int chapter, int verse)
     const int slide = slideOfVerse(m_live->serviceItems().at(index), chapter, verse);
     if (slide < 0)
         return fail(tr("Ce verset n'a pas de diapositive dans ce passage."));
-    const bool live = m_live->goTo(index, slide);
+    const bool band = m_liveTarget == QLatin1String("band");
+    const bool live = band ? m_live->showBand(index, slide) : m_live->goTo(index, slide);
     const QString reference = m_live->serviceItems().at(index).slides.at(slide).label;
-    logInfo(kCategory, tr("Verset envoyé à l'antenne d'un clic : %1 (%2).").arg(reference, m_translation.abbreviation));
+    logInfo(kCategory, (band ? tr("Verset envoyé en bandeau d'un clic : %1 (%2).") : tr("Verset envoyé à l'antenne d'un clic : %1 (%2)."))
+                           .arg(reference, m_translation.abbreviation));
     emit liveVersesChanged();
     return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index }, { QStringLiteral("slide"), slide },
-             { QStringLiteral("message"), live ? tr("%1 à l'antenne.").arg(reference) : tr("%1 n'a pas pu passer à l'antenne.").arg(reference) } };
+             { QStringLiteral("message"), live ? (band ? tr("%1 en bandeau à l'antenne.") : tr("%1 à l'antenne.")).arg(reference)
+                                               : tr("%1 n'a pas pu passer à l'antenne.").arg(reference) } };
+}
+
+void BibleDesk::setLiveTarget(const QString &target)
+{
+    const QString value = target == QLatin1String("band") ? QStringLiteral("band") : QStringLiteral("full");
+    if (value == m_liveTarget)
+        return;
+    m_liveTarget = value;
+    if (m_library->isOpen())
+        m_library->setSetting(QStringLiteral("bible.liveTarget"), value);
+    emit liveTargetChanged();
+    emit liveVersesChanged();
 }
 
 QVariantMap BibleDesk::liveVerses() const
 {
-    const int index = m_live->liveItem();
+    // En bandeau, le verset surligné est celui du bandeau ; sinon celui de la base.
+    const bool band = m_liveTarget == QLatin1String("band");
+    const int index = band ? m_live->bandItem() : m_live->liveItem();
+    const int slideIndex = band ? m_live->bandSlideIndex() : m_live->liveSlide();
     const auto &items = m_live->serviceItems();
     if (index < 0 || index >= items.size() || items.at(index).kind != QLatin1String("bible"))
         return {};
     const ServiceItem &item = items.at(index);
     if (item.payload.value(QStringLiteral("translationId")).toString() != m_translation.id)
         return {};
-    const Slide slide = item.slides.value(m_live->liveSlide());
+    const Slide slide = item.slides.value(slideIndex);
     const QJsonObject range = slide.content.value(QStringLiteral("verseRange")).toObject();
     if (range.isEmpty() || m_verses.isEmpty() || item.payload.value(QStringLiteral("book")).toInt() != m_verses.constFirst().book)
         return {};

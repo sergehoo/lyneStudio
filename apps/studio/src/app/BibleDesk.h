@@ -112,6 +112,11 @@ public:
     // au déroulé au premier clic seulement (juste après ce qui est à l'antenne) ; les clics suivants se déplacent
     // dans ce même élément. Un verset hors du passage affiché ouvre son chapitre. { ok, index, slide, message }
     Q_INVOKABLE QVariantMap sendVerseLive(int chapter, int verse);
+    // Où vont les envois à l'antenne : « full » (le passage devient la base, plein écran) ou « band » (en bandeau
+    // par-dessus la base, qui reste : caméra, vidéo, fond). Gardé d'une séance à l'autre.
+    Q_PROPERTY(QString liveTarget READ liveTarget WRITE setLiveTarget NOTIFY liveTargetChanged)
+    QString liveTarget() const { return m_liveTarget; }
+    void setLiveTarget(const QString &target);
     // Le verset à l'antenne, s'il appartient au passage affiché : { chapter, verse, toChapter, toVerse } ou vide.
     Q_PROPERTY(QVariantMap liveVerses READ liveVerses NOTIFY liveVersesChanged)
     QVariantMap liveVerses() const;
@@ -149,6 +154,7 @@ public:
 
 signals:
     void liveVersesChanged();
+    void liveTargetChanged();
     void translationChanged();
     void queryChanged();
     void resultChanged();
@@ -184,6 +190,7 @@ private:
     BibleTranslation m_translation;
     QString m_query;
     QString m_mode = QStringLiteral("empty");
+    QString m_liveTarget = QStringLiteral("full");
     QString m_error;
     BiblePassage m_passage;
     QList<BibleVerse> m_verses;

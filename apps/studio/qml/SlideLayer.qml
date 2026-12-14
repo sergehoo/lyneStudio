@@ -298,14 +298,19 @@ Item {
         }
     }
 
+    // Ordre de dessin par classe (règle de la régie : le texte n'est jamais sous un média) :
+    // 0 fond et images du thème · 1 images et vidéos posées sur la diapositive · 2 cadres du thème et bandeau ·
+    // 3 textes, formes, comptes à rebours · 4 zones libres du thème · 5 calques du thème posés sur le texte.
+
     // --- Calques du thème, sous le texte -----------------------------------------------------
     Repeater {
         model: root.themeLayers.filter(l => !l.overText)
-        ThemeLayer { }
+        ThemeLayer { z: modelData.type === "image" ? 0 : 2 }
     }
 
     // --- Bandeau ------------------------------------------------------------------
     Rectangle {
+        z: 2
         visible: root.band.present === true
         x: 0
         y: (root.band.y || 0) * root.height
@@ -323,6 +328,7 @@ Item {
             id: holder
 
             required property var modelData
+            z: modelData.type === "image" || modelData.type === "video" ? 1 : 3
 
             readonly property bool textual: modelData.type === "text" || modelData.type === "countdown"
             readonly property var motion: modelData.motion || ({})
@@ -517,6 +523,7 @@ Item {
         model: root.themeTexts
         Text {
             required property var modelData
+            z: 4
             objectName: "themeText-" + modelData.id
             visible: !root.hideText
             x: modelData.x * root.width
@@ -544,7 +551,7 @@ Item {
     // --- Calques du thème, au-dessus du texte (logo, cadre posé sur le texte) -----------------------
     Repeater {
         model: root.themeLayers.filter(l => l.overText)
-        ThemeLayer { }
+        ThemeLayer { z: 5 }
     }
 
     Component.onDestruction: {

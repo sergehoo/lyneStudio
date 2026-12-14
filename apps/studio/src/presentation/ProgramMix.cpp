@@ -17,8 +17,9 @@ const QString kContent = QStringLiteral("content");
 const QString kAnnouncements = QStringLiteral("announcements");
 const QString kSafety = QStringLiteral("safety");
 const QString kTicker = QStringLiteral("ticker");
+const QString kBand = QStringLiteral("band");
 const QString kBlack = QStringLiteral("black");
-const QStringList kKnown { kBackground, kContent, QStringLiteral("overlay"), kTicker, kSafety, kBlack };
+const QStringList kKnown { kBackground, kContent, QStringLiteral("overlay"), kBand, kTicker, kSafety, kBlack };
 
 } // namespace
 
@@ -41,6 +42,8 @@ QJsonObject ProgramMix::toJson() const
         { QStringLiteral("speed"), ticker.speed }, { QStringLiteral("position"), ticker.position }, { QStringLiteral("size"), ticker.size },
         { QStringLiteral("color"), ticker.color }, { QStringLiteral("background"), ticker.background },
         { QStringLiteral("backgroundOpacity"), ticker.backgroundOpacity } });
+    json.insert(kBand, QJsonObject { { QStringLiteral("shown"), band.shown }, { QStringLiteral("itemId"), band.itemId },
+                                     { QStringLiteral("slide"), band.slide } });
     json.insert(kSafety, safety);
     json.insert(kBlack, black);
     return json;
@@ -70,6 +73,10 @@ ProgramMix ProgramMix::fromJson(const QJsonObject &json)
     mix.ticker.color = ticker.value(QStringLiteral("color")).toString(QStringLiteral("#ffffff"));
     mix.ticker.background = ticker.value(QStringLiteral("background")).toString(QStringLiteral("#000000"));
     mix.ticker.backgroundOpacity = qBound(0.0, ticker.value(QStringLiteral("backgroundOpacity")).toDouble(0.65), 1.0);
+    const QJsonObject band = json.value(kBand).toObject();
+    mix.band.itemId = band.value(QStringLiteral("itemId")).toString();
+    mix.band.slide = qMax(0, band.value(QStringLiteral("slide")).toInt(0));
+    mix.band.shown = band.value(QStringLiteral("shown")).toBool(false) && !mix.band.itemId.isEmpty();
     mix.safety = json.value(kSafety).toBool(false);
     mix.black = json.value(kBlack).toBool(false);
     for (auto it = json.constBegin(); it != json.constEnd(); ++it) {
@@ -83,7 +90,7 @@ namespace Mix {
 
 QStringList channels()
 {
-    return { kBackground, kContent, kTicker, kAnnouncements, kSafety, kBlack };
+    return { kBackground, kContent, kBand, kTicker, kAnnouncements, kSafety, kBlack };
 }
 
 bool isChannel(const QString &channel)
@@ -97,6 +104,8 @@ bool isShown(const ProgramMix &mix, const QString &channel)
         return !mix.background.cleared;
     if (channel == kContent)
         return !mix.content.cleared;
+    if (channel == kBand)
+        return mix.band.shown;
     if (channel == kTicker)
         return mix.ticker.shown;
     if (channel == kAnnouncements)
@@ -114,6 +123,8 @@ ProgramMix withChannel(ProgramMix mix, const QString &channel, bool shown)
         mix.background.cleared = !shown;
     else if (channel == kContent)
         mix.content.cleared = !shown;
+    else if (channel == kBand)
+        mix.band.shown = shown && !mix.band.itemId.isEmpty();
     else if (channel == kTicker)
         mix.ticker.shown = shown && !mix.ticker.messages.isEmpty();
     else if (channel == kAnnouncements)
@@ -130,6 +141,7 @@ ProgramMix clearedAll(ProgramMix mix)
     mix.content.cleared = true;
     mix.background.cleared = true;
     mix.overlay.announcements = false;
+    mix.band.shown = false;
     mix.ticker.shown = false;
     mix.safety = false;
     mix.black = false;
@@ -183,6 +195,8 @@ QStringList summary(const ProgramMix &mix)
         parts << tr("texte effacé");
     if (mix.background.cleared)
         parts << tr("média effacé");
+    if (mix.band.shown)
+        parts << tr("bandeau");
     if (mix.ticker.shown)
         parts << tr("bande défilante");
     if (mix.overlay.announcements)

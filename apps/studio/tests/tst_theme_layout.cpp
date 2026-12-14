@@ -144,6 +144,37 @@ private slots:
         QVERIFY(TextFit::scriptureFrame(shortZone, options).box.height() < TextFit::scriptureFrame(tall, options).box.height());
     }
 
+    // En bandeau : fond transparent, texte dans le bandeau du thème (ou un bandeau par défaut), sans zones ni calques ni
+    // textes libres du thème, sans image ni vidéo (un média ne passe jamais au-dessus d'un texte).
+    void aSlideInABandLeavesTheBaseVisibleAndKeepsOnlyItsText()
+    {
+        QJsonObject style = fallbackThemeStyle();
+        style.insert("zones", QJsonObject { { "*", QJsonObject { { "body", QJsonObject { { "x", 0.1 }, { "y", 0.1 }, { "w", 0.8 }, { "h", 0.3 } } } } } });
+        style.insert("layers", QJsonArray { QJsonObject { { "id", "cadre" }, { "type", "shape" }, { "x", 0 }, { "y", 0 }, { "w", 1 }, { "h", 1 } } });
+        style.insert("freeTexts", QJsonArray { QJsonObject { { "id", "date" }, { "text", "{date}" } } });
+        const Slide verse = slide("jean-3-16", "scripture",
+                                  { text("v", "body", "Texte fictif du verset"),
+                                    QJsonObject { { "id", "img" }, { "type", "image" }, { "mediaId", "photo" }, { "x", 0 }, { "y", 0 }, { "w", 1 }, { "h", 1 } } },
+                                  QJsonObject { { "kind", "color" }, { "color", "#ff0000" } });
+        const QVariantMap band = SlideResolver::resolveBand(verse, style);
+        QCOMPARE(band.value("id").toString(), QString("bandeau-jean-3-16"));
+        QCOMPARE(band.value("background").toMap().value("kind").toString(), QString("transparent"));
+        QVERIFY(band.value("band").toMap().value("present").toBool());
+        QVERIFY(band.value("themeLayers").toList().isEmpty());
+        QVERIFY(band.value("themeTexts").toList().isEmpty());
+        const QVariantList objects = band.value("objects").toList();
+        QCOMPARE(objects.size(), 1);
+        const QVariantMap body = objects.at(0).toMap();
+        QCOMPARE(body.value("type").toString(), QString("text"));
+        QVERIFY(body.value("y").toDouble() >= 0.74);                                 // dans le bandeau, pas dans la zone
+        // Le bandeau du thème, s'il en a un, est gardé.
+        QJsonObject themed = fallbackThemeStyle();
+        themed.insert("band", QJsonObject { { "y", 0.8 }, { "height", 0.15 }, { "color", "#102030" }, { "opacity", 0.5 } });
+        QCOMPARE(SlideResolver::resolveBand(verse, themed).value("band").toMap().value("y").toDouble(), 0.8);
+        // La diapositive elle-même ne change pas.
+        QVERIFY(SlideResolver::resolve(verse, style).value("background").toMap().value("kind").toString() != QLatin1String("transparent"));
+    }
+
     void themeLayersAreResolvedInOrderAndAnImageGivesWayToAnOwnBackground()
     {
         QJsonObject style = fallbackThemeStyle();

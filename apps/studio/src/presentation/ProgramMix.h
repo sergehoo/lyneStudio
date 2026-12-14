@@ -25,6 +25,13 @@ struct ProgramMix {
     struct Overlay {
         bool announcements = false;                // annonces en boucle par-dessus le programme
     };
+    // Bandeau : une diapositive du déroulé (verset, texte) dessinée en bas de l'image, fond transparent, par-dessus la
+    // base, sans la remplacer.
+    struct Band {
+        bool shown = false;
+        QString itemId;
+        int slide = 0;
+    };
     // Bande défilante : des messages en continu, au-dessus du contenu, indépendants des diapositives.
     struct Ticker {
         bool shown = false;
@@ -44,6 +51,7 @@ struct ProgramMix {
     Background background;
     Content content;
     Overlay overlay;
+    Band band;
     Ticker ticker;
     bool safety = false;
     bool black = false;

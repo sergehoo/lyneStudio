@@ -75,6 +75,9 @@ class LiveSession : public QObject
     // Régie à deux pistes : LIVE (la scène à l'antenne) et PREVIEW (l'antenne plus les changements préparés ; sans
     // préparation, la diapositive suivante). Transition des envois de la régie : « slide » (celle de la diapositive),
     // « cut » ou « fade ».
+    // Bandeau à l'antenne : la diapositive résolue en bandeau (vide s'il est retiré), dessinée par-dessus la base.
+    Q_PROPERTY(QVariantMap bandSlide READ bandSlide NOTIFY changed)
+    Q_PROPERTY(QString bandLabel READ bandLabel NOTIFY changed)
     Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
     Q_PROPERTY(QVariantMap previewScene READ previewSceneMap NOTIFY changed)
     Q_PROPERTY(bool previewPrepared READ isPreviewPrepared NOTIFY changed)
@@ -193,6 +196,16 @@ public:
     // scène (1920). Appelé à chaque image par chaque sortie : toutes dessinent la même chose.
     Q_INVOKABLE QVariantList tickerLayout(double nowMs) const;
     QVariantMap tickerMap() const;
+
+    QVariantMap bandSlide() const;
+    QString bandLabel() const;
+    // Position du bandeau dans le déroulé ({-1, -1} s'il est retiré ou si sa diapositive a disparu).
+    int bandItem() const;
+    int bandSlideIndex() const;
+    // Montre une diapositive du déroulé en bandeau (refusé pour une section ou une diapositive absente) ; la base,
+    // le déroulé et la position ne bougent pas.
+    Q_INVOKABLE bool showBand(int item, int slide);
+    Q_INVOKABLE void hideBand();
 
     Scene liveScene() const;
     Scene previewScene() const;

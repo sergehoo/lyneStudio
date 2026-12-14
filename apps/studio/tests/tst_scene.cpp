@@ -322,6 +322,7 @@ private slots:
         mix.ticker.shown = true;
         mix.ticker.speed = 200;
         mix.black = true;
+        mix.band = { true, QStringLiteral("jean-3"), 1 };
         mix.unknown.insert(QStringLiteral("logo"), true);
         const Program old = Program::fromJson(mix.toJson());
         QCOMPARE(old.scene.base.kind, SceneBase::Kind::None);
@@ -334,6 +335,9 @@ private slots:
         QCOMPARE(band->params.value(QStringLiteral("speed")).toDouble(), 200.0);
         QCOMPARE(band->params.value(QStringLiteral("messages")).toArray().size(), 1);
         QVERIFY(old.unknown.contains(QStringLiteral("logo")));
+        QVERIFY(old.scene.overlay(Scenes::kBandId)->on);
+        QCOMPARE(old.scene.overlay(Scenes::kBandId)->params.value(QStringLiteral("slide")).toInt(), 1);
+        QCOMPARE(Scenes::stack(old.scene).last().id, Scenes::kAnnouncementsId);   // bandeau sous le défilant et les annonces
         // La base vient de la position enregistrée, à part.
         QCOMPARE(Scenes::fromMix(mix, slideBase(QStringLiteral("chant"), 2)).base, slideBase(QStringLiteral("chant"), 2));
         // Une bande réglée mais éteinte garde ses messages ; sans message, pas de bande.

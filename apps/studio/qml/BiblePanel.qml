@@ -278,6 +278,22 @@ Panel {
                 onClicked: RegieView.bibleClickLive = !RegieView.bibleClickLive
             }
 
+            // Où vont les versets : plein écran (ils deviennent la base) ou en bandeau, par-dessus la base qui reste.
+            LButton {
+                objectName: "bibleTargetButton"
+                text: Bible.liveTarget === "band" ? qsTr("En bandeau") : qsTr("Plein écran")
+                implicitHeight: 26
+                leftPadding: 9
+                rightPadding: 9
+                font.pixelSize: Theme.fontSmall
+                active: Bible.liveTarget === "band"
+                accent: Theme.live
+                hint: Bible.liveTarget === "band"
+                      ? qsTr("Les versets passent en bandeau, par-dessus ce qui est à l'antenne (caméra, vidéo, fond), qui reste. Cliquer pour les envoyer en plein écran")
+                      : qsTr("Les versets passent en plein écran et remplacent ce qui est à l'antenne. Cliquer pour les envoyer en bandeau, par-dessus")
+                onClicked: Bible.liveTarget = Bible.liveTarget === "band" ? "full" : "band"
+            }
+
             LButton {
                 id: layoutButton
                 objectName: "bibleLayoutButton"
@@ -1102,8 +1118,10 @@ Panel {
             }
             LButton {
                 objectName: "bibleLiveButton"
-                text: qsTr("Envoyer en direct")
-                hint: qsTr("Ajoute le passage juste après ce qui est au programme et l'y envoie, en un geste (Maj+Entrée)")
+                text: Bible.liveTarget === "band" ? qsTr("Envoyer en bandeau") : qsTr("Envoyer en direct")
+                hint: Bible.liveTarget === "band"
+                      ? qsTr("Ajoute le passage au déroulé et le montre en bandeau, par-dessus ce qui est à l'antenne (Maj+Entrée)")
+                      : qsTr("Ajoute le passage juste après ce qui est au programme et l'y envoie, en un geste (Maj+Entrée)")
                 primary: enabled
                 accent: Theme.live
                 enabled: root.isPassage && Live.serviceOpen

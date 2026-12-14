@@ -341,6 +341,7 @@ void SelfTest::run()
     stepThemeLayout();
     stepPinnedBackground();
     stepTicker();
+    stepBand();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -1828,6 +1829,75 @@ void SelfTest::stepTicker()
     pump(300);
     record(name, shown && layer && samples.size() > 40 && changes == 3 && monotonic && maxStep < 0.3 * 240
                      && qAbs(speed - 240) < 36 && stats.fps >= 45 && bright > 180, details);
+}
+
+// --- Régie à deux pistes (R3) : un bandeau par-dessus la base, qui reste visible --------------------------------
+
+void SelfTest::stepBand()
+{
+    const QString name = QStringLiteral("Bandeau sur la vraie sortie : une diapositive de chant passe en bas de l'image par-dessus un média "
+                                        "en base, qui reste visible au-dessus ; le texte du bandeau est lisible ; la base ne bouge pas ; "
+                                        "retiré, le bas de l'image redevient la base");
+    QQuickWindow *output = audienceWindow();
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    const int media = itemIndexOfKind(QStringLiteral("media"));
+    if (!output || song < 0 || media < 0) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de chant ni de média dans le service d'essai"));
+        return;
+    }
+    QJsonObject details;
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    m_ctx.live->goTo(media, 0);
+    pump(900);
+    const bool shown = m_ctx.live->showBand(song, 0);
+    QQuickItem *layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("bandLayer"));
+    pump(700);
+    const QImage with = capture(output, QStringLiteral("r3-bandeau.png"), &details);
+    const bool baseKept = m_ctx.live->liveItem() == media;
+    const bool layerVisible = layer && layer->isVisible() && layer->opacity() > 0.99;
+    m_ctx.live->hideBand();
+    pump(700);
+    QJsonObject scratch;
+    const QImage without = capture(output, QStringLiteral("r3-sans-bandeau.png"), &scratch);
+
+    // Mesures sur une grille : luminosité moyenne, plus claire et plus sombre, dans une bande horizontale.
+    struct Stats { double mean = 0; int brightest = 0; int darkest = 255; };
+    const auto measure = [](const QImage &image, double top, double bottom) {
+        Stats stats;
+        int count = 0;
+        if (image.isNull())
+            return stats;
+        for (int y = int(image.height() * top); y < int(image.height() * bottom); y += 3) {
+            for (int x = 0; x < image.width(); x += 3) {
+                const int gray = qGray(image.pixel(x, y));
+                stats.mean += gray;
+                stats.brightest = qMax(stats.brightest, gray);
+                stats.darkest = qMin(stats.darkest, gray);
+                ++count;
+            }
+        }
+        stats.mean = count > 0 ? stats.mean / count : 0;
+        return stats;
+    };
+    const Stats bandWith = measure(with, 0.76, 0.92);
+    const Stats bandWithout = measure(without, 0.76, 0.92);
+    const Stats topWith = measure(with, 0.10, 0.60);
+    details.insert(QStringLiteral("shown"), shown);
+    details.insert(QStringLiteral("layerVisible"), layerVisible);
+    details.insert(QStringLiteral("baseKept"), baseKept);
+    details.insert(QStringLiteral("bandMean"), bandWith.mean);
+    details.insert(QStringLiteral("bandMeanWithout"), bandWithout.mean);
+    details.insert(QStringLiteral("bandBrightest"), bandWith.brightest);
+    details.insert(QStringLiteral("bandDarkest"), bandWith.darkest);
+    details.insert(QStringLiteral("topMean"), topWith.mean);
+
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(300);
+    // Le bandeau assombrit le bas (fond à 80 %) et y pose du texte clair ; au-dessus, la base reste visible.
+    record(name, shown && baseKept && layerVisible && bandWith.brightest > 200 && bandWith.darkest < 70 && topWith.mean > 30
+                     && bandWith.mean < bandWithout.mean - 10, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

@@ -294,6 +294,7 @@ Panel {
                     slide: Live.currentSlide
                     pinnedBackground: Live.rehearsal ? ({}) : Live.pinnedBackground
                     ticker: Live.rehearsal ? ({}) : Live.ticker
+                    band: Live.rehearsal ? ({}) : Live.bandSlide
                     // En répétition, les sécurités du programme ne masquent pas ce qu'on répète.
                     black: !Live.rehearsal && Live.black
                     safety: !Live.rehearsal && Live.safety

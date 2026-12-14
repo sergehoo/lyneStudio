@@ -719,6 +719,9 @@ bool LiveSession::resume()
         updateMedia();
     }
     m_resumeMix = ProgramMix();
+    m_mix.band = saved.band;
+    if (m_mix.band.shown && bandItem() < 0)
+        m_mix.band.shown = false;   // sa diapositive a disparu du déroulé
     if (saved.overlay.announcements)
         startAnnouncements();
     m_mix.ticker = saved.ticker;
@@ -756,6 +759,73 @@ void LiveSession::persistSession()
         m_library->setSetting(kSessionSlide, slideId);
         m_library->setSetting(kSessionMix, mix);
     }, Qt::QueuedConnection);
+}
+
+// --- Bandeau : une diapositive du déroulé par-dessus la base -----------------------------------------------------
+
+int LiveSession::bandItem() const
+{
+    if (!m_mix.band.shown)
+        return -1;
+    SceneBase base;
+    base.kind = SceneBase::Kind::Slide;
+    base.itemId = m_mix.band.itemId;
+    base.slide = m_mix.band.slide;
+    return positionOfBase(base).item;
+}
+
+int LiveSession::bandSlideIndex() const
+{
+    return bandItem() < 0 ? -1 : m_mix.band.slide;
+}
+
+QVariantMap LiveSession::bandSlide() const
+{
+    const int item = bandItem();
+    if (item < 0)
+        return {};
+    const ServiceItem &source = service().items.at(item);
+    return SlideResolver::resolveBand(source.slides.at(m_mix.band.slide), themeStyleFor(source),
+                                      [this](const QString &mediaId) { return lookupMedia(mediaId); });
+}
+
+QString LiveSession::bandLabel() const
+{
+    const int item = bandItem();
+    return item < 0 ? QString() : service().items.at(item).slides.at(m_mix.band.slide).label;
+}
+
+bool LiveSession::showBand(int item, int slide)
+{
+    if (item < 0 || item >= service().items.size()) {
+        logWarning(kCategory, tr("Bandeau : cet élément n'est pas dans le déroulé."));
+        return false;
+    }
+    SceneBase base;
+    base.kind = SceneBase::Kind::Slide;
+    base.itemId = service().items.at(item).id;
+    base.slide = slide;
+    if (!positionOfBase(base).isValid()) {
+        logWarning(kCategory, tr("Bandeau : une section n'a pas de diapositive, ou celle-ci n'existe pas."));
+        return false;
+    }
+    if (m_mix.band.shown && m_mix.band.itemId == base.itemId && m_mix.band.slide == slide)
+        return true;
+    m_mix.band = { true, base.itemId, slide };
+    logInfo(kCategory, tr("Bandeau à l'antenne : %1.").arg(bandLabel()));
+    persistSession();
+    notify();
+    return true;
+}
+
+void LiveSession::hideBand()
+{
+    if (!m_mix.band.shown)
+        return;
+    m_mix.band.shown = false;
+    logInfo(kCategory, tr("Bandeau retiré de l'antenne."));
+    persistSession();
+    notify();
 }
 
 // --- Régie à deux pistes : PREVIEW et LIVE ----------------------------------------------------------------------
@@ -901,11 +971,32 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
                 overlay.kind = QStringLiteral("announcement");
             if (overlay.kind.isEmpty() && id == Scenes::kTickerId)
                 overlay.kind = QStringLiteral("ticker");
+            if (overlay.kind.isEmpty() && id == Scenes::kBandId)
+                overlay.kind = QStringLiteral("band");
             overlay.on = ref.value(QStringLiteral("on"), true).toBool();
             overlay.params = QJsonObject::fromVariantMap(ref.value(QStringLiteral("params")).toMap());
         }
         // Les sorties ne dessinent encore que la bande défilante et les annonces ; une superposition invisible
         // « à l'antenne » tromperait l'opérateur.
+        if (overlay.kind == QLatin1String("band")) {
+            // Le bandeau montre une diapositive du déroulé (par son index « item » ou son identifiant « itemId »).
+            const int item = overlay.params.value(QStringLiteral("item")).toInt(-1);
+            if (overlay.params.value(QStringLiteral("itemId")).toString().isEmpty() && item >= 0 && item < service().items.size())
+                overlay.params.insert(QStringLiteral("itemId"), service().items.at(item).id);
+            overlay.params.remove(QStringLiteral("item"));
+            SceneBase source;
+            source.kind = SceneBase::Kind::Slide;
+            source.itemId = overlay.params.value(QStringLiteral("itemId")).toString();
+            source.slide = overlay.params.value(QStringLiteral("slide")).toInt(0);
+            if (!positionOfBase(source).isValid()) {
+                *why = tr("Bandeau : il montre une diapositive du déroulé, et celle-ci n'y est pas (ou c'est une section).");
+                return std::nullopt;
+            }
+            overlay.id = Scenes::kBandId;
+            overlay = Scenes::normalized(overlay);
+            changes.overlays.append(overlay);
+            return changes;
+        }
         if (overlay.kind != QLatin1String("ticker") && overlay.kind != QLatin1String("announcement")) {
             *why = tr("La superposition « %1 » n'est pas encore dessinée par les sorties : rien n'est envoyé.")
                        .arg(overlay.kind.isEmpty() ? id : overlay.kind);
@@ -997,6 +1088,8 @@ bool LiveSession::clearLayer(const QString &layer)
         return setTickerShown(false) || !m_mix.ticker.shown;
     } else if (layer == Scenes::kAnnouncementsId) {
         clearAnnouncements();
+    } else if (layer == Scenes::kBandId) {
+        hideBand();
     } else {
         logWarning(kCategory, tr("Calque inconnu : « %1 ».").arg(layer));
         return false;
@@ -1028,7 +1121,17 @@ bool LiveSession::applyToLive(const Scene &target)
     if (target.mediaCleared != m_mix.background.cleared)
         setMediaCleared(target.mediaCleared);
     for (const SceneOverlay &overlay : target.overlays) {
-        if (overlay.kind == QLatin1String("ticker")) {
+        if (overlay.kind == QLatin1String("band")) {
+            SceneBase source;
+            source.kind = SceneBase::Kind::Slide;
+            source.itemId = overlay.params.value(QStringLiteral("itemId")).toString();
+            source.slide = overlay.params.value(QStringLiteral("slide")).toInt(0);
+            const Position position = positionOfBase(source);
+            if (overlay.on && position.isValid())
+                showBand(position.item, position.slide);
+            else if (!overlay.on)
+                hideBand();
+        } else if (overlay.kind == QLatin1String("ticker")) {
             applyTickerOverlay(overlay);
         } else if (overlay.kind == QLatin1String("announcement")) {
             if (overlay.on && !m_mix.overlay.announcements)
@@ -1132,6 +1235,19 @@ bool LiveSession::setChannelShown(const QString &channel, bool shown)
         return shown ? startAnnouncements() : (clearAnnouncements(), true);
     else if (channel == QLatin1String("ticker"))
         return setTickerShown(shown);
+    else if (channel == QLatin1String("band")) {
+        if (!shown) {
+            hideBand();
+            return true;
+        }
+        // Rend le dernier bandeau montré, s'il est encore au déroulé.
+        SceneBase source;
+        source.kind = SceneBase::Kind::Slide;
+        source.itemId = m_mix.band.itemId;
+        source.slide = m_mix.band.slide;
+        const Position found = positionOfBase(source);
+        return found.isValid() && showBand(found.item, found.slide);
+    }
     else if (channel == QLatin1String("safety"))
         setSafety(shown);
     else if (channel == QLatin1String("black"))
