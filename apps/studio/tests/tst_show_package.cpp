@@ -163,6 +163,40 @@ private slots:
 
     // --- Paquets .lyne-show --------------------------------------------------------
 
+    void aThemeImageTravelsWithItsTheme()
+    {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("photo.png"), pseudoRandom(20000, 21));
+        Library source;
+        QVERIFY(source.open(dir.filePath("poste-a")));
+        MediaAsset photo;
+        photo.name = "Photo du thème";
+        photo.kind = "image";
+        photo.path = dir.filePath("photo.png");
+        QVERIFY(source.saveMedia(photo));
+        Theme custom;
+        custom.name = "Thème photo";
+        custom.style = source.theme(themes::kNight).style;
+        custom.style.insert("layers", QJsonArray { QJsonObject { { "id", "fond" }, { "type", "image" }, { "mediaId", photo.id }, { "fit", "cover" } } });
+        QVERIFY(source.saveTheme(custom));
+        Service service;
+        service.name = "Culte au thème photo";
+        service.themeId = custom.id;
+        service.items = { SlideBuilder::announcementItem("Annonce", "Texte") };   // l'image n'est utilisée que par le thème
+        QVERIFY(source.saveService(service));
+
+        const ShowPackage::ExportResult exported = ShowPackage::exportShow(source, service, dir.filePath("photo.lyne-show"));
+        QVERIFY2(exported.ok, qPrintable(exported.error));
+        QCOMPARE(exported.mediaCount, 1);
+        Library target;
+        QVERIFY(target.open(dir.filePath("poste-b")));
+        const ShowPackage::ImportResult imported = ShowPackage::importShow(target, dir.filePath("photo.lyne-show"));
+        QVERIFY2(imported.ok, qPrintable(imported.error));
+        QCOMPARE(imported.mediaAdded, 1);
+        QVERIFY(target.mediaAsset(photo.id).exists());
+        QCOMPARE(target.theme(custom.id).style.value("layers").toArray().at(0).toObject().value("mediaId").toString(), photo.id);
+    }
+
     void showTravelsBetweenTwoLibraries()
     {
         QTemporaryDir dir;

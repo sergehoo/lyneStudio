@@ -84,6 +84,12 @@ QStringList referencedMedia(const Service &service, const QList<Theme> &themes)
             collectMedia(slide.content, &ids);
     }
     for (const Theme &theme : themes) {
+        // Les images des calques du thème (image de fond comprise) voyagent avec lui.
+        for (const QJsonValue &layer : theme.style.value(QStringLiteral("layers")).toArray()) {
+            const QString layerMedia = layer.toObject().value(QStringLiteral("mediaId")).toString();
+            if (!layerMedia.isEmpty() && !ids.contains(layerMedia))
+                ids << layerMedia;
+        }
         const QString id = theme.style.value(QStringLiteral("background")).toObject().value(QStringLiteral("mediaId")).toString();
         if (!id.isEmpty() && !ids.contains(id))
             ids.append(id);

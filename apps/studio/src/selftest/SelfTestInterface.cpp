@@ -1839,6 +1839,85 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : fonds Lyne — galerie dessinée, fond ajouté à la bibliothèque à la souris, marqué, sans doublon"));
 
+    // --- Thème personnel : réglages rapides et image de fond, à la souris ------------------------------------------------
+    begin();
+    {
+        check(QStringLiteral("onglet Thèmes"), uiClick(uiButton(QStringLiteral("Thèmes"), QStringLiteral("libraryPanel"))));
+        settle(300);
+        QStringList idsBefore;
+        for (const QVariant &row : m_ctx.studio->themes()->rows())
+            idsBefore << row.toMap().value(QStringLiteral("themeId")).toString();
+        // Le premier thème de la liste (toujours visible en haut de la grille).
+        const QString firstTheme = idsBefore.value(0);
+        check(QStringLiteral("premier thème choisi"), uiClick(uiItem(QStringLiteral("themeTile-") + firstTheme)));
+        const int themesBefore = m_ctx.studio->themes()->rowCount();
+        check(QStringLiteral("« Dupliquer » crée un thème personnel"), uiClick(uiButton(QStringLiteral("Dupliquer"), QStringLiteral("libraryPanel")))
+                                                                     && (settle(400), m_ctx.studio->themes()->rowCount() == themesBefore + 1)
+                                                                     && uiItem(QStringLiteral("themeEditor")) && uiItem(QStringLiteral("themeEditor"))->isVisible());
+        QString copy;
+        for (const QVariant &row : m_ctx.studio->themes()->rows()) {
+            if (!idsBefore.contains(row.toMap().value(QStringLiteral("themeId")).toString()))
+                copy = row.toMap().value(QStringLiteral("themeId")).toString();
+        }
+        const auto themeNow = [&] { return m_ctx.studio->themeDetails(copy); };
+        // Le réglage du thème défile : on amène l'élément voulu en vue, comme à la molette.
+        const auto reveal = [&](const QString &objectName) {
+            QQuickItem *target = uiItem(objectName);
+            QQuickItem *editor = uiItem(QStringLiteral("themeEditor"));
+            QQuickItem *flick = editor ? editor->property("contentItem").value<QQuickItem *>() : nullptr;
+            if (target && flick) {
+                QQuickItem *content = flick->property("contentItem").value<QQuickItem *>();
+                const double y = target->mapToItem(content ? content : flick, QPointF(0, 0)).y();
+                const double maxY = qMax(0.0, flick->property("contentHeight").toDouble() - flick->height());
+                flick->setProperty("contentY", qBound(0.0, y - flick->height() / 3, maxY));
+                settle(200);
+            }
+            return target;
+        };
+        const QVariantList images = m_ctx.studio->imageChoices();
+        const QString imageName = images.value(0).toMap().value(QStringLiteral("name")).toString();
+        details.insert(QStringLiteral("themeImage"), imageName);
+        check(QStringLiteral("liste des images ouverte"), !imageName.isEmpty() && uiClick(reveal(QStringLiteral("themeImageBox"))));
+        check(QStringLiteral("image choisie : posée en fond du thème"), (settle(300), uiClick(uiButton(imageName)))
+                                                                       && (settle(400), !themeNow().value(QStringLiteral("backgroundImage")).toMap().isEmpty()));
+        check(QStringLiteral("« Ajuster » : l'image entière, le dégradé autour"),
+              uiClick(reveal(QStringLiteral("themeFit-contain")))
+                  && themeNow().value(QStringLiteral("backgroundImage")).toMap().value(QStringLiteral("fit")).toString() == QLatin1String("contain")
+                  && uiItem(QStringLiteral("themeFit-contain"))->property("active").toBool());
+        check(QStringLiteral("opacité « − » : 95 %"), uiClick(reveal(QStringLiteral("minus-themeImageOpacity")))
+                                                     && qAbs(themeNow().value(QStringLiteral("backgroundImage")).toMap().value(QStringLiteral("opacity")).toDouble() - 0.95) < 1e-6);
+        const auto bodySize = [&] {
+            return themeNow().value(QStringLiteral("style")).toMap().value(QStringLiteral("text")).toMap()
+                .value(QStringLiteral("body")).toMap().value(QStringLiteral("size")).toInt();
+        };
+        const int sizeBefore = bodySize();
+        check(QStringLiteral("taille du texte « + »"), uiClick(reveal(QStringLiteral("plus-themeBodySize"))) && bodySize() == sizeBefore + 2
+                                                      && uiItem(QStringLiteral("themeBodySizeField"))->property("text").toString() == QString::number(sizeBefore + 2));
+        check(QStringLiteral("couleur du haut du dégradé choisie dans la palette"),
+              uiClick(reveal(QStringLiteral("themeFromColorButton"))) && uiClick(uiItem(QStringLiteral("themeFromColorPalette-0-11")))
+                  && themeNow().value(QStringLiteral("style")).toMap().value(QStringLiteral("background")).toMap().value(QStringLiteral("from")).toString() == QLatin1String("#3d8bfd"));
+        uiClick(reveal(QStringLiteral("themeFromColorButton")));   // referme la palette
+        // L'aperçu du thème montre l'image : la description résolue de sa vignette porte le calque « fond ».
+        bool previewShowsImage = false;
+        for (const QVariant &row : m_ctx.studio->themes()->rows()) {
+            if (row.toMap().value(QStringLiteral("themeId")).toString() == copy)
+                previewShowsImage = row.toMap().value(QStringLiteral("preview")).toMap().value(QStringLiteral("themeLayers")).toList().size() == 1;
+        }
+        QQuickItem *editorPreview = uiItem(QStringLiteral("themeEditorPreview"));
+        QQuickItem *previewView = editorPreview && !editorPreview->childItems().isEmpty() ? editorPreview->childItems().constFirst() : nullptr;
+        const bool editorPreviewShowsImage = previewView && editorPreview->isVisible()
+            && previewView->property("slide").toMap().value(QStringLiteral("themeLayers")).toList().size() == 1;
+        check(QStringLiteral("l'aperçu du thème montre l'image"), previewShowsImage && editorPreviewShowsImage);
+        capture(window, QStringLiteral("i45-theme-image-de-fond.png"), &scratch);
+        check(QStringLiteral("« Aucune image » retire l'image"), uiClick(reveal(QStringLiteral("themeImageBox")))
+                                                                && (settle(300), uiClick(uiButton(QStringLiteral("Aucune image"))))
+                                                                && (settle(300), !themeNow().contains(QStringLiteral("backgroundImage")))
+                                                                && !uiItem(QStringLiteral("themeFit-cover"))->isEnabled());
+        clean(QStringLiteral("thèmes"), uiAudit());
+        check(QStringLiteral("thème d'essai retiré"), m_ctx.studio->deleteTheme(copy));
+    }
+    end(QStringLiteral("Interface : thème personnel — dupliqué, image de fond choisie, ajustée, opacité, couleur et taille à la souris, aperçu à jour, image retirée"));
+
     // --- Ergonomie de l'éditeur : couleurs, réglages à la souris, mise en forme d'une partie du texte ----------------
     begin();
     {

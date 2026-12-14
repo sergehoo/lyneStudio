@@ -1,11 +1,16 @@
 // Mise en page des thèmes : ce que les thèmes d'aujourd'hui donnent ne doit pas bouger quand le modèle s'étend
 // (zones de texte, calques, zones libres), et ce que le modèle étendu ajoute est vérifié ici.
 
+#include "app/StudioController.h"
 #include "content/BuiltinThemes.h"
+#include "data/Library.h"
+#include "presentation/LiveSession.h"
+#include "presentation/ServiceDocument.h"
 #include "presentation/SlideResolver.h"
 #include "presentation/TextFit.h"
 
 #include <QFile>
+#include <QTemporaryDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QtTest>
@@ -183,6 +188,74 @@ private slots:
         QVERIFY(onVerse.at(1).toMap().value("text").toString().startsWith("Culte du "));
         QVERIFY(!onVerse.at(1).toMap().value("text").toString().contains('{'));
         QCOMPARE(SlideResolver::resolve(referenceSlides().at(0), style).value("themeTexts").toList().size(), 1);
+    }
+
+    void aPersonalThemeGetsABackgroundImageOverItsGradient()
+    {
+        QTemporaryDir dir;
+        Library library;
+        QVERIFY(library.open(dir.filePath("bibliotheque")));
+        ServiceDocument document(&library);
+        LiveSession live(&document, &library);
+        StudioController studio(&library, &document, &live);
+        QFile png(dir.filePath("fond.png"));
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        png.write(QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+        png.close();
+        MediaAsset image;
+        image.name = "Photo";
+        image.kind = "image";
+        image.path = dir.filePath("fond.png");
+        QVERIFY(library.saveMedia(image));
+        MediaAsset sound;
+        sound.name = "Son";
+        sound.kind = "audio";
+        sound.path = dir.filePath("fond.png");
+        QVERIFY(library.saveMedia(sound));
+
+        // Un thème fourni ne se modifie pas.
+        QVERIFY(!studio.setThemeBackgroundImage(themes::kNight, image.id));
+        const QString theme = studio.duplicateTheme(themes::kNight, "Thème photo");
+        QVERIFY(!theme.isEmpty());
+        QVERIFY(!studio.setThemeBackgroundImage(theme, "inconnu"));
+        QVERIFY(!studio.setThemeBackgroundImage(theme, sound.id));                  // pas une image
+        QVERIFY(!studio.setThemeBackgroundImageOption(theme, "fit", "contain"));   // pas encore d'image
+        QVERIFY(studio.setThemeBackgroundImage(theme, image.id));
+        QVERIFY(studio.setThemeBackgroundImageOption(theme, "fit", "contain"));
+        QVERIFY(studio.setThemeBackgroundImageOption(theme, "opacity", 0.0));      // ramené à 0,05
+        QVERIFY(!studio.setThemeBackgroundImageOption(theme, "fit", "mosaïque"));
+        QVariantMap details = studio.themeDetails(theme);
+        const QVariantMap backgroundImage = details.value("backgroundImage").toMap();
+        QCOMPARE(backgroundImage.value("mediaId").toString(), image.id);
+        QCOMPARE(backgroundImage.value("fit").toString(), QString("contain"));
+        QCOMPARE(backgroundImage.value("opacity").toDouble(), 0.05);
+        QVERIFY(!backgroundImage.value("missing").toBool());
+        // Le dégradé du thème reste, sous l'image ; l'image passe sous les autres calques.
+        QJsonObject style = library.theme(theme).style;
+        QCOMPARE(style.value("background").toObject().value("type").toString(), QString("gradient"));
+        style.insert("layers", QJsonArray { style.value("layers").toArray().at(0),
+                                            QJsonObject { { "id", "cadre" }, { "type", "shape" } } });
+        Theme saved = library.theme(theme);
+        saved.style = style;
+        QVERIFY(library.saveTheme(saved));
+        QVERIFY(studio.setThemeBackgroundImage(theme, image.id));                   // remplacer garde l'ordre et les réglages
+        QJsonArray layers = library.theme(theme).style.value("layers").toArray();
+        QCOMPARE(layers.size(), 2);
+        QCOMPARE(layers.at(0).toObject().value("id").toString(), QString("fond"));
+        QCOMPARE(layers.at(0).toObject().value("fit").toString(), QString("contain"));
+        const QVariantMap resolved = SlideResolver::resolve(referenceSlides().at(0), library.theme(theme).style,
+                                                            [&](const QString &id) { return library.mediaAsset(id); });
+        QCOMPARE(resolved.value("background").toMap().value("kind").toString(), QString("gradient"));
+        QCOMPARE(resolved.value("themeLayers").toList().at(0).toMap().value("fit").toString(), QString("contain"));
+        // Retirer l'image laisse le cadre.
+        QVERIFY(studio.setThemeBackgroundImage(theme, QString()));
+        layers = library.theme(theme).style.value("layers").toArray();
+        QCOMPARE(layers.size(), 1);
+        QVERIFY(!studio.themeDetails(theme).contains("backgroundImage"));
+        // Le choix ne propose que des images.
+        const QVariantList choices = studio.imageChoices();
+        QCOMPARE(choices.size(), 1);
+        QCOMPARE(choices.at(0).toMap().value("mediaId").toString(), image.id);
     }
 };
 

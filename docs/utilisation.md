@@ -176,7 +176,13 @@ Les retouches des autres diapositives ne touchent jamais l'antenne, et la lectur
 | **Média** | Une image ou une vidéo de la bibliothèque (onglet Médias, « Utiliser en fond de diapositive ») : cadrage (remplir l'écran ou montrer en entier, partie montrée, zoom), point d'entrée et fin d'une vidéo, opacité, lecture en boucle |
 | **Assombrir** | Pour tout fond propre à la diapositive : un voile noir qui garde le texte lisible |
 
-Un thème personnel se crée en dupliquant un thème intégré (onglet Thèmes). Les médias utilisés voyagent dans le paquet `.lyne-show` du service.
+**Thèmes personnels.** Dans l'onglet Thèmes, choisissez un thème puis **Dupliquer** : la copie se règle aussitôt (les thèmes fournis ne se modifient pas). Pendant le réglage, un aperçu du thème est redessiné à chaque changement, et la grille se réduit à une rangée pour laisser la place aux réglages.
+
+- **Réglages rapides** : nom ; couleurs du haut et du bas du dégradé, du titre et du texte (sélecteur de couleurs) ; tailles du titre et du texte (− / +, curseur, valeur en px).
+- **Image de fond** : une image de la bibliothèque (importée, ou prise dans Médias › « Fonds Lyne… »), posée **sur** le dégradé du thème. **Remplir** couvre tout l'écran (quitte à rogner l'image), **Ajuster** montre l'image entière avec le dégradé autour, **Étirer** l'adapte aux proportions de l'écran ; l'**opacité** laisse voir le dégradé au travers. « Aucune image » la retire. Une diapositive qui a son propre fond garde le sien ; une image introuvable laisse le dégradé seul au public et c'est dit à la régie.
+- Le thème peut aussi porter des zones de texte, des cadres et des zones libres (voir le [format des thèmes](formats/diapositive.md#mise-en-page-propre-au-thème-facultative)) ; leur réglage à la souris viendra dans l'onglet Thèmes.
+
+Les médias utilisés — par les diapositives comme par le thème (image de fond comprise) — voyagent dans le paquet `.lyne-show` du service.
 
 ## Médias : bibliothèque, listes de lecture, lecture
 

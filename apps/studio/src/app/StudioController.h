@@ -203,6 +203,13 @@ public:
     Q_INVOKABLE bool deleteTheme(const QString &themeId);
     Q_INVOKABLE bool setThemeValue(const QString &themeId, const QString &path, const QVariant &value);
     Q_INVOKABLE QVariantMap themeDetails(const QString &themeId) const;
+    // Image de fond d'un thème personnel : un calque « fond » sur toute la scène, posé sur la couleur ou le dégradé
+    // du thème (visible sous une image ajustée ou transparente). mediaId vide : l'image est retirée.
+    Q_INVOKABLE bool setThemeBackgroundImage(const QString &themeId, const QString &mediaId);
+    // « fit » (cover, contain, stretch) ou « opacity » (0,05 à 1).
+    Q_INVOKABLE bool setThemeBackgroundImageOption(const QString &themeId, const QString &key, const QVariant &value);
+    // Les images de la bibliothèque, pour le choix : [{ mediaId, name, missing }].
+    Q_INVOKABLE QVariantList imageChoices() const;
     // Les couleurs du thème d'un élément (textes, fond, bandeau…), sans doublon : la palette « du thème ».
     Q_INVOKABLE QVariantList themeColorsFor(int item) const;
     Q_INVOKABLE QVariantMap themePreview(const QString &themeId) const;

@@ -1741,17 +1741,118 @@ bool StudioController::setThemeValue(const QString &themeId, const QString &path
     return report(m_library->saveTheme(theme), m_library->lastError());
 }
 
+namespace {
+const QString kThemeBackgroundLayer = QStringLiteral("fond");
+
+// Le calque « fond » d'un style de thème, s'il existe (index dans « layers », sinon −1).
+qsizetype backgroundLayerIndex(const QJsonObject &style)
+{
+    const QJsonArray layers = style.value(QStringLiteral("layers")).toArray();
+    for (qsizetype i = 0; i < layers.size(); ++i) {
+        if (layers.at(i).toObject().value(QStringLiteral("id")).toString() == kThemeBackgroundLayer)
+            return i;
+    }
+    return -1;
+}
+} // namespace
+
 QVariantMap StudioController::themeDetails(const QString &themeId) const
 {
     const Theme theme = m_library->theme(themeId);
     if (theme.id.isEmpty())
         return {};
-    return {
+    QVariantMap details {
         { QStringLiteral("themeId"), theme.id },
         { QStringLiteral("name"), theme.name },
         { QStringLiteral("builtin"), theme.builtin },
         { QStringLiteral("style"), theme.style.toVariantMap() },
     };
+    const qsizetype index = backgroundLayerIndex(theme.style);
+    if (index >= 0) {
+        const QJsonObject layer = theme.style.value(QStringLiteral("layers")).toArray().at(index).toObject();
+        const MediaAsset asset = m_library->mediaAsset(layer.value(QStringLiteral("mediaId")).toString());
+        details.insert(QStringLiteral("backgroundImage"), QVariantMap {
+            { QStringLiteral("mediaId"), layer.value(QStringLiteral("mediaId")).toString() },
+            { QStringLiteral("name"), asset.name },
+            { QStringLiteral("fit"), layer.value(QStringLiteral("fit")).toString(QStringLiteral("cover")) },
+            { QStringLiteral("opacity"), layer.value(QStringLiteral("opacity")).toDouble(1.0) },
+            { QStringLiteral("missing"), asset.id.isEmpty() || !asset.exists() },
+        });
+    }
+    return details;
+}
+
+bool StudioController::setThemeBackgroundImage(const QString &themeId, const QString &mediaId)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        return report(false, tr("Thème introuvable."));
+    if (theme.builtin)
+        return report(false, tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    const qsizetype index = backgroundLayerIndex(theme.style);
+    if (mediaId.isEmpty()) {
+        if (index >= 0)
+            layers.removeAt(index);
+    } else {
+        const MediaAsset asset = m_library->mediaAsset(mediaId);
+        if (asset.id.isEmpty())
+            return report(false, tr("Image introuvable dans la bibliothèque."));
+        if (asset.kind != QLatin1String("image"))
+            return report(false, tr("« %1 » n'est pas une image : seule une image peut servir de fond de thème.").arg(asset.name));
+        QJsonObject layer = index >= 0 ? layers.at(index).toObject() : QJsonObject {
+            { QStringLiteral("id"), kThemeBackgroundLayer }, { QStringLiteral("type"), QStringLiteral("image") },
+            { QStringLiteral("fit"), QStringLiteral("cover") }, { QStringLiteral("opacity"), 1.0 },
+            { QStringLiteral("x"), 0.0 }, { QStringLiteral("y"), 0.0 }, { QStringLiteral("w"), 1.0 }, { QStringLiteral("h"), 1.0 } };
+        layer.insert(QStringLiteral("mediaId"), mediaId);
+        if (index >= 0)
+            layers.replace(index, layer);
+        else
+            layers.prepend(layer);   // le fond passe sous tous les autres calques
+    }
+    if (layers.isEmpty())
+        theme.style.remove(QStringLiteral("layers"));
+    else
+        theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+bool StudioController::setThemeBackgroundImageOption(const QString &themeId, const QString &key, const QVariant &value)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        return report(false, tr("Thème introuvable."));
+    if (theme.builtin)
+        return report(false, tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+    const qsizetype index = backgroundLayerIndex(theme.style);
+    if (index < 0)
+        return report(false, tr("Ce thème n'a pas d'image de fond."));
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    QJsonObject layer = layers.at(index).toObject();
+    if (key == QLatin1String("fit")) {
+        const QString fit = value.toString();
+        if (fit != QLatin1String("cover") && fit != QLatin1String("contain") && fit != QLatin1String("stretch"))
+            return report(false, tr("Ajustement inconnu : %1.").arg(fit));
+        layer.insert(QStringLiteral("fit"), fit);
+    } else if (key == QLatin1String("opacity")) {
+        layer.insert(QStringLiteral("opacity"), qBound(0.05, value.toDouble(), 1.0));
+    } else {
+        return report(false, tr("Réglage inconnu : %1.").arg(key));
+    }
+    layers.replace(index, layer);
+    theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+QVariantList StudioController::imageChoices() const
+{
+    QVariantList choices;
+    for (const MediaAsset &asset : m_library->media()) {
+        if (asset.kind == QLatin1String("image"))
+            choices.append(QVariantMap { { QStringLiteral("mediaId"), asset.id }, { QStringLiteral("name"), asset.name },
+                                         { QStringLiteral("missing"), !asset.exists() } });
+    }
+    return choices;
 }
 
 QVariantList StudioController::themeColorsFor(int index) const
