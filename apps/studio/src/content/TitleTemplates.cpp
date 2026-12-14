@@ -83,6 +83,42 @@ const QList<TitleTemplate> &titleTemplates()
           { { QStringLiteral("series"), tr("Série"), tr("Les chemins du matin"), false },
             { QStringLiteral("title"), tr("Titre"), tr("Marcher dans la lumière"), false },
             { QStringLiteral("speaker"), tr("Par"), tr("Camille Durand"), false } } },
+        // --- Modèles modernes ----------------------------------------------------------------------------
+        { QStringLiteral("quote"), tr("Citation"), QStringLiteral("quote"),
+          tr("De grands guillemets ambrés, la citation en italique, puis son auteur."),
+          { { QStringLiteral("text"), tr("Citation"), tr("La joie partagée grandit ; la peine partagée diminue."), true },
+            { QStringLiteral("author"), tr("Auteur"), tr("Proverbe"), false } } },
+        { QStringLiteral("welcome"), tr("Bienvenue"), QStringLiteral("welcome"),
+          tr("Un grand « Bienvenue », le nom de l'église et une ligne d'accueil, sur un filet ambré."),
+          { { QStringLiteral("title"), tr("Titre"), tr("Bienvenue"), false },
+            { QStringLiteral("place"), tr("Lieu"), tr("Église du Centre"), false },
+            { QStringLiteral("line"), tr("Ligne d'accueil"), tr("Installez-vous, le culte commence bientôt"), false } } },
+        { QStringLiteral("event"), tr("Événement — date et lieu"), QStringLiteral("announcement"),
+          tr("Le nom de l'événement, puis la date dans une pastille et le lieu en dessous."),
+          { { QStringLiteral("title"), tr("Événement"), tr("Soirée de louange"), false },
+            { QStringLiteral("date"), tr("Date"), tr("Vendredi 24 · 19 h 30"), false },
+            { QStringLiteral("place"), tr("Lieu"), tr("Grande salle"), false } } },
+        { QStringLiteral("key-points"), tr("Points clés"), QStringLiteral("sermon"),
+          tr("Un titre, puis les points apparaissent ligne à ligne, chacun sur sa ligne."),
+          { { QStringLiteral("title"), tr("Titre"), tr("Trois pas pour la semaine"), false },
+            { QStringLiteral("points"), tr("Points (un par ligne)"), tr("1. Écouter\n2. Partager\n3. Servir"), true } } },
+        { QStringLiteral("lower-third-pill"), tr("Bandeau moderne — pastille"), QStringLiteral("lower-third"),
+          tr("Un nom et sa fonction dans une pastille arrondie, avec un point ambré."),
+          { { QStringLiteral("name"), tr("Nom"), tr("Camille Durand"), false },
+            { QStringLiteral("role"), tr("Fonction"), tr("Responsable de la louange"), false } } },
+        { QStringLiteral("prayer"), tr("Temps de prière"), QStringLiteral("prayer"),
+          tr("Une étiquette discrète, puis le sujet de prière qui apparaît en fondu, lentement."),
+          { { QStringLiteral("label"), tr("Étiquette"), tr("Temps de prière"), false },
+            { QStringLiteral("text"), tr("Sujet"), tr("Pour les familles de notre quartier"), true } } },
+        { QStringLiteral("giving"), tr("Offrandes"), QStringLiteral("giving"),
+          tr("Un titre, comment donner, et une ligne de remerciement."),
+          { { QStringLiteral("title"), tr("Titre"), tr("Offrandes"), false },
+            { QStringLiteral("how"), tr("Comment donner"), tr("Corbeilles à l'entrée\nou virement : voir le panneau d'accueil"), true },
+            { QStringLiteral("thanks"), tr("Remerciement"), tr("Merci pour votre générosité"), false } } },
+        { QStringLiteral("closing"), tr("Fin du culte — à bientôt"), QStringLiteral("bumper"),
+          tr("Un grand « Merci » et le prochain rendez-vous, entre deux filets."),
+          { { QStringLiteral("title"), tr("Titre"), tr("Merci"), false },
+            { QStringLiteral("next"), tr("Prochain rendez-vous"), tr("À dimanche prochain, 10 h"), false } } },
     };
     return templates;
 }
@@ -114,6 +150,14 @@ QString titleCategoryLabel(const QString &category)
         return tr("Bumpers");
     if (category == QLatin1String("sermon"))
         return tr("Prédication");
+    if (category == QLatin1String("quote"))
+        return tr("Citations");
+    if (category == QLatin1String("welcome"))
+        return tr("Accueil");
+    if (category == QLatin1String("prayer"))
+        return tr("Prière");
+    if (category == QLatin1String("giving"))
+        return tr("Offrandes");
     return tr("Titres");
 }
 
@@ -219,6 +263,97 @@ ServiceItem buildTitleItem(const QString &templateId, const QVariantMap &values,
             objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 500, 800)), 0.10, 0.655, 0.07, 0.006));
         add(&objects, value("speaker"), placed(text(QStringLiteral("body"), value("speaker"), 46, 500, QStringLiteral("left"),
                                                     motion(QStringLiteral("rise"), 600, 950)), 0.10, 0.68, 0.80, 0.07));
+    } else if (id == QLatin1String("quote")) {
+        title = value("text").left(40);
+        if (!value("text").isEmpty()) {
+            QJsonObject mark = text(QStringLiteral("title"), QStringLiteral("“"), 260, 800, QStringLiteral("left"), motion(QStringLiteral("zoom"), 600));
+            mark.insert(QStringLiteral("color"), kAccent);
+            objects.append(placed(mark, 0.08, 0.10, 0.20, 0.26));
+        }
+        QJsonObject words = text(QStringLiteral("body"), value("text"), 72, 500, QStringLiteral("left"), motion(QStringLiteral("fade"), 900, 250));
+        words.insert(QStringLiteral("italic"), true);
+        add(&objects, value("text"), placed(words, 0.14, 0.28, 0.76, 0.40));
+        QJsonObject author = text(QStringLiteral("caption"), value("author").isEmpty() ? QString() : QStringLiteral("— ") + value("author"),
+                                  40, 600, QStringLiteral("left"), motion(QStringLiteral("rise"), 600, 900));
+        author.insert(QStringLiteral("color"), kAccent);
+        add(&objects, value("author"), placed(author, 0.14, 0.72, 0.76, 0.07));
+    } else if (id == QLatin1String("welcome")) {
+        title = value("title");
+        QJsonObject big = text(QStringLiteral("title"), value("title"), 150, 800, QStringLiteral("center"), motion(QStringLiteral("rise"), 800));
+        add(&objects, value("title"), placed(big, 0.06, 0.24, 0.88, 0.22));
+        if (!value("title").isEmpty())
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 600, 500)), 0.44, 0.49, 0.12, 0.006));
+        QJsonObject place = text(QStringLiteral("body"), value("place"), 56, 600, QStringLiteral("center"), motion(QStringLiteral("fade"), 700, 650));
+        place.insert(QStringLiteral("uppercase"), true);
+        place.insert(QStringLiteral("letterSpacing"), 6);
+        add(&objects, value("place"), placed(place, 0.10, 0.53, 0.80, 0.08));
+        QJsonObject line = text(QStringLiteral("caption"), value("line"), 38, 500, QStringLiteral("center"), motion(QStringLiteral("fade"), 700, 1000));
+        line.insert(QStringLiteral("color"), QStringLiteral("#d0d6e0"));
+        add(&objects, value("line"), placed(line, 0.10, 0.64, 0.80, 0.07));
+    } else if (id == QLatin1String("event")) {
+        title = value("title");
+        add(&objects, value("title"), placed(text(QStringLiteral("title"), value("title"), 120, 800, QStringLiteral("center"),
+                                                  motion(QStringLiteral("rise"), 700)), 0.06, 0.22, 0.88, 0.24));
+        if (!value("date").isEmpty())
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("zoom"), 500, 450), 40), 0.30, 0.52, 0.40, 0.10));
+        QJsonObject date = text(QStringLiteral("body"), value("date"), 50, 700, QStringLiteral("center"), motion(QStringLiteral("fade"), 500, 650));
+        date.insert(QStringLiteral("color"), kInk);
+        add(&objects, value("date"), placed(date, 0.30, 0.52, 0.40, 0.10));
+        QJsonObject place = text(QStringLiteral("caption"), value("place"), 44, 500, QStringLiteral("center"), motion(QStringLiteral("fade"), 600, 950));
+        place.insert(QStringLiteral("color"), QStringLiteral("#d0d6e0"));
+        add(&objects, value("place"), placed(place, 0.10, 0.67, 0.80, 0.08));
+    } else if (id == QLatin1String("key-points")) {
+        title = value("title");
+        QJsonObject head = text(QStringLiteral("title"), value("title"), 96, 700, QStringLiteral("left"), motion(QStringLiteral("rise"), 600));
+        add(&objects, value("title"), placed(head, 0.10, 0.12, 0.80, 0.16));
+        if (!value("title").isEmpty())
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 500, 300)), 0.10, 0.30, 0.08, 0.006));
+        QJsonObject points = text(QStringLiteral("body"), value("points"), 64, 500, QStringLiteral("left"), motion(QStringLiteral("lines"), 2400, 600));
+        points.insert(QStringLiteral("lineHeight"), 1.45);
+        points.insert(QStringLiteral("valign"), QStringLiteral("top"));
+        add(&objects, value("points"), placed(points, 0.10, 0.36, 0.80, 0.52));
+    } else if (id == QLatin1String("lower-third-pill")) {
+        title = value("name");
+        if (!value("name").isEmpty() || !value("role").isEmpty()) {
+            objects.append(placed(shape(kInk, 0.88, motion(QStringLiteral("slide-left"), 520), 64), 0.05, 0.77, 0.46, 0.13));
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("zoom"), 420, 250), 20), 0.068, 0.818, 0.022, 0.039));
+        }
+        QJsonObject name = text(QStringLiteral("title"), value("name"), 52, 700, QStringLiteral("left"), motion(QStringLiteral("fade"), 450, 300));
+        add(&objects, value("name"), placed(name, 0.105, 0.782, 0.39, 0.06));
+        QJsonObject role = text(QStringLiteral("body"), value("role"), 32, 500, QStringLiteral("left"), motion(QStringLiteral("fade"), 450, 480));
+        role.insert(QStringLiteral("color"), QStringLiteral("#c9d1dc"));
+        add(&objects, value("role"), placed(role, 0.105, 0.838, 0.39, 0.045));
+    } else if (id == QLatin1String("prayer")) {
+        title = value("text").isEmpty() ? value("label") : value("text").left(40);
+        QJsonObject label = text(QStringLiteral("caption"), value("label"), 36, 700, QStringLiteral("center"), motion(QStringLiteral("fade"), 800));
+        label.insert(QStringLiteral("uppercase"), true);
+        label.insert(QStringLiteral("letterSpacing"), 10);
+        label.insert(QStringLiteral("color"), kAccent);
+        add(&objects, value("label"), placed(label, 0.10, 0.30, 0.80, 0.07));
+        QJsonObject subject = text(QStringLiteral("body"), value("text"), 80, 500, QStringLiteral("center"), motion(QStringLiteral("fade"), 1600, 600));
+        subject.insert(QStringLiteral("lineHeight"), 1.3);
+        add(&objects, value("text"), placed(subject, 0.10, 0.39, 0.80, 0.32));
+    } else if (id == QLatin1String("giving")) {
+        title = value("title");
+        add(&objects, value("title"), placed(text(QStringLiteral("title"), value("title"), 120, 800, QStringLiteral("center"),
+                                                  motion(QStringLiteral("rise"), 700)), 0.08, 0.16, 0.84, 0.20));
+        if (!value("title").isEmpty())
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 500, 400)), 0.44, 0.385, 0.12, 0.006));
+        add(&objects, value("how"), placed(text(QStringLiteral("body"), value("how"), 56, 500, QStringLiteral("center"),
+                                                motion(QStringLiteral("fade"), 700, 550)), 0.10, 0.42, 0.80, 0.26));
+        QJsonObject thanks = text(QStringLiteral("caption"), value("thanks"), 40, 600, QStringLiteral("center"), motion(QStringLiteral("fade"), 700, 1000));
+        thanks.insert(QStringLiteral("color"), kAccent);
+        add(&objects, value("thanks"), placed(thanks, 0.10, 0.74, 0.80, 0.07));
+    } else if (id == QLatin1String("closing")) {
+        title = value("title");
+        if (!value("title").isEmpty()) {
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 700)), 0.34, 0.30, 0.32, 0.005));
+            objects.append(placed(shape(kAccent, 1.0, motion(QStringLiteral("mask"), 700, 150)), 0.34, 0.66, 0.32, 0.005));
+        }
+        QJsonObject big = text(QStringLiteral("title"), value("title"), 170, 800, QStringLiteral("center"), motion(QStringLiteral("zoom"), 900, 120));
+        add(&objects, value("title"), placed(big, 0.06, 0.32, 0.88, 0.24));
+        QJsonObject next = text(QStringLiteral("body"), value("next"), 46, 500, QStringLiteral("center"), motion(QStringLiteral("fade"), 600, 800));
+        add(&objects, value("next"), placed(next, 0.10, 0.575, 0.80, 0.07));
     }
 
     if (objects.isEmpty())

@@ -18,6 +18,7 @@
 #include "app/AirStatus.h"
 #include "app/KeyboardHome.h"
 #include "app/RichTextTools.h"
+#include "media/BackgroundTemplates.h"
 #include "media/MediaWaveform.h"
 #include "presentation/SequencePlayer.h"
 #include "app/PresentationImporter.h"
@@ -356,6 +357,7 @@ int main(int argc, char *argv[])
     // Vignettes des vidéos, gardées à côté de la bibliothèque du poste.
     engine.addImageProvider(QStringLiteral("poster"), new MediaPosterProvider(dataDir + QStringLiteral("/vignettes")));
     engine.addImageProvider(QStringLiteral("waveform"), new MediaWaveformProvider);
+    engine.addImageProvider(QStringLiteral("lynebg"), new BackgroundTemplateProvider);   // galerie des fonds Lyne
     CommandHelp commandHelp;
 
     const char *uri = "Lyne.Backend";

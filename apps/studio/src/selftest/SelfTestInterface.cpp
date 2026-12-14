@@ -9,6 +9,8 @@
 
 #include "selftest/SelfTest.h"
 
+#include "media/MediaImporter.h"
+
 #include "app/AirStatus.h"
 #include "app/CommandHelp.h"
 #include "app/KeyboardHome.h"
@@ -129,7 +131,12 @@ QStringList widerThanTheirColumn(QQuickItem *root)
     QStringList wide;
     for (QQuickItem *item : std::as_const(items)) {
         QQuickItem *parent = item->parentItem();
-        if (!item->isVisible() || !parent || !parent->inherits("QQuickColumnLayout") || item->width() <= parent->width() + 1)
+        if (!item->isVisible() || !parent)
+            continue;
+        // Une colonne plus étroite que sa rangée, ou un élément qui dépasse le bout de sa rangée.
+        const bool widerThanColumn = parent->inherits("QQuickColumnLayout") && item->width() > parent->width() + 1;
+        const bool pastRowEnd = parent->inherits("QQuickRowLayout") && item->x() + item->width() > parent->width() + 1;
+        if (!widerThanColumn && !pastRowEnd)
             continue;
         QStringList texts;
         for (QQuickItem *child : item->childItems()) {
@@ -809,6 +816,19 @@ void SelfTest::stepInterface()
             // l'image qui porte la retouche (dans les 3 s).
             const bool updated = waitFor([&] { return tap->frameSerial() > serial && imageDifference(shownBefore, tap->frame()) > 1.0; }, 3000);
             details.insert(QStringLiteral("framesUntilApplied"), tap->frameSerial() - serial);
+            {   // Diagnostic : quel objet a bougé, et de combien, entre la version envoyée et la version appliquée.
+                const QVariantList beforeObjects = sent.value(QStringLiteral("objects")).toList();
+                const QVariantList afterObjects = live->programSlide().value(QStringLiteral("objects")).toList();
+                QStringList moved;
+                for (int i = 0; i < qMin(beforeObjects.size(), afterObjects.size()); ++i) {
+                    const QVariantMap a = beforeObjects.at(i).toMap(), b = afterObjects.at(i).toMap();
+                    if (a.value(QStringLiteral("x")) != b.value(QStringLiteral("x")) || a.value(QStringLiteral("y")) != b.value(QStringLiteral("y")))
+                        moved << QStringLiteral("%1 « %2 » %3,%4 → %5,%6").arg(i).arg(b.value(QStringLiteral("text")).toString().left(20))
+                                     .arg(a.value(QStringLiteral("x")).toDouble(), 0, 'f', 3).arg(a.value(QStringLiteral("y")).toDouble(), 0, 'f', 3)
+                                     .arg(b.value(QStringLiteral("x")).toDouble(), 0, 'f', 3).arg(b.value(QStringLiteral("y")).toDouble(), 0, 'f', 3);
+                }
+                details.insert(QStringLiteral("movedOnApply"), moved.join(QStringLiteral(" | ")));
+            }
             details.insert(QStringLiteral("frameChangeOnApply"), imageDifference(shownBefore, tap->frame()));
             check(QStringLiteral("appliquée : la sortie montre la retouche"),
                   updated && imageDifference(shownBefore, tap->frame()) > 1.0 && sameAsOutput(QStringLiteral("frameVsOutputAfterApply"), &details));
@@ -1712,6 +1732,54 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
 
+    // --- Fonds Lyne : galerie, ajout à la bibliothèque à la souris, pas de doublon -----------------------------------
+    begin();
+    {
+        check(QStringLiteral("onglet Médias"), uiClick(uiButton(QStringLiteral("Médias"), QStringLiteral("libraryPanel"))));
+        if (QQuickItem *scroller = uiItem(QStringLiteral("mediaTabScroller")))
+            scroller->setProperty("contentY", 0);   // l'onglet est revenu en haut, comme à la molette
+        settle(200);
+        check(QStringLiteral("« Fonds Lyne… » ouvre la galerie"), uiClick(uiItem(QStringLiteral("backgroundGalleryButton")))
+                                                                     && (settle(500), uiItem(QStringLiteral("backgroundGalleryContent")) && uiItem(QStringLiteral("backgroundGalleryContent"))->isVisible()));
+        QQuickItem *tile = uiItem(QStringLiteral("backgroundTile-aurore"));
+        check(QStringLiteral("les vignettes des fonds sont dessinées"), tile && waitFor([&] {
+            QList<QQuickItem *> parts;
+            collect(tile, &parts);
+            for (QQuickItem *part : std::as_const(parts)) {
+                if (part->inherits("QQuickImage") && part->property("status").toInt() == 1 /* Image.Ready */)
+                    return true;
+            }
+            return false;
+        }, 5000));
+        settle(300);
+        capture(window, QStringLiteral("i42-fonds-lyne.png"), &scratch);
+        const int before = int(m_ctx.library->media().size());
+        bool finished = false;
+        bool importOk = false;
+        const QMetaObject::Connection done = connect(m_ctx.studio->importer(), &MediaImporter::finished, this,
+                                                     [&](bool ok, const QString &, const QString &) { finished = true; importOk = ok; });
+        check(QStringLiteral("clic sur « Aurore »"), uiClick(tile));
+        check(QStringLiteral("le fond rejoint la bibliothèque"), waitFor([&] { return finished; }, 15000) && importOk
+                                                                     && int(m_ctx.library->media().size()) == before + 1);
+        disconnect(done);
+        QString added;
+        for (const MediaAsset &asset : m_ctx.library->media()) {
+            if (asset.name.contains(QStringLiteral("Aurore")))
+                added = asset.name + QStringLiteral(" · ") + asset.provenance.rightsStatus;
+        }
+        details.insert(QStringLiteral("added"), added);
+        settle(400);
+        check(QStringLiteral("la vignette dit « Dans la bibliothèque »"), uiShowsText(QStringLiteral("✓ Dans la bibliothèque"), QStringLiteral("backgroundGalleryContent")));
+        check(QStringLiteral("un second clic ne l'ajoute pas deux fois"), uiClick(uiItem(QStringLiteral("backgroundTile-aurore")))
+                                                                          && (settle(400), int(m_ctx.library->media().size()) == before + 1)
+                                                                          && uiShowsText(QStringLiteral("déjà dans la bibliothèque"), QStringLiteral("backgroundGalleryContent")));
+        capture(window, QStringLiteral("i43-fonds-lyne-ajoute.png"), &scratch);
+        check(QStringLiteral("galerie refermée"), uiClick(uiItem(QStringLiteral("backgroundGalleryClose")))
+                                                  && (settle(300), !uiItem(QStringLiteral("backgroundGalleryContent")) || !uiItem(QStringLiteral("backgroundGalleryContent"))->isVisible()));
+        clean(QStringLiteral("fonds"), uiAudit());
+    }
+    end(QStringLiteral("Interface : fonds Lyne — galerie dessinée, fond ajouté à la bibliothèque à la souris, marqué, sans doublon"));
+
     // --- Ergonomie de l'éditeur : couleurs, réglages à la souris, mise en forme d'une partie du texte ----------------
     begin();
     {
@@ -2015,6 +2083,10 @@ void SelfTest::stepInterface()
         check(QStringLiteral("le texte commence au curseur"), qAbs(clipData(textId).value(QStringLiteral("start")).toLongLong() - cursor) <= 100);
         // Son texte se tape dans le réglage du clip.
         check(QStringLiteral("l'inspecteur montre le clip choisi"), uiItem(QStringLiteral("clipInspector")) && uiItem(QStringLiteral("clipInspector"))->isVisible());
+        settle(300);
+        const QStringList clipOverflow = widerThanTheirColumn(uiItem(QStringLiteral("inspectorPanel")));
+        details.insert(QStringLiteral("clipInspectorOverflow"), clipOverflow.join(QStringLiteral(" | ")));
+        check(QStringLiteral("l'inspecteur d'un clip tient dans sa largeur"), clipOverflow.isEmpty());
         check(QStringLiteral("champ du texte du clip"), uiClick(shown(uiItem(QStringLiteral("clipText")))));
         uiType(QStringLiteral(" du matin"));
         {

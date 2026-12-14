@@ -74,7 +74,7 @@ Vous pouvez donc préparer, corriger ou réordonner le déroulé pendant le dire
    - **Section** et **Libre** dans le déroulé, pour structurer et pour des diapositives à la main.
 3. Glissez un élément de la bibliothèque dans le déroulé pour le placer, ou utilisez les flèches ▲ ▼. Dupliquer, masquer (« Suivant » saute l'élément), supprimer (avec confirmation, et annulable).
 4. **Inspecteur** (panneau de droite) : titre, thème, notes de régie de l'élément ; repère, notes de scène et fond de la diapositive (thème, couleur, dégradé, image ou vidéo) ; objets texte, forme et image (taille, couleur, alignement, position par valeurs — ou à la souris, dans la scène : voir « Composer une diapositive »). « Revenir au thème » retire les réglages propres à un objet.
-5. **Thèmes** : cinq thèmes intégrés ; dupliquez-en un pour créer le vôtre. Changer le thème du service rhabille toutes les diapositives.
+5. **Thèmes** : onze thèmes intégrés — Nuit, Clair, Bandeau, Annonce, Compte à rebours, et les thèmes modernes Aurore, Océan, Ardoise, Papier, Sous-titres (paroles en bas de l'image, par-dessus une vidéo) et Contraste fort (très lisible) ; dupliquez-en un pour créer le vôtre. Changer le thème du service rhabille toutes les diapositives.
 
 Annuler / Rétablir (menu Édition, raccourcis habituels) couvrent les cent dernières modifications du service.
 
@@ -179,6 +179,8 @@ Un thème personnel se crée en dupliquant un thème intégré (onglet Thèmes).
 
 **L'onglet Médias** est un panneau de régie :
 
+- **Fonds Lyne…** ouvre une galerie de quatorze fonds dessinés par Lyne — dégradés (Aurore, Océan profond, Forêt, Ardoise, Braise), lumières (Minuit, Lumières dorées, Rayons), motifs (Lignes, Facettes, Vagues, Cercles) et fonds clairs (Papier, Brume pastel). Un clic ajoute le fond à la bibliothèque en 1920 × 1080, avec les droits « Contenu de l'organisation » ; il se pose ensuite comme tout média (fond de diapositive, déroulé, liste). Un fond déjà ajouté est marqué et n'est pas ajouté deux fois. Ces fonds sont produits par l'application, sans téléchargement ni image d'autrui.
+
 - chaque ligne montre une **vignette** (la vraie image d'une vidéo, l'image elle-même ; ♪ pour un son), la durée, les dimensions, le codec et le dossier ;
 - la **fiche** du média choisi donne le type, la durée, les dimensions, les codecs vidéo et son, la taille, le chemin du fichier, son **état** (présent ou introuvable ; copie gardée par Lyne ou lien vers le fichier d'origine), les droits et le **dossier**. Tapez un nom de dossier pour ranger le média ; un filtre « Dossier » apparaît alors au-dessus de la liste ;
 - **Aperçu** lit le média dans la fiche, marqué *APERÇU · HORS ANTENNE* : c'est le même moteur de lecture que le direct, mais un lecteur à part, jamais branché sur une sortie. Il est **muet** : « Son » ne s'active qu'en dehors d'un culte, car le son sort sur la même sortie audio que le direct ;
@@ -244,7 +246,7 @@ Le détail de ce qui est repris, et de ce qui a été vérifié, est dans [la ma
 
 ## Titres et sous-titres animés
 
-Onglet **Titres** de la bibliothèque. Huit modèles de Lyne : *Paroles — ligne à ligne*, *Sous-titre*, *Bandeau — nom et fonction*, *Annonce — titre et détail*, *Verset — mot à mot*, *Compte à rebours*, *Bumper — titre plein écran*, *Ouverture de prédication*.
+Onglet **Titres** de la bibliothèque (aussi dans Contenus › Modèles). Seize modèles de Lyne : *Paroles — ligne à ligne*, *Sous-titre*, *Bandeau — nom et fonction*, *Annonce — titre et détail*, *Verset — mot à mot*, *Compte à rebours*, *Bumper — titre plein écran*, *Ouverture de prédication*, et les modèles modernes *Citation*, *Bienvenue*, *Événement — date et lieu*, *Points clés* (un point par ligne, qui apparaissent l'un après l'autre), *Bandeau moderne — pastille*, *Temps de prière*, *Offrandes*, *Fin du culte — à bientôt*.
 
 1. Choisissez un modèle et saisissez ses textes. Tant qu'un champ est vide, l'aperçu montre un texte d'exemple ; **seul ce que vous saisissez va au déroulé**.
 2. L'**aperçu** joue l'animation avec le thème du service ; « ▶ Rejouer l'animation » la rejoue avant diffusion.

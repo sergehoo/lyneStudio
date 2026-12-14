@@ -212,6 +212,12 @@ public:
     Q_INVOKABLE bool redo();
 
     Q_INVOKABLE static QVariantList rightsChoices();
+    // Fonds fournis par Lyne (galerie de l'onglet Médias) : { id, name, category, light, installed }.
+    Q_INVOKABLE QVariantList backgroundTemplateList() const;
+    // Dessine le fond en 1920 x 1080 et l'ajoute à la bibliothèque par l'import habituel (copie gérée par Lyne,
+    // droits « appartient à l'organisation »). Le résultat arrive par importer.finished. Faux s'il est inconnu,
+    // déjà présent ou si un import est en cours.
+    Q_INVOKABLE QVariantMap installBackground(const QString &id);
     Q_INVOKABLE static QString pathFromUrl(const QUrl &url);
     // Lit un fichier texte (UTF-8, 1 Mo au plus) pour l'import de paroles.
     // Renvoie { ok, text, error }.

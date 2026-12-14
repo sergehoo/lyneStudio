@@ -45,6 +45,7 @@ Intégration demandée par P6 : calques Noir, Sécurité, effacer texte, média,
 - **Charge** : plusieurs vidéos haute définition simultanées dans une séquence, sur une machine modeste, ne sont pas mesurées ; 1080p60 et 4K en lecture non plus.
 - **PowerPoint** : aucun vrai fichier `.pptx` essayé (les fichiers personnels du dossier Documents n'ont pas été ouverts) ; LibreOffice absent du poste, l'import aplati est vérifié avec un convertisseur factice ; la mise en forme d'une partie d'un texte n'est pas reprise en morceaux `runs`.
 - **Timeline** : pas de fondu enchaîné entre deux clips d'une même piste ; un décodage par clip vidéo ; la boucle d'un clip repart du début du fichier.
+- **Intermittent, à élucider** : deux fois sur une dizaine de parcours, après « Appliquer au direct », la sortie n'a livré qu'une image en 3 s, identique à la précédente (le programme avait pourtant changé) ; l'essai `tst_output_tap` a aussi échoué une fois sous charge (essais en parallèle), puis réussi quatre fois. Les deux touchent la relecture des images de la sortie. L'étape du parcours note désormais l'objet déplacé et ses positions pour cerner la cause au prochain cas.
 - **Lyne Admin** : la synchronisation reste « non essayée » dans l'autotest faute d'API d'essai (`tools/sync-e2e.sh` la prépare) ; la démonstration (`127.0.0.1:8010`, `127.0.0.1:5174`) n'a été ni arrêtée ni réinitialisée.
 
 ## Reproduire

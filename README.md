@@ -16,6 +16,7 @@ Logiciel autonome de préparation et de pilotage de présentations audiovisuelle
 | Chants (import texte), Bible (import d'une traduction autorisée), annonces, comptes à rebours | Fait, vérifié avec des contenus d'exemple originaux |
 | Bible de régie : passage découpé à la taille réelle du texte du thème (jamais réduit), thème par passage, reprise et mise à jour d'un passage du déroulé, droits, source et conditions affichés ; recherche mesurée sur un corpus de référence publié — [mesures](docs/performance/bible-recherche.md) | Fait ; mesure faite sur ce Mac (M4) avec un corpus généré, aucune traduction réelle mesurée |
 | Médias : import avec test de décodage, média manquant signalé, conversion hors direct si `ffmpeg` est présent ; vignettes, fiche détaillée, dossiers, aperçu hors antenne, listes de lecture enchaînées ; Ajuster / Remplir / Étirer / Remplir avec flou avec cadrage et zoom ; point d'entrée, timeline, reprise, boucle, fin de clip (noir, image gardée, suivant) | Fait, vérifié sur ce poste avec les échantillons synthétiques — lecture jugée sur l'image réelle de la sortie (écran virtuel) |
+| Modèles prêts à l'emploi : 16 modèles de titres et de textes animés (dont citation, bienvenue, événement, points clés, bandeau moderne, prière, offrandes, fin du culte), 11 thèmes (dont Aurore, Océan, Ardoise, Papier, Sous-titres, Contraste fort), galerie de 14 fonds dessinés par Lyne ajoutés à la bibliothèque en un clic | Fait, vérifié par les tests (chaque modèle dans le cadre et animé, chaque fond identique d'une fois à l'autre et lisible comme annoncé) et par le parcours de clics ; contenus originaux, aucun téléchargement |
 | Éditeur de diapositive : inspecteur où chaque valeur se règle à la souris (− / +, curseur, valeur et unité affichées, saisie facultative) ; sélecteur de couleurs (palettes de base, du thème, récentes ; rouge, vert, bleu, transparence ; HEX) ; texte : police, taille, graisse, gras, italique, souligné, couleur, alignement (dont justifié), interligne, espacement — sur la partie sélectionnée seulement, ou sur tout le bloc sans sélection ; scène où les objets (texte, forme, image, vidéo) se déplacent, se redimensionnent, se dupliquent et se retirent à la souris et au clavier ; retouches de la diapositive au programme gardées hors antenne jusqu'à « Appliquer au direct » ; aperçu comparé à l'image réelle de la sortie ; reprise après arrêt brutal ; fonds (couleur, dégradé, image, vidéo en boucle, cadrage, opacité, assombrissement), thèmes, raccourcis personnalisables | Fait, vérifié par les tests et par un parcours de clics **simulés** dans la vraie fenêtre — aucune main humaine n'a encore fait ces gestes |
 | Régie : zones nommées ; « EN DIRECT » seulement quand la sortie de l'Assemblée affiche réellement (confirmation du moteur), sinon « AU PROGRAMME » avec la raison, partout le même état (déroulé, moniteurs, barre d'état, journal, télécommande) ; salle et streaming distincts ; textes coupés lisibles au survol ; commandes désactivées qui disent pourquoi, espace Bible, titres animés avec repli statique, onglet Contenus (favoris, mots-clés, provenance) | Fait, vérifié de la même façon, avec des contenus d'exemple originaux ; le repli statique des animations n'a jamais eu à se déclencher sur ce Mac |
 | Sortie Assemblée, retour scène distinct, noir, sécurité, mode répétition ; cadre de sortie qui montre l'image réellement affichée par la sortie choisie | Fait, vérifié sur écrans **virtuels** — à refaire sur écrans réels |
@@ -66,13 +67,13 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (33 suites, 395 cas, environ une minute) :
+Tests de Lyne Studio (33 suites, 397 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (60 essais, dont un parcours de la régie par de vrais clics ; environ huit minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (61 essais, dont un parcours de la régie par de vrais clics ; environ huit minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

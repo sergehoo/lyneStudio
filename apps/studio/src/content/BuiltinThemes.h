@@ -19,6 +19,13 @@ inline const QString kLight = QStringLiteral("theme.clair");
 inline const QString kLowerThird = QStringLiteral("theme.bandeau");
 inline const QString kAnnouncement = QStringLiteral("theme.annonce");
 inline const QString kCountdown = QStringLiteral("theme.compte-a-rebours");
+// Thèmes modernes (chants, versets, annonces).
+inline const QString kAurora = QStringLiteral("theme.aurore");
+inline const QString kOcean = QStringLiteral("theme.ocean");
+inline const QString kSlate = QStringLiteral("theme.ardoise");
+inline const QString kPaper = QStringLiteral("theme.papier");
+inline const QString kSubtitles = QStringLiteral("theme.sous-titres");
+inline const QString kContrast = QStringLiteral("theme.contraste");
 } // namespace themes
 
 QList<Theme> builtinThemes();

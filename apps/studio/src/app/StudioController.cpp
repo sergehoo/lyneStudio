@@ -6,6 +6,7 @@
 #include "content/SlideBuilder.h"
 #include "content/SongParser.h"
 #include "content/TitleTemplates.h"
+#include "media/BackgroundTemplates.h"
 #include "core/Journal.h"
 #include "data/Library.h"
 #include "data/ShowPackage.h"
@@ -18,6 +19,10 @@
 #include <QRegularExpression>
 
 #include <functional>
+#include <QDir>
+#include <QSet>
+#include <QCoreApplication>
+#include <QUrl>
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
@@ -1785,6 +1790,52 @@ QVariantMap StudioController::themePreview(const QString &themeId) const
 }
 
 // --- Divers -------------------------------------------------------------------------------------------
+
+namespace {
+QString backgroundMediaName(const BackgroundTemplate &entry)
+{
+    return QCoreApplication::translate("lyne::StudioController", "Fond Lyne — %1").arg(entry.name);
+}
+} // namespace
+
+QVariantList StudioController::backgroundTemplateList() const
+{
+    QSet<QString> present;
+    for (const MediaAsset &asset : m_library->media())
+        present.insert(asset.name);
+    QVariantList list;
+    for (const BackgroundTemplate &entry : backgroundTemplates()) {
+        list.append(QVariantMap { { QStringLiteral("id"), entry.id }, { QStringLiteral("name"), entry.name },
+                                  { QStringLiteral("category"), entry.category }, { QStringLiteral("light"), entry.light },
+                                  { QStringLiteral("installed"), present.contains(backgroundMediaName(entry)) } });
+    }
+    return list;
+}
+
+QVariantMap StudioController::installBackground(const QString &id)
+{
+    const auto answer = [](bool ok, const QString &message) {
+        return QVariantMap { { QStringLiteral("ok"), ok }, { QStringLiteral("message"), message } };
+    };
+    const BackgroundTemplate *entry = backgroundTemplate(id);
+    if (!entry)
+        return answer(false, tr("Fond inconnu."));
+    if (m_importer.isBusy())
+        return answer(false, tr("Un import est déjà en cours."));
+    const QString name = backgroundMediaName(*entry);
+    for (const MediaAsset &asset : m_library->media()) {
+        if (asset.name == name)
+            return answer(false, tr("« %1 » est déjà dans la bibliothèque.").arg(name));
+    }
+    const QString folder = QDir::temp().filePath(QStringLiteral("lyne-fonds"));
+    QDir().mkpath(folder);
+    const QString path = QDir(folder).filePath(name + QStringLiteral(".png"));
+    const QImage image = renderBackground(id, QSize(1920, 1080));
+    if (image.isNull() || !image.save(path, "PNG"))
+        return answer(false, tr("Impossible d'écrire le fond « %1 ».").arg(name));
+    m_importer.importFile(QUrl::fromLocalFile(path), QStringLiteral("owned"), true);
+    return answer(true, tr("« %1 » : ajout à la bibliothèque…").arg(name));
+}
 
 QVariantList StudioController::rightsChoices()
 {

@@ -35,6 +35,10 @@ Item {
         onAccepted: Studio.importer.importFile(selectedFile, rightsBox.currentValue, copyBox.checked)
     }
 
+    BackgroundGallery {
+        id: backgroundGallery
+    }
+
     FileDialog {
         id: relinkDialog
         title: qsTr("Indiquer le nouvel emplacement du fichier")
@@ -115,6 +119,15 @@ Item {
                 id: copyBox
                 Layout.fillWidth: true
                 text: qsTr("Copier le fichier dans la bibliothèque de Lyne")
+            }
+
+            // Fonds prêts à l'emploi, dessinés par Lyne.
+            LButton {
+                objectName: "backgroundGalleryButton"
+                Layout.fillWidth: true
+                text: qsTr("Fonds Lyne…")
+                hint: qsTr("Choisir parmi les fonds dessinés par Lyne (dégradés, lumières, motifs) et les ajouter à la bibliothèque")
+                onClicked: backgroundGallery.open()
             }
 
             // État de l'import, résultat et proposition de conversion.

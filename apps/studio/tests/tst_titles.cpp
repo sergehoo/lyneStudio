@@ -1,7 +1,9 @@
 // Titres animés : description des mouvements, garde-fou de la sortie, modèles de Lyne.
 
 #include "app/StudioController.h"
+#include "content/BuiltinThemes.h"
 #include "content/TitleTemplates.h"
+#include "media/BackgroundTemplates.h"
 #include "data/Library.h"
 #include "presentation/LiveSession.h"
 #include "presentation/MotionGuard.h"
@@ -171,7 +173,7 @@ private slots:
 
     void everyTemplateBuildsASlideThatMovesAndStaysEditable()
     {
-        QVERIFY(titleTemplates().size() >= 8);
+        QVERIFY(titleTemplates().size() >= 16);
         QSet<QString> categories;
         QSet<QString> ids;
         for (const TitleTemplate &model : titleTemplates()) {
@@ -199,11 +201,56 @@ private slots:
             }
         }
         // Les huit familles demandées.
-        for (const char *category : { "lyrics", "subtitle", "lower-third", "announcement", "scripture", "countdown", "bumper", "sermon" })
+        for (const char *category : { "lyrics", "subtitle", "lower-third", "announcement", "scripture", "countdown", "bumper", "sermon",
+                                      "quote", "welcome", "prayer", "giving" })
             QVERIFY2(categories.contains(category), category);
+        // Les points clés : un point par ligne, qui apparaissent ligne à ligne.
+        const QJsonArray points = buildTitleItem("key-points", {}, true).slides.constFirst().content.value("objects").toArray();
+        bool lines = false;
+        for (const QJsonValue &object : points)
+            lines = lines || (object.toObject().value("text").toString().count('\n') == 2
+                              && object.toObject().value("motion").toObject().value("in").toString() == QLatin1String("lines"));
+        QVERIFY(lines);
         QVERIFY(titleTemplate("lower-third") != nullptr);
         QVERIFY(titleTemplate("inconnu") == nullptr);
         QVERIFY(buildTitleItem("inconnu", {}, true).slides.isEmpty());
+    }
+
+    void everyLyneBackgroundIsDrawnTheSameEveryTimeAndLooksAsAnnounced()
+    {
+        QCOMPARE(backgroundTemplates().size(), 14);
+        QSet<QByteArray> seen;
+        for (const BackgroundTemplate &entry : backgroundTemplates()) {
+            const QImage image = renderBackground(entry.id, QSize(480, 270));
+            QCOMPARE(image.size(), QSize(480, 270));
+            QCOMPARE(renderBackground(entry.id, QSize(480, 270)), image);   // même fond à chaque fois, à l'octet près
+            const QImage small = image.scaled(48, 27).convertToFormat(QImage::Format_RGB32);
+            double sum = 0;
+            for (int y = 0; y < small.height(); ++y) {
+                for (int x = 0; x < small.width(); ++x)
+                    sum += qGray(small.pixel(x, y));
+            }
+            const double mean = sum / (small.width() * small.height());
+            // Un fond sombre garde un texte clair lisible, un fond clair un texte sombre.
+            QVERIFY2(entry.light ? mean > 190 : mean < 110, qPrintable(QString("%1 : luminance %2").arg(entry.id).arg(mean)));
+            const QByteArray key(reinterpret_cast<const char *>(small.constBits()), small.sizeInBytes());
+            QVERIFY2(!seen.contains(key), qPrintable(entry.id));
+            seen.insert(key);
+            QVERIFY(!entry.name.isEmpty() && !entry.category.isEmpty());
+        }
+        QCOMPARE(renderBackground(QStringLiteral("aurore"), QSize(1920, 1080)).size(), QSize(1920, 1080));
+        QVERIFY(renderBackground(QStringLiteral("inconnu"), QSize(10, 10)).isNull());
+        QVERIFY(backgroundTemplate(QStringLiteral("inconnu")) == nullptr);
+    }
+
+    void theModernThemesAreBuiltIn()
+    {
+        QStringList ids;
+        for (const Theme &theme : builtinThemes())
+            ids << theme.id;
+        for (const QString &id : { themes::kAurora, themes::kOcean, themes::kSlate, themes::kPaper, themes::kSubtitles, themes::kContrast })
+            QVERIFY2(ids.contains(id), qPrintable(id));
+        QCOMPARE(QSet<QString>(ids.begin(), ids.end()).size(), ids.size());
     }
 
     void whatTheOperatorTypesIsWhatGoesOnTheSlideAndNothingElse()

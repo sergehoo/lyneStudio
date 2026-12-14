@@ -23,6 +23,9 @@ RowLayout {
     // Nom du champ de saisie (essais) ; par défaut « entry-<nom du réglage> ».
     property string entryName: "entry-" + control.objectName
     property int labelWidth: 72
+    // Ce qui ne rétrécit pas : − et +, la valeur, l'unité, l'image clé, les espaces. L'étiquette cède la place
+    // quand la ligne manque de largeur (entière au survol) : le curseur garde au moins 50 px, rien ne déborde.
+    readonly property real fixedWidth: 22 + 22 + 42 + 18 + (animatable.length > 0 ? 22 + spacing : 0) + spacing * 5
     signal edited(real value)
     signal keyframeToggled()
 
@@ -38,7 +41,7 @@ RowLayout {
     enabled: canEdit
 
     FullText {
-        Layout.preferredWidth: control.labelWidth
+        Layout.preferredWidth: Math.max(40, Math.min(control.labelWidth, control.width - control.fixedWidth - 50))
         text: control.label
         color: Theme.textDim
         font.pixelSize: Theme.fontSmall

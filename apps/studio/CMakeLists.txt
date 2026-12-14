@@ -104,6 +104,8 @@ set(LYNE_CORE_SOURCES
     src/media/MediaPoster.h
     src/media/MediaPoster.cpp
     src/media/MediaWaveform.cpp
+    src/media/BackgroundTemplates.cpp
+    src/media/BackgroundTemplates.h
     src/media/MediaWaveform.h
     src/app/BibleDesk.h
     src/app/BibleDesk.cpp
@@ -211,6 +213,7 @@ set(LYNE_QML_FILES
     qml/LibContent.qml
     qml/LibDevices.qml
     qml/LibMedia.qml
+    qml/BackgroundGallery.qml
     qml/LibPlaylists.qml
     qml/LibQuick.qml
     qml/LibServices.qml
