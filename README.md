@@ -67,7 +67,7 @@ cmake --build --preset macos-debug
 open build/macos-debug/apps/studio/lyne-studio.app
 ```
 
-Tests de Lyne Studio (37 suites, 420 cas, environ une minute) :
+Tests de Lyne Studio (38 suites, 427 cas, environ une minute) :
 
 ```bash
 ctest --preset macos-debug

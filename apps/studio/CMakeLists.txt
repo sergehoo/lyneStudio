@@ -107,11 +107,13 @@ set(LYNE_CORE_SOURCES
     src/media/BackgroundTemplates.cpp
     src/outputs/FrameClock.cpp
     src/presentation/ProgramMix.cpp
+    src/presentation/Scene.cpp
     src/presentation/Ticker.cpp
     src/core/SceneClock.cpp
     src/core/SceneClock.h
     src/presentation/Ticker.h
     src/presentation/ProgramMix.h
+    src/presentation/Scene.h
     src/outputs/FrameClock.h
     src/core/MainThreadWatchdog.cpp
     src/core/MainThreadWatchdog.h
