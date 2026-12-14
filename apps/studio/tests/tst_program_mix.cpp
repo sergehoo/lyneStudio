@@ -16,7 +16,7 @@ private slots:
     void byDefaultEverythingOrdinaryIsShown()
     {
         const ProgramMix mix;
-        QCOMPARE(Mix::channels(), QStringList({ "background", "content", "announcements", "safety", "black" }));
+        QCOMPARE(Mix::channels(), QStringList({ "background", "content", "ticker", "announcements", "safety", "black" }));
         QVERIFY(Mix::isShown(mix, "background") && Mix::isShown(mix, "content"));
         QVERIFY(!Mix::isShown(mix, "announcements") && !Mix::isShown(mix, "safety") && !Mix::isShown(mix, "black"));
         QVERIFY(Mix::summary(mix).isEmpty());
@@ -26,7 +26,8 @@ private slots:
     void eachChannelMovesAloneAndAnUnknownNameChangesNothing()
     {
         for (const QString &channel : Mix::channels()) {
-            const ProgramMix base;
+            ProgramMix base;
+            base.ticker.messages = { "Bienvenue" };       // une bande sans message ne s'affiche pas
             const bool was = Mix::isShown(base, channel);
             const ProgramMix toggled = Mix::withChannel(base, channel, !was);
             QCOMPARE(Mix::isShown(toggled, channel), !was);
@@ -45,7 +46,7 @@ private slots:
         mix.black = mix.safety = mix.overlay.announcements = true;
         mix = Mix::clearedAll(mix);
         QVERIFY(mix.content.cleared && mix.background.cleared);
-        QVERIFY(!mix.overlay.announcements && !mix.safety && !mix.black);
+        QVERIFY(!mix.overlay.announcements && !mix.safety && !mix.black && !mix.ticker.shown);
         QCOMPARE(Mix::summary(mix), QStringList({ "texte effacé", "média effacé" }));
     }
 
@@ -72,7 +73,7 @@ private slots:
         QJsonObject json = mix.toJson();
         // Une version plus récente aura d'autres canaux : ils traversent sans être perdus.
         json.insert("pips", QJsonArray { QJsonObject { { "id", "pip-1" }, { "sourceId", "camera-2" } } });
-        json.insert("ticker", QJsonObject { { "shown", true }, { "speed", 120 } });
+        json.insert("logo", QJsonObject { { "shown", true }, { "corner", "top-right" } });
         const ProgramMix read = ProgramMix::fromJson(json);
         QVERIFY(read.black && read.content.cleared && read.overlay.announcements && !read.safety);
         QCOMPARE(read.toJson(), json);
@@ -103,6 +104,30 @@ private slots:
         // Le format le garde ; un mode « pinned » sans média n'épingle rien.
         QVERIFY(ProgramMix::fromJson(Mix::pinned(ProgramMix(), "video-1").toJson()) == Mix::pinned(ProgramMix(), "video-1"));
         QVERIFY(!ProgramMix::fromJson(QJsonObject { { "background", QJsonObject { { "mode", "pinned" } } } }).background.isPinned());
+    }
+
+    void theTickerIsAChannelWithItsSettingsKeptInBounds()
+    {
+        ProgramMix mix;
+        QVERIFY(!Mix::withChannel(mix, "ticker", true).ticker.shown);              // rien à faire défiler
+        mix.ticker.messages = { "Bienvenue", "Repas partagé dimanche" };
+        mix = Mix::withChannel(mix, "ticker", true);
+        QVERIFY(mix.ticker.shown && Mix::summary(mix).contains("bande défilante"));
+        QVERIFY(Mix::after(mix, Mix::Event::SlideChanged).ticker.shown);            // les diapositives ne la touchent pas
+        QVERIFY(!Mix::clearedAll(mix).ticker.shown);
+        QJsonObject json = mix.toJson();
+        QJsonObject ticker = json.value("ticker").toObject();
+        ticker.insert("speed", 5000);
+        ticker.insert("size", 2);
+        ticker.insert("position", "milieu");
+        ticker.insert("messages", QJsonArray { "  Bienvenue ", "", "Repas" });
+        json.insert("ticker", ticker);
+        const ProgramMix read = ProgramMix::fromJson(json);
+        QCOMPARE(read.ticker.speed, 800.0);
+        QCOMPARE(read.ticker.size, 16);
+        QCOMPARE(read.ticker.position, QString("bottom"));
+        QCOMPARE(read.ticker.messages, QStringList({ "Bienvenue", "Repas" }));
+        QVERIFY(read.ticker.shown);
     }
 };
 

@@ -25,10 +25,26 @@ struct ProgramMix {
     struct Overlay {
         bool announcements = false;                // annonces en boucle par-dessus le programme
     };
+    // Bande défilante : des messages en continu, au-dessus du contenu, indépendants des diapositives.
+    struct Ticker {
+        bool shown = false;
+        QStringList messages;
+        double speed = 120;                        // pixels de la scène (1920) par seconde
+        QString position = QStringLiteral("bottom"); // « bottom » ou « top »
+        int size = 44;                             // taille du texte, pixels de la scène
+        QString color = QStringLiteral("#ffffff");
+        QString background = QStringLiteral("#000000");
+        double backgroundOpacity = 0.65;
+        // État de la course (non enregistré) : départ sur l'horloge commune, liste précédente et distance du changement.
+        qint64 startedAtMs = 0;
+        QStringList previousMessages;
+        double switchAt = -1;
+    };
 
     Background background;
     Content content;
     Overlay overlay;
+    Ticker ticker;
     bool safety = false;
     bool black = false;
     QJsonObject unknown;                           // champs d'une version plus récente, rendus tels quels

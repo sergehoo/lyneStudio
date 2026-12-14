@@ -17,6 +17,7 @@
 #include "media/MediaEngine.h"
 #include "content/BuiltinThemes.h"
 #include "core/MainThreadWatchdog.h"
+#include "core/SceneClock.h"
 #include "outputs/FrameClock.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
@@ -339,6 +340,7 @@ void SelfTest::run()
     stepInspectorAndThemes();
     stepThemeLayout();
     stepPinnedBackground();
+    stepTicker();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -1733,6 +1735,99 @@ void SelfTest::stepPinnedBackground()
         m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
     pump(400);
     record(name, themed && pinned && playing && continuous && layerShown && bandChange > 1.0 && videoArea > 20.0 && unpinned, details);
+}
+
+// --- Composition en direct (M3) : bande défilante, continue à travers les changements de diapositive ---------------
+
+void SelfTest::stepTicker()
+{
+    const QString name = QStringLiteral("Bande défilante : chaque message avance de façon continue sur la vraie sortie, à la vitesse "
+                                        "réglée, sans saut ni redépart quand les diapositives changent ; cadence de l'Assemblée mesurée");
+    QQuickWindow *output = audienceWindow();
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    if (!output || song < 0) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de chant dans le service d'essai"));
+        return;
+    }
+    QJsonObject details;
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    m_ctx.live->goTo(song, 0);
+    m_ctx.live->setTickerMessages(QStringLiteral("Bienvenue à toutes et à tous\nRepas partagé dimanche à midi dans la grande salle"));
+    m_ctx.live->setTickerOption(QStringLiteral("speed"), 240);
+    const bool shown = m_ctx.live->setTickerShown(true);
+    QQuickItem *layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("tickerLayer"));
+    pump(600);
+
+    FrameClock clock;
+    clock.attach(output);
+    clock.start(false);   // la bande redessine elle-même à chaque image
+    // Positions relevées pendant ~3 s, trois changements de diapositive en chemin.
+    struct Sample { qint64 at; int seq; double x; };
+    QList<Sample> samples;
+    QElapsedTimer timer;
+    timer.start();
+    int changes = 0;
+    while (timer.elapsed() < 3200) {
+        pump(40);
+        const qint64 now = SceneClock::nowMs();
+        for (const QVariant &piece : layer ? layer->property("pieces").toList() : QVariantList())
+            samples.append({ now, piece.toMap().value(QStringLiteral("seq")).toInt(), piece.toMap().value(QStringLiteral("x")).toDouble() });
+        if (timer.elapsed() > (changes + 1) * 800 && changes < 3) {
+            m_ctx.live->goTo(song, (changes + 1) % int(m_ctx.document->service().items.at(song).slides.size()));
+            ++changes;
+        }
+    }
+    clock.stop();
+    QJsonObject scratch;
+    const QImage frame = capture(output, QStringLiteral("m3-bande-defilante.png"), &details);
+
+    // Pour chaque message : il ne recule jamais, ne saute jamais de plus de 0,3 s de course, et sa vitesse moyenne est
+    // celle qui est réglée (240 px/s, à 15 % près : les relevés ne tombent pas pile sur les images).
+    QHash<int, QList<Sample>> bySeq;
+    for (const Sample &sample : std::as_const(samples))
+        bySeq[sample.seq].append(sample);
+    bool monotonic = true;
+    double maxStep = 0;
+    double speedSum = 0;
+    int speedCount = 0;
+    for (auto it = bySeq.constBegin(); it != bySeq.constEnd(); ++it) {
+        const QList<Sample> &list = it.value();
+        for (qsizetype i = 1; i < list.size(); ++i) {
+            const double step = list.at(i - 1).x - list.at(i).x;
+            monotonic = monotonic && step >= -0.5;
+            maxStep = qMax(maxStep, step - 240.0 * (list.at(i).at - list.at(i - 1).at) / 1000.0);
+        }
+        if (list.size() > 10 && list.constLast().at > list.constFirst().at) {
+            speedSum += (list.constFirst().x - list.constLast().x) * 1000.0 / (list.constLast().at - list.constFirst().at);
+            ++speedCount;
+        }
+    }
+    const double speed = speedCount > 0 ? speedSum / speedCount : 0;
+    const FrameClock::Stats stats = clock.stats();
+    QImage band = frame.copy(QRect(0, int(frame.height() * 0.92), frame.width(), int(frame.height() * 0.08)));
+    double bright = 0;
+    for (int x = 0; x < band.width(); x += 4) {
+        for (int y = 0; y < band.height(); y += 4)
+            bright = qMax(bright, double(qGray(band.pixel(x, y))));
+    }
+    details.insert(QStringLiteral("shown"), shown);
+    details.insert(QStringLiteral("samples"), int(samples.size()));
+    details.insert(QStringLiteral("messagesSeen"), int(bySeq.size()));
+    details.insert(QStringLiteral("slideChanges"), changes);
+    details.insert(QStringLiteral("monotonic"), monotonic);
+    details.insert(QStringLiteral("maxExtraStepPx"), maxStep);
+    details.insert(QStringLiteral("measuredSpeed"), speed);
+    details.insert(QStringLiteral("frames"), stats.toJson());
+    details.insert(QStringLiteral("bandBrightest"), bright);
+
+    m_ctx.live->setTickerShown(false);
+    m_ctx.live->setTickerOption(QStringLiteral("speed"), 120);
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(300);
+    record(name, shown && layer && samples.size() > 40 && changes == 3 && monotonic && maxStep < 0.3 * 240
+                     && qAbs(speed - 240) < 36 && stats.fps >= 45 && bright > 180, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

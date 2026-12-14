@@ -107,6 +107,10 @@ set(LYNE_CORE_SOURCES
     src/media/BackgroundTemplates.cpp
     src/outputs/FrameClock.cpp
     src/presentation/ProgramMix.cpp
+    src/presentation/Ticker.cpp
+    src/core/SceneClock.cpp
+    src/core/SceneClock.h
+    src/presentation/Ticker.h
     src/presentation/ProgramMix.h
     src/outputs/FrameClock.h
     src/core/MainThreadWatchdog.cpp
@@ -220,6 +224,8 @@ set(LYNE_QML_FILES
     qml/LibDevices.qml
     qml/LibMedia.qml
     qml/BackgroundGallery.qml
+    qml/TickerLayer.qml
+    qml/TickerEditor.qml
     qml/LibPlaylists.qml
     qml/LibQuick.qml
     qml/LibServices.qml

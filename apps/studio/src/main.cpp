@@ -18,6 +18,7 @@
 #include "app/AirStatus.h"
 #include "app/KeyboardHome.h"
 #include "app/RichTextTools.h"
+#include "core/SceneClock.h"
 #include "media/BackgroundTemplates.h"
 #include "media/MediaWaveform.h"
 #include "presentation/SequencePlayer.h"
@@ -385,6 +386,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewEngine", &previewMedia);
     qmlRegisterSingletonInstance(uri, 1, 0, "ProgramSequence", &programSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "RichText", &richText);
+    SceneClock sceneClock;
+    qmlRegisterSingletonInstance(uri, 1, 0, "SceneClock", &sceneClock);
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);

@@ -1,4 +1,6 @@
 #include "presentation/LiveSession.h"
+#include "presentation/Ticker.h"
+#include "core/SceneClock.h"
 
 #include "core/Journal.h"
 #include "data/Library.h"
@@ -9,6 +11,10 @@
 
 #include <QDateTime>
 #include <QJsonDocument>
+#include <cmath>
+#include <QRegularExpression>
+#include <QGuiApplication>
+#include <QFontMetricsF>
 #include <QUrl>
 
 #include <algorithm>
@@ -376,6 +382,140 @@ QString LiveSession::pinnedBackgroundName() const
     return m_mix.background.isPinned() ? lookupMedia(m_mix.background.mediaId).name : QString();
 }
 
+// --- Bande défilante ---------------------------------------------------------------------------
+
+QVariantMap LiveSession::tickerMap() const
+{
+    QVariantMap map = m_mix.toJson().value(QStringLiteral("ticker")).toObject().toVariantMap();
+    map.insert(QStringLiteral("text"), m_mix.ticker.messages.join(QLatin1Char('\n')));
+    return map;
+}
+
+double LiveSession::tickerDistance(qint64 nowMs) const
+{
+    return std::max<qint64>(0, nowMs - m_mix.ticker.startedAtMs) * m_mix.ticker.speed / 1000.0;
+}
+
+QList<double> LiveSession::tickerWidths(const QStringList &messages) const
+{
+    // Même police que l'affichage (celle de l'application, demi-gras, à la taille de la bande). Sans application
+    // graphique (outils, essais sans écran), la largeur est estimée : rien à dessiner de toute façon.
+    if (!qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        QList<double> estimated;
+        for (const QString &message : messages)
+            estimated << message.size() * m_mix.ticker.size * 0.55;
+        return estimated;
+    }
+    QFont font = QGuiApplication::font();
+    font.setPixelSize(m_mix.ticker.size);
+    font.setWeight(QFont::DemiBold);
+    const QFontMetricsF metrics(font);
+    QList<double> widths;
+    for (const QString &message : messages) {
+        const QString key = QString::number(m_mix.ticker.size) + QLatin1Char('|') + message;
+        auto it = m_tickerWidths.constFind(key);
+        if (it == m_tickerWidths.constEnd())
+            it = m_tickerWidths.insert(key, metrics.horizontalAdvance(message));
+        widths << it.value();
+    }
+    return widths;
+}
+
+QVariantList LiveSession::tickerLayout(double nowMs) const
+{
+    const ProgramMix::Ticker &ticker = m_mix.ticker;
+    if (!ticker.shown || ticker.messages.isEmpty())
+        return {};
+    const double gap = ticker.size * 2.5;
+    const QList<Ticker::Piece> pieces = Ticker::pieces(tickerDistance(qint64(nowMs)), 1920, gap, tickerWidths(ticker.messages),
+                                                       tickerWidths(ticker.previousMessages), ticker.switchAt);
+    QVariantList out;
+    for (const Ticker::Piece &piece : pieces) {
+        const QStringList &list = piece.epoch < 0 ? ticker.previousMessages : ticker.messages;
+        out.append(QVariantMap { { QStringLiteral("seq"), piece.seq }, { QStringLiteral("text"), list.value(piece.index) },
+                                 { QStringLiteral("x"), piece.x }, { QStringLiteral("width"), piece.width } });
+    }
+    return out;
+}
+
+bool LiveSession::setTickerShown(bool shown)
+{
+    if (shown == m_mix.ticker.shown)
+        return true;
+    if (shown && m_mix.ticker.messages.isEmpty()) {
+        logWarning(kCategory, tr("Bande défilante : aucun message à faire défiler."));
+        return false;
+    }
+    m_mix.ticker.shown = shown;
+    if (shown) {
+        m_mix.ticker.startedAtMs = SceneClock::nowMs();
+        m_mix.ticker.previousMessages.clear();
+        m_mix.ticker.switchAt = -1;
+    }
+    logInfo(kCategory, shown ? tr("Bande défilante affichée : %n message(s).", "", int(m_mix.ticker.messages.size()))
+                             : tr("Bande défilante retirée."));
+    persistSession();
+    notify();
+    return true;
+}
+
+void LiveSession::setTickerMessages(const QString &text)
+{
+    QStringList messages;
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        if (!line.trimmed().isEmpty())
+            messages << line.trimmed();
+    }
+    if (messages == m_mix.ticker.messages)
+        return;
+    if (m_mix.ticker.shown && !m_mix.ticker.messages.isEmpty()) {
+        // En cours : l'ancienne liste finit son passage, la nouvelle part juste derrière.
+        m_mix.ticker.previousMessages = m_mix.ticker.messages;
+        m_mix.ticker.switchAt = tickerDistance(SceneClock::nowMs());
+    }
+    m_mix.ticker.messages = messages;
+    if (messages.isEmpty() && m_mix.ticker.shown) {
+        m_mix.ticker.shown = false;
+        logInfo(kCategory, tr("Bande défilante retirée : plus aucun message."));
+    }
+    persistSession();
+    notify();
+}
+
+bool LiveSession::setTickerOption(const QString &key, const QVariant &value)
+{
+    ProgramMix::Ticker &ticker = m_mix.ticker;
+    static const QRegularExpression hex(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    if (key == QLatin1String("speed")) {
+        const double speed = qBound(20.0, value.toDouble(), 800.0);
+        if (ticker.shown) {
+            // La position reste continue : le départ est recalé pour la nouvelle vitesse.
+            const qint64 now = SceneClock::nowMs();
+            const double distance = tickerDistance(now);
+            ticker.startedAtMs = now - qint64(std::llround(distance * 1000.0 / speed));
+        }
+        ticker.speed = speed;
+    } else if (key == QLatin1String("position")) {
+        const QString position = value.toString();
+        if (position != QLatin1String("bottom") && position != QLatin1String("top"))
+            return false;
+        ticker.position = position;
+    } else if (key == QLatin1String("size")) {
+        ticker.size = qBound(16, value.toInt(), 160);
+    } else if (key == QLatin1String("color") || key == QLatin1String("background")) {
+        if (!hex.match(value.toString()).hasMatch())
+            return false;
+        (key == QLatin1String("color") ? ticker.color : ticker.background) = value.toString().toLower();
+    } else if (key == QLatin1String("backgroundOpacity")) {
+        ticker.backgroundOpacity = qBound(0.0, value.toDouble(), 1.0);
+    } else {
+        return false;
+    }
+    persistSession();
+    notify();
+    return true;
+}
+
 bool LiveSession::pinBackground(const QString &mediaId)
 {
     const MediaAsset asset = lookupMedia(mediaId);
@@ -565,6 +705,10 @@ bool LiveSession::resume()
     m_resumeMix = ProgramMix();
     if (saved.overlay.announcements)
         startAnnouncements();
+    m_mix.ticker = saved.ticker;
+    m_mix.ticker.previousMessages.clear();
+    m_mix.ticker.switchAt = -1;
+    m_mix.ticker.startedAtMs = SceneClock::nowMs();
     logInfo(kCategory, restored.isEmpty() ? tr("Reprise du direct à la position enregistrée.")
                                           : tr("Reprise du direct à la position enregistrée, avec : %1.").arg(restored.join(QStringLiteral(", "))));
     persistSession();
@@ -670,6 +814,8 @@ bool LiveSession::setChannelShown(const QString &channel, bool shown)
         setTextCleared(!shown);
     else if (channel == QLatin1String("announcements"))
         return shown ? startAnnouncements() : (clearAnnouncements(), true);
+    else if (channel == QLatin1String("ticker"))
+        return setTickerShown(shown);
     else if (channel == QLatin1String("safety"))
         setSafety(shown);
     else if (channel == QLatin1String("black"))

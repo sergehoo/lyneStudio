@@ -33,6 +33,8 @@ Item {
     // Fond épinglé du programme (composition en direct) : dessiné dessous, il ne change pas avec les diapositives ;
     // celles-ci n'apportent que leur texte et leurs cadres, en fondu entre elles.
     property var pinnedBackground: ({})
+    // Bande défilante du programme (composition en direct) : au-dessus du contenu, sous les annonces.
+    property var ticker: ({})
     readonly property bool pinned: (pinnedBackground.kind || "").length > 0
     onPinnedChanged: show()
 
@@ -144,6 +146,11 @@ Item {
                 back.opacity = 0
                 back.slide = ({})
             }
+        }
+
+        TickerLayer {
+            objectName: "tickerLayer"
+            ticker: root.ticker
         }
 
         // Annonces : recouvrent le programme sans le modifier ; leur fond vidéo reste immobile.

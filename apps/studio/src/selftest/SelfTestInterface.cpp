@@ -242,6 +242,19 @@ bool SelfTest::uiShowsText(const QString &text, const QString &withinObjectName)
 
 bool SelfTest::uiClick(QQuickItem *item, int times)
 {
+    // Hors de vue dans une zone qui défile (lecture biblique, onglet, inspecteur) : on l'y amène, comme à la molette.
+    for (QQuickItem *parent = item && !onScreen(item, m_ctx.mainWindow) ? item->parentItem() : nullptr; parent;
+         parent = parent->parentItem()) {
+        if (!parent->inherits("QQuickFlickable"))
+            continue;
+        QQuickItem *content = parent->property("contentItem").value<QQuickItem *>();
+        const double maxY = qMax(0.0, parent->property("contentHeight").toDouble() - parent->height());
+        const double y = item->mapToItem(content ? content : parent, QPointF(0, item->height() / 2)).y();
+        parent->setProperty("contentY", qBound(0.0, y - parent->height() / 2, maxY));
+        settle(150);
+        if (onScreen(item, m_ctx.mainWindow))
+            break;
+    }
     if (!onScreen(item, m_ctx.mainWindow))
         return false;
     const QPointF scene = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
@@ -1811,6 +1824,45 @@ void SelfTest::stepInterface()
         clean(QStringLiteral("présentation"), uiAudit());
     }
     end(QStringLiteral("Interface : présentation PowerPoint — rapport, import aplati expliqué, import modifiable"));
+
+    // --- Bande défilante : réglages à la souris, affichée puis retirée -----------------------------------------------
+    begin();
+    {
+        check(QStringLiteral("onglet Annonces"), uiClick(uiButton(QStringLiteral("Annonces"), QStringLiteral("libraryPanel"))));
+        check(QStringLiteral("« Bande défilante… » ouvre les réglages"), uiClick(uiItem(QStringLiteral("tickerEditorButton")))
+                                                                        && (settle(400), uiItem(QStringLiteral("tickerEditorContent"))->isVisible()));
+        check(QStringLiteral("rien dans la barre tant que la bande ne passe pas"), !uiItem(QStringLiteral("tickerButton"))->isVisible());
+        check(QStringLiteral("« Afficher » grisé sans message, et dit pourquoi"),
+              !uiItem(QStringLiteral("tickerShowButton"))->isEnabled()
+                  && !uiItem(QStringLiteral("tickerShowButton"))->property("disabledReason").toString().isEmpty());
+        check(QStringLiteral("messages tapés"), uiClick(uiItem(QStringLiteral("tickerMessages"))));
+        uiType(QStringLiteral("Bienvenue à toutes et à tous"));
+        check(QStringLiteral("« Mettre à jour les messages »"), uiClick(uiItem(QStringLiteral("tickerApply")))
+                                                               && live->tickerMap().value(QStringLiteral("messages")).toStringList()
+                                                                      == QStringList { QStringLiteral("Bienvenue à toutes et à tous") });
+        check(QStringLiteral("« Afficher » : la bande passe à l'antenne, « Défilant ✕ » paraît dans la barre"),
+              uiClick(uiItem(QStringLiteral("tickerShowButton"))) && live->tickerMap().value(QStringLiteral("shown")).toBool()
+                  && (settle(200), uiItem(QStringLiteral("tickerButton"))->isVisible()));
+        check(QStringLiteral("vitesse « + »"), uiClick(uiItem(QStringLiteral("plus-tickerSpeed")))
+                                              && live->tickerMap().value(QStringLiteral("speed")).toDouble() == 130.0);
+        check(QStringLiteral("« En haut »"), uiClick(uiItem(QStringLiteral("tickerPosition-top")))
+                                            && live->tickerMap().value(QStringLiteral("position")).toString() == QLatin1String("top"));
+        settle(600);
+        capture(window, QStringLiteral("i47-bande-defilante.png"), &scratch);
+        clean(QStringLiteral("bande défilante"), uiAudit());
+        check(QStringLiteral("« Défilant ✕ » (barre) retire la bande"), uiClick(uiItem(QStringLiteral("tickerButton")))
+                                                                        && !live->tickerMap().value(QStringLiteral("shown")).toBool());
+        // Un clic hors des réglages (« Défilant ✕ ») les a déjà refermés ; sinon, « Fermer ».
+        if (uiItem(QStringLiteral("tickerEditorContent"))->isVisible())
+            uiClick(uiItem(QStringLiteral("tickerClose")));
+        settle(300);
+        check(QStringLiteral("réglages refermés"), !uiItem(QStringLiteral("tickerEditorContent"))->isVisible());
+        live->setTickerOption(QStringLiteral("position"), QStringLiteral("bottom"));
+        live->setTickerOption(QStringLiteral("speed"), 120);
+        live->setTickerMessages(QString());
+    }
+    end(QStringLiteral("Interface : bande défilante — réglages ouverts, « Afficher » expliqué sans message, messages tapés, affichée, "
+                       "vitesse et place à la souris, « Défilant ✕ » dans la barre pendant le passage, retirée"));
 
     // --- Fonds Lyne : galerie, ajout à la bibliothèque à la souris, pas de doublon -----------------------------------
     begin();

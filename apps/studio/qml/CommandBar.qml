@@ -247,6 +247,17 @@ Rectangle {
                     onClicked: Live.setMediaCleared(!Live.mediaCleared)
                 }
 
+                // Bande défilante à l'antenne : visible seulement pendant qu'elle passe ; un clic la retire (ses messages restent).
+                LButton {
+                    objectName: "tickerButton"
+                    visible: Live.ticker.shown === true
+                    text: qsTr("Défilant ✕")
+                    active: true
+                    accent: Theme.live
+                    hint: qsTr("Bande défilante à l'antenne. Cliquer pour la retirer ; ses réglages sont dans l'onglet Annonces de la bibliothèque")
+                    onClicked: Live.setTickerShown(false)
+                }
+
                 // Fond épinglé (composition en direct) : il reste sous les diapositives ; un clic le détache.
                 LButton {
                     objectName: "unpinBackgroundButton"

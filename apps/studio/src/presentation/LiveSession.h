@@ -69,6 +69,8 @@ class LiveSession : public QObject
     // Le fond épinglé, prêt à dessiner (comme le fond d'une diapositive résolue) ; vide sans fond épinglé.
     Q_PROPERTY(QVariantMap pinnedBackground READ pinnedBackground NOTIFY changed)
     Q_PROPERTY(QString pinnedBackgroundName READ pinnedBackgroundName NOTIFY changed)
+    // La bande défilante : { shown, messages, speed, position, size, color, background, backgroundOpacity }.
+    Q_PROPERTY(QVariantMap ticker READ tickerMap NOTIFY changed)
     Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
     Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
     Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
@@ -172,6 +174,17 @@ public:
     // si le média n'existe pas, n'est pas une vidéo ou une image, ou si son fichier manque.
     Q_INVOKABLE bool pinBackground(const QString &mediaId);
     Q_INVOKABLE void unpinBackground();
+    // Bande défilante. L'afficher la fait partir de la droite ; elle ne dépend pas des diapositives. Faux sans message.
+    Q_INVOKABLE bool setTickerShown(bool shown);
+    // Une ligne par message. En cours de défilement, la nouvelle liste part à la fin du passage en cours.
+    Q_INVOKABLE void setTickerMessages(const QString &text);
+    // speed (px/s, 20 à 800 ; changée en cours, la position reste continue), position (bottom, top), size (16 à 160),
+    // color, background (#rrggbb), backgroundOpacity (0 à 1). Faux si la valeur ou le réglage est inconnu.
+    Q_INVOKABLE bool setTickerOption(const QString &key, const QVariant &value);
+    // Les messages à l'écran à l'instant `nowMs` de l'horloge commune : [{ seq, text, x, width }], x en pixels de la
+    // scène (1920). Appelé à chaque image par chaque sortie : toutes dessinent la même chose.
+    Q_INVOKABLE QVariantList tickerLayout(double nowMs) const;
+    QVariantMap tickerMap() const;
     QVariantMap pinnedBackground() const;
     QString pinnedBackgroundName() const;
     const ProgramMix &mix() const { return m_mix; }
@@ -272,6 +285,9 @@ private:
     // Le programme en canaux (fond, contenu, annonces, sécurité, noir) : chacun s'affiche et s'efface seul.
     ProgramMix m_mix;
     ProgramMix m_resumeMix;            // état des canaux à rendre avec la reprise
+    double tickerDistance(qint64 nowMs) const;
+    QList<double> tickerWidths(const QStringList &messages) const;
+    mutable QHash<QString, double> m_tickerWidths;   // largeur mesurée d'un message, par taille
     bool m_autoplayPending = false;
 
     SequencePlayer *m_sequence = nullptr;

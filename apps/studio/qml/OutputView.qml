@@ -42,6 +42,7 @@ Item {
         anchors.fill: parent
         slide: Live.programSlide
         pinnedBackground: Live.pinnedBackground
+        ticker: Live.ticker
         black: Live.black
         safety: Live.safety
         safetySlide: Live.safetySlide

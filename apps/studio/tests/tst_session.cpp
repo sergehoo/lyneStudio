@@ -5,6 +5,7 @@
 #include "content/SlideBuilder.h"
 #include "content/SongParser.h"
 #include "data/Library.h"
+#include "core/SceneClock.h"
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
 #include "presentation/SlideResolver.h"
@@ -762,6 +763,57 @@ private slots:
         QCOMPARE(m_live->mixMap().value("background").toMap().value("mode").toString(), QString("slide"));
     }
 
+    void theTickerRunsOverTheSlidesWithoutAJumpAndComesBackWithAResume()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QVERIFY(m_live->goTo(3, 0));
+        QVERIFY(!m_live->setTickerShown(true));                                // aucun message : refusé
+        m_live->setTickerMessages("Bienvenue à toutes et à tous\n\n  Repas partagé dimanche  ");
+        QCOMPARE(m_live->tickerMap().value("messages").toStringList(), QStringList({ "Bienvenue à toutes et à tous", "Repas partagé dimanche" }));
+        QVERIFY(m_live->setTickerShown(true));
+        QVERIFY(m_live->mixMap().value("shown").toMap().value("ticker").toBool());
+        // Une seconde plus tard (à 120 px/s), le premier message est entré de 120 px par la droite.
+        const double now = SceneClock::nowMs();
+        QVariantList layout = m_live->tickerLayout(now + 1000);
+        QVERIFY(!layout.isEmpty());
+        QVERIFY(qAbs(layout.at(0).toMap().value("x").toDouble() - (1920 - 120)) < 2.0);
+        QCOMPARE(layout.at(0).toMap().value("text").toString(), QString("Bienvenue à toutes et à tous"));
+        // Changer de vitesse ne fait pas sauter la bande à l'instant du changement.
+        const double before = m_live->tickerLayout(SceneClock::nowMs()).value(0).toMap().value("x").toDouble();
+        QVERIFY(m_live->setTickerOption("speed", 300));
+        const double after = m_live->tickerLayout(SceneClock::nowMs()).value(0).toMap().value("x").toDouble();
+        QVERIFY2(qAbs(before - after) < 3.0, qPrintable(QString("%1 → %2").arg(before).arg(after)));
+        QVERIFY(!m_live->setTickerOption("position", "milieu"));
+        QVERIFY(!m_live->setTickerOption("color", "rouge"));
+        QVERIFY(m_live->setTickerOption("position", "top"));
+        // Les diapositives changent, la bande ne repart pas.
+        const qint64 started = SceneClock::nowMs();
+        QVERIFY(m_live->goTo(3, 1));
+        QVERIFY(m_live->tickerMap().value("shown").toBool());
+        QVERIFY(m_live->tickerLayout(started + 2000).size() >= 1);
+        // Une nouvelle liste n'interrompt pas le passage en cours.
+        const QVariantList running = m_live->tickerLayout(SceneClock::nowMs());
+        m_live->setTickerMessages("Nouvelle annonce");
+        const QVariantList afterChange = m_live->tickerLayout(SceneClock::nowMs());
+        QCOMPARE(afterChange.value(0).toMap().value("text"), running.value(0).toMap().value("text"));
+        QCoreApplication::processEvents();
+
+        // Arrêt brutal : la reprise rend la bande (repartie de la droite), avec ses messages et réglages.
+        ServiceDocument document(m_library);
+        LiveSession live(&document, m_library);
+        QVERIFY(document.open(serviceId));
+        QVERIFY(!live.tickerMap().value("shown").toBool());
+        QVERIFY(live.resume());
+        QVERIFY(live.tickerMap().value("shown").toBool());
+        QCOMPARE(live.tickerMap().value("messages").toStringList(), QStringList({ "Nouvelle annonce" }));
+        QCOMPARE(live.tickerMap().value("position").toString(), QString("top"));
+        // « Effacer tout » la retire ; ses messages restent pour la relancer.
+        m_live->clearAll();
+        QVERIFY(!m_live->tickerMap().value("shown").toBool());
+        QVERIFY(m_live->setChannelShown("ticker", true));
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);
@@ -797,5 +849,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SessionTest)
+QTEST_MAIN(SessionTest)
 #include "tst_session.moc"

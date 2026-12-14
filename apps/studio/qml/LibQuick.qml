@@ -17,6 +17,18 @@ Item {
             width: scroll.availableWidth
             spacing: 8
 
+            // Bande défilante : des messages en continu par-dessus le programme, réglés ici.
+            LButton {
+                objectName: "tickerEditorButton"
+                Layout.fillWidth: true
+                text: Live.ticker.shown === true ? qsTr("Bande défilante… (à l'antenne)") : qsTr("Bande défilante…")
+                active: Live.ticker.shown === true
+                accent: Theme.live
+                hint: qsTr("Messages qui défilent par-dessus le programme, indépendants des diapositives : texte, vitesse, place, couleurs")
+                onClicked: tickerEditor.opened ? tickerEditor.close() : tickerEditor.open()
+            }
+            TickerEditor { id: tickerEditor }
+
             Text {
                 Layout.fillWidth: true
                 text: qsTr("Annonce")
