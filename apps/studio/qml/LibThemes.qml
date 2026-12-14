@@ -10,6 +10,17 @@ Item {
     id: root
 
     property string selectedId: ""
+    onSelectedIdChanged: selectedShape = ""
+    // Cadre choisi dans la liste des cadres du thème.
+    property string selectedShape: ""
+    readonly property var shapes: details.shapes || []
+    readonly property var shape: {
+        for (const entry of shapes) {
+            if (entry.id === selectedShape)
+                return entry
+        }
+        return null
+    }
     // Le détail se relit à chaque changement d'un thème (pas seulement quand leur nombre change) : un réglage
     // fait ici se voit aussitôt dans les champs et les boutons.
     property int revision: 0
@@ -331,6 +342,175 @@ Item {
                     canEdit: (imageBox.image.mediaId || "").length > 0
                     disabledReason: qsTr("Choisissez d'abord une image")
                     onEdited: (v) => Studio.setThemeBackgroundImageOption(root.selectedId, "opacity", v / 100)
+                }
+
+                // Cadres : bandeaux, encadrés, bandes, dans l'ordre d'empilement (le premier est le plus bas).
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    text: qsTr("Cadres")
+                    color: Theme.text
+                    font.pixelSize: Theme.fontBase
+                    font.weight: Font.DemiBold
+                }
+                Caption {
+                    visible: root.shapes.length === 0
+                    text: qsTr("Aucun cadre. « + Cadre » pose un bandeau en bas de l'écran, à régler ensuite ici.")
+                }
+                Repeater {
+                    model: root.shapes
+                    RowLayout {
+                        id: shapeRow
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Rectangle {
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            radius: 3
+                            color: shapeRow.modelData.color
+                            opacity: Math.max(0.25, shapeRow.modelData.opacity)
+                            border.width: 1
+                            border.color: Theme.border
+                        }
+                        LButton {
+                            objectName: "themeShape-" + shapeRow.modelData.number
+                            Layout.fillWidth: true
+                            text: qsTr("Cadre %1").arg(shapeRow.modelData.number)
+                                  + (shapeRow.modelData.overText ? qsTr(" · sur le texte") : "")
+                            active: root.selectedShape === shapeRow.modelData.id
+                            hint: qsTr("Régler ce cadre")
+                            onClicked: root.selectedShape = shapeRow.modelData.id
+                        }
+                        LButton {
+                            objectName: "themeShapeDown-" + shapeRow.modelData.number
+                            text: "▼"
+                            enabled: shapeRow.index > 0
+                            disabledReason: qsTr("Déjà le plus bas (juste au-dessus de l'image de fond)")
+                            hint: qsTr("Descendre : sous le cadre précédent")
+                            onClicked: Studio.moveThemeShape(root.selectedId, shapeRow.modelData.id, -1)
+                        }
+                        LButton {
+                            objectName: "themeShapeUp-" + shapeRow.modelData.number
+                            text: "▲"
+                            enabled: shapeRow.index < root.shapes.length - 1
+                            disabledReason: qsTr("Déjà le plus haut")
+                            hint: qsTr("Monter : au-dessus du cadre suivant")
+                            onClicked: Studio.moveThemeShape(root.selectedId, shapeRow.modelData.id, +1)
+                        }
+                        LButton {
+                            objectName: "themeShapeRemove-" + shapeRow.modelData.number
+                            text: "✕"
+                            hint: qsTr("Retirer ce cadre du thème")
+                            onClicked: {
+                                if (root.selectedShape === shapeRow.modelData.id)
+                                    root.selectedShape = ""
+                                Studio.removeThemeShape(root.selectedId, shapeRow.modelData.id)
+                            }
+                        }
+                    }
+                }
+                LButton {
+                    objectName: "themeAddShape"
+                    Layout.fillWidth: true
+                    text: qsTr("+ Cadre")
+                    hint: qsTr("Ajouter un cadre (un bandeau en bas de l'écran), à régler ensuite")
+                    enabled: root.shapes.length < 12
+                    disabledReason: qsTr("Douze cadres au plus par thème")
+                    onClicked: {
+                        const id = Studio.addThemeShape(root.selectedId)
+                        if (id.length > 0)
+                            root.selectedShape = id
+                    }
+                }
+
+                // Réglages du cadre choisi.
+                ColumnLayout {
+                    objectName: "themeShapeSettings"
+                    visible: root.shape !== null
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        model: [{ key: "x", label: qsTr("Gauche") }, { key: "y", label: qsTr("Haut") },
+                                { key: "w", label: qsTr("Largeur") }, { key: "h", label: qsTr("Hauteur") }]
+                        ValueControl {
+                            required property var modelData
+                            objectName: "themeShape-" + modelData.key
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            value: root.shape ? Math.round((root.shape[modelData.key] || 0) * 1000) / 10 : 0
+                            from: modelData.key === "w" || modelData.key === "h" ? 1 : 0
+                            to: modelData.key === "w" || modelData.key === "h" ? 100 : 99
+                            step: 1; decimals: 1; unit: "%"
+                            onEdited: (v) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, modelData.key, v / 100)
+                        }
+                    }
+                    ColorPicker {
+                        objectName: "themeShapeColor"
+                        Layout.fillWidth: true
+                        label: qsTr("Couleur")
+                        allowTheme: false
+                        allowAlpha: false
+                        color: root.shape ? root.shape.color : "#000000"
+                        onPicked: (value) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "color", value)
+                    }
+                    ValueControl {
+                        objectName: "themeShapeOpacity"
+                        Layout.fillWidth: true
+                        label: qsTr("Opacité")
+                        value: root.shape ? Math.round(root.shape.opacity * 100) : 100
+                        from: 0; to: 100; step: 5; unit: "%"
+                        onEdited: (v) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "opacity", v / 100)
+                    }
+                    ValueControl {
+                        objectName: "themeShapeRadius"
+                        Layout.fillWidth: true
+                        label: qsTr("Coins")
+                        value: root.shape ? root.shape.radius : 0
+                        from: 0; to: 200; step: 4; unit: "px"
+                        onEdited: (v) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "radius", v)
+                    }
+                    ColorPicker {
+                        objectName: "themeShapeBorderColor"
+                        Layout.fillWidth: true
+                        label: qsTr("Bordure")
+                        allowTheme: false
+                        allowAlpha: false
+                        color: root.shape ? root.shape.borderColor : "#ffffff"
+                        onPicked: (value) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "borderColor", value)
+                    }
+                    ValueControl {
+                        objectName: "themeShapeBorderWidth"
+                        Layout.fillWidth: true
+                        label: qsTr("Épaisseur")
+                        value: root.shape ? root.shape.borderWidth : 0
+                        from: 0; to: 40; step: 1; unit: "px"
+                        onEdited: (v) => Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "borderWidth", v)
+                    }
+                    LCheck {
+                        objectName: "themeShapeOverText"
+                        Layout.fillWidth: true
+                        text: qsTr("Au-dessus du texte (logo, encadré posé sur le texte)")
+                        checked: root.shape ? root.shape.overText === true : false
+                        onToggled: Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "overText", checked)
+                    }
+                    LComboBox {
+                        objectName: "themeShapeLayout"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [{ key: "", label: qsTr("Sur toutes les diapositives") }, { key: "lyrics", label: qsTr("Seulement sur les chants") },
+                                { key: "scripture", label: qsTr("Seulement sur les versets") }, { key: "announcement", label: qsTr("Seulement sur les annonces") },
+                                { key: "countdown", label: qsTr("Seulement sur les comptes à rebours") }, { key: "title", label: qsTr("Seulement sur les titres") },
+                                { key: "media", label: qsTr("Seulement sur les médias") }]
+                        readonly property string wanted: root.shape ? (root.shape.layout || "") : ""
+                        onWantedChanged: currentIndex = Math.max(0, indexOfValue(wanted))
+                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(wanted))
+                        onActivated: Studio.setThemeShapeValue(root.selectedId, root.selectedShape, "layout", currentValue)
+                    }
                 }
             }
         }

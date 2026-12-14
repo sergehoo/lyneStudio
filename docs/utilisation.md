@@ -180,7 +180,8 @@ Les retouches des autres diapositives ne touchent jamais l'antenne, et la lectur
 
 - **Réglages rapides** : nom ; couleurs du haut et du bas du dégradé, du titre et du texte (sélecteur de couleurs) ; tailles du titre et du texte (− / +, curseur, valeur en px).
 - **Image de fond** : une image de la bibliothèque (importée, ou prise dans Médias › « Fonds Lyne… »), posée **sur** le dégradé du thème. **Remplir** couvre tout l'écran (quitte à rogner l'image), **Ajuster** montre l'image entière avec le dégradé autour, **Étirer** l'adapte aux proportions de l'écran ; l'**opacité** laisse voir le dégradé au travers. « Aucune image » la retire. Une diapositive qui a son propre fond garde le sien ; une image introuvable laisse le dégradé seul au public et c'est dit à la régie.
-- Le thème peut aussi porter des zones de texte, des cadres et des zones libres (voir le [format des thèmes](formats/diapositive.md#mise-en-page-propre-au-thème-facultative)) ; leur réglage à la souris viendra dans l'onglet Thèmes.
+- **Cadres** : bandeaux, encadrés, bandes de couleur. « + Cadre » pose un bandeau en bas de l'écran ; le cadre choisi se règle à la souris — position et taille (en % de l'écran), couleur, opacité, coins arrondis, bordure (couleur, épaisseur), **au-dessus du texte** (logo, encadré posé sur le texte) ou dessous, et **sur toutes les diapositives** ou seulement sur les chants, les versets, les annonces… La liste suit l'ordre d'empilement : ▲ monte un cadre au-dessus du suivant, ▼ le descend (jamais sous l'image de fond), ✕ le retire. Douze cadres au plus par thème.
+- Le thème peut aussi porter des zones de texte et des zones libres (voir le [format des thèmes](formats/diapositive.md#mise-en-page-propre-au-thème-facultative)) ; leur réglage à la souris, directement dans l'aperçu, viendra ensuite.
 
 Les médias utilisés — par les diapositives comme par le thème (image de fond comprise) — voyagent dans le paquet `.lyne-show` du service.
 

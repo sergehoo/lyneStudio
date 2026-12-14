@@ -1779,6 +1779,18 @@ QVariantMap StudioController::themeDetails(const QString &themeId) const
             { QStringLiteral("missing"), asset.id.isEmpty() || !asset.exists() },
         });
     }
+    // Les cadres, du plus bas au plus haut, numérotés pour la liste de l'onglet Thèmes.
+    QVariantList shapes;
+    for (const QJsonValue &value : theme.style.value(QStringLiteral("layers")).toArray()) {
+        const QJsonObject layer = value.toObject();
+        if (layer.value(QStringLiteral("type")).toString() != QLatin1String("shape"))
+            continue;
+        QVariantMap shape = layer.toVariantMap();
+        shape.insert(QStringLiteral("number"), shapes.size() + 1);
+        shape.insert(QStringLiteral("layout"), layer.value(QStringLiteral("layouts")).toArray().at(0).toString());
+        shapes.append(shape);
+    }
+    details.insert(QStringLiteral("shapes"), shapes);
     return details;
 }
 
@@ -1841,6 +1853,128 @@ bool StudioController::setThemeBackgroundImageOption(const QString &themeId, con
     }
     layers.replace(index, layer);
     theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+namespace {
+qsizetype layerIndexById(const QJsonArray &layers, const QString &id)
+{
+    for (qsizetype i = 0; i < layers.size(); ++i) {
+        if (layers.at(i).toObject().value(QStringLiteral("id")).toString() == id)
+            return i;
+    }
+    return -1;
+}
+} // namespace
+
+QString StudioController::addThemeShape(const QString &themeId)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty() || theme.builtin) {
+        report(false, theme.id.isEmpty() ? tr("Thème introuvable.") : tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+        return {};
+    }
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    int shapes = 0;
+    for (const QJsonValue &layer : std::as_const(layers))
+        shapes += layer.toObject().value(QStringLiteral("type")).toString() == QLatin1String("shape") ? 1 : 0;
+    if (shapes >= 12) {
+        report(false, tr("Douze cadres au plus par thème."));
+        return {};
+    }
+    const QString id = QStringLiteral("cadre-") + newId().left(8);
+    layers.append(QJsonObject {
+        { QStringLiteral("id"), id }, { QStringLiteral("type"), QStringLiteral("shape") },
+        { QStringLiteral("x"), 0.05 }, { QStringLiteral("y"), 0.72 }, { QStringLiteral("w"), 0.9 }, { QStringLiteral("h"), 0.2 },
+        { QStringLiteral("color"), QStringLiteral("#000000") }, { QStringLiteral("opacity"), 0.6 },
+        { QStringLiteral("radius"), 24.0 }, { QStringLiteral("borderColor"), QStringLiteral("#ffffff") },
+        { QStringLiteral("borderWidth"), 0.0 }, { QStringLiteral("overText"), false } });
+    theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError()) ? id : QString();
+}
+
+bool StudioController::setThemeShapeValue(const QString &themeId, const QString &shapeId, const QString &key, const QVariant &value)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty())
+        return report(false, tr("Thème introuvable."));
+    if (theme.builtin)
+        return report(false, tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    const qsizetype index = layerIndexById(layers, shapeId);
+    if (index < 0 || layers.at(index).toObject().value(QStringLiteral("type")).toString() != QLatin1String("shape"))
+        return report(false, tr("Cadre introuvable."));
+    QJsonObject shape = layers.at(index).toObject();
+    static const QStringList colors { QStringLiteral("color"), QStringLiteral("borderColor") };
+    static const QRegularExpression hex(QStringLiteral("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"));
+    if (key == QLatin1String("x") || key == QLatin1String("y")) {
+        shape.insert(key, qBound(0.0, value.toDouble(), 0.99));
+    } else if (key == QLatin1String("w") || key == QLatin1String("h")) {
+        shape.insert(key, qBound(0.01, value.toDouble(), 1.0));
+    } else if (colors.contains(key)) {
+        if (!hex.match(value.toString()).hasMatch())
+            return report(false, tr("Couleur invalide : %1.").arg(value.toString()));
+        shape.insert(key, value.toString().toLower());
+    } else if (key == QLatin1String("opacity")) {
+        shape.insert(key, qBound(0.0, value.toDouble(), 1.0));
+    } else if (key == QLatin1String("radius")) {
+        shape.insert(key, qBound(0.0, value.toDouble(), 540.0));
+    } else if (key == QLatin1String("borderWidth")) {
+        shape.insert(key, qBound(0.0, value.toDouble(), 40.0));
+    } else if (key == QLatin1String("overText")) {
+        shape.insert(key, value.toBool());
+    } else if (key == QLatin1String("layout")) {
+        static const QStringList layouts { QStringLiteral("lyrics"), QStringLiteral("scripture"), QStringLiteral("announcement"),
+                                           QStringLiteral("countdown"), QStringLiteral("title"), QStringLiteral("media") };
+        const QString layout = value.toString();
+        if (layout.isEmpty())
+            shape.remove(QStringLiteral("layouts"));
+        else if (layouts.contains(layout))
+            shape.insert(QStringLiteral("layouts"), QJsonArray { layout });
+        else
+            return report(false, tr("Mise en page inconnue : %1.").arg(layout));
+    } else {
+        return report(false, tr("Réglage de cadre inconnu : %1.").arg(key));
+    }
+    layers.replace(index, shape);
+    theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+bool StudioController::moveThemeShape(const QString &themeId, const QString &shapeId, int direction)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty() || theme.builtin)
+        return report(false, theme.id.isEmpty() ? tr("Thème introuvable.") : tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    const qsizetype index = layerIndexById(layers, shapeId);
+    if (index < 0)
+        return report(false, tr("Cadre introuvable."));
+    const qsizetype target = index + (direction > 0 ? 1 : -1);
+    const bool aboveBackground = target >= 0 && layers.at(target).toObject().value(QStringLiteral("id")).toString() != QLatin1String("fond");
+    if (direction == 0 || target < 0 || target >= layers.size() || !aboveBackground)
+        return report(false, direction > 0 ? tr("Ce cadre est déjà tout en haut.") : tr("Ce cadre est déjà tout en bas (au-dessus de l'image de fond)."));
+    const QJsonValue moving = layers.at(index);
+    layers.replace(index, layers.at(target));
+    layers.replace(target, moving);
+    theme.style.insert(QStringLiteral("layers"), layers);
+    return report(m_library->saveTheme(theme), m_library->lastError());
+}
+
+bool StudioController::removeThemeShape(const QString &themeId, const QString &shapeId)
+{
+    Theme theme = m_library->theme(themeId);
+    if (theme.id.isEmpty() || theme.builtin)
+        return report(false, theme.id.isEmpty() ? tr("Thème introuvable.") : tr("Un thème fourni ne se modifie pas : dupliquez-le d'abord."));
+    QJsonArray layers = theme.style.value(QStringLiteral("layers")).toArray();
+    const qsizetype index = layerIndexById(layers, shapeId);
+    if (index < 0)
+        return report(false, tr("Cadre introuvable."));
+    layers.removeAt(index);
+    if (layers.isEmpty())
+        theme.style.remove(QStringLiteral("layers"));
+    else
+        theme.style.insert(QStringLiteral("layers"), layers);
     return report(m_library->saveTheme(theme), m_library->lastError());
 }
 

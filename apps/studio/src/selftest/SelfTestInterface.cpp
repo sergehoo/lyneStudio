@@ -820,9 +820,12 @@ void SelfTest::stepInterface()
             traceClock.start();
             const bool updated = waitFor([&] {
                 if (tapTrace.size() < 40 && traceClock.elapsed() >= tapTrace.size() * 100)
-                    tapTrace << QStringLiteral("%1ms serial=%2 regarde=%3 rendu/s=%4 relu/s=%5 sortie=%6")
+                    tapTrace << QStringLiteral("%1ms serial=%2 regarde=%3 rendu/s=%4 relu/s=%5 sortie=%6 visible=%7 devant=%8")
                                     .arg(traceClock.elapsed()).arg(tap->frameSerial()).arg(tap->isWatching())
-                                    .arg(tap->renderRate()).arg(tap->captureRate()).arg(m_ctx.audienceOutput->stateKey());
+                                    .arg(tap->renderRate()).arg(tap->captureRate()).arg(m_ctx.audienceOutput->stateKey())
+                                    .arg(m_ctx.audienceOutput->view() && m_ctx.audienceOutput->view()->isExposed())
+                                    .arg(QGuiApplication::focusWindow() ? QGuiApplication::focusWindow()->objectName() + QLatin1Char('/')
+                                                                              + QGuiApplication::focusWindow()->title() : QString());
                 return tap->frameSerial() > serial && imageDifference(shownBefore, tap->frame()) > 1.0;
             }, 3000);
             if (!updated)
@@ -1909,6 +1912,32 @@ void SelfTest::stepInterface()
             && previewView->property("slide").toMap().value(QStringLiteral("themeLayers")).toList().size() == 1;
         check(QStringLiteral("l'aperçu du thème montre l'image"), previewShowsImage && editorPreviewShowsImage);
         capture(window, QStringLiteral("i45-theme-image-de-fond.png"), &scratch);
+
+        // Cadres : ajout, couleur, opacité, ordre, au-dessus du texte, limité aux versets, retrait.
+        const auto shapes = [&] { return themeNow().value(QStringLiteral("shapes")).toList(); };
+        check(QStringLiteral("« + Cadre » pose un bandeau"), uiClick(reveal(QStringLiteral("themeAddShape"))) && shapes().size() == 1
+                                                            && uiItem(QStringLiteral("themeShapeSettings"))->isVisible());
+        const QString firstShape = shapes().value(0).toMap().value(QStringLiteral("id")).toString();
+        check(QStringLiteral("cadre en ambre, choisi dans la palette"),
+              uiClick(reveal(QStringLiteral("themeShapeColorButton"))) && uiClick(uiItem(QStringLiteral("themeShapeColorPalette-0-7")))
+                  && shapes().value(0).toMap().value(QStringLiteral("color")).toString() == QLatin1String("#f2a31b"));
+        uiClick(reveal(QStringLiteral("themeShapeColorButton")));   // referme la palette
+        check(QStringLiteral("opacité du cadre « − »"), uiClick(reveal(QStringLiteral("minus-themeShapeOpacity")))
+                                                       && qAbs(shapes().value(0).toMap().value(QStringLiteral("opacity")).toDouble() - 0.55) < 1e-6);
+        check(QStringLiteral("hauteur du cadre « + »"), uiClick(reveal(QStringLiteral("plus-themeShape-h")))
+                                                       && qAbs(shapes().value(0).toMap().value(QStringLiteral("h")).toDouble() - 0.21) < 1e-6);
+        check(QStringLiteral("second cadre ajouté"), uiClick(reveal(QStringLiteral("themeAddShape"))) && shapes().size() == 2);
+        check(QStringLiteral("« ▲ » monte le premier cadre au-dessus du second"),
+              uiClick(reveal(QStringLiteral("themeShapeUp-1"))) && shapes().value(1).toMap().value(QStringLiteral("id")).toString() == firstShape);
+        check(QStringLiteral("cadre choisi dans la liste"), uiClick(reveal(QStringLiteral("themeShape-2"))));
+        check(QStringLiteral("« Au-dessus du texte »"), uiClick(reveal(QStringLiteral("themeShapeOverText")))
+                                                       && shapes().value(1).toMap().value(QStringLiteral("overText")).toBool());
+        check(QStringLiteral("limité aux versets"), uiClick(reveal(QStringLiteral("themeShapeLayout")))
+                                                   && (settle(300), uiClick(uiButton(QStringLiteral("Seulement sur les versets"))))
+                                                   && shapes().value(1).toMap().value(QStringLiteral("layout")).toString() == QLatin1String("scripture"));
+        capture(window, QStringLiteral("i46-theme-cadres.png"), &scratch);
+        check(QStringLiteral("« ✕ » retire un cadre"), uiClick(reveal(QStringLiteral("themeShapeRemove-1"))) && shapes().size() == 1
+                                                      && shapes().value(0).toMap().value(QStringLiteral("id")).toString() == firstShape);
         check(QStringLiteral("« Aucune image » retire l'image"), uiClick(reveal(QStringLiteral("themeImageBox")))
                                                                 && (settle(300), uiClick(uiButton(QStringLiteral("Aucune image"))))
                                                                 && (settle(300), !themeNow().contains(QStringLiteral("backgroundImage")))
@@ -1916,7 +1945,8 @@ void SelfTest::stepInterface()
         clean(QStringLiteral("thèmes"), uiAudit());
         check(QStringLiteral("thème d'essai retiré"), m_ctx.studio->deleteTheme(copy));
     }
-    end(QStringLiteral("Interface : thème personnel — dupliqué, image de fond choisie, ajustée, opacité, couleur et taille à la souris, aperçu à jour, image retirée"));
+    end(QStringLiteral("Interface : thème personnel — dupliqué, image de fond choisie, ajustée, opacité, couleur et taille à la souris, aperçu à jour, "
+                       "cadres ajoutés, réglés, empilés, posés sur le texte, limités aux versets, retirés ; image retirée"));
 
     // --- Ergonomie de l'éditeur : couleurs, réglages à la souris, mise en forme d'une partie du texte ----------------
     begin();

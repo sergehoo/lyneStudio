@@ -210,6 +210,16 @@ public:
     Q_INVOKABLE bool setThemeBackgroundImageOption(const QString &themeId, const QString &key, const QVariant &value);
     // Les images de la bibliothèque, pour le choix : [{ mediaId, name, missing }].
     Q_INVOKABLE QVariantList imageChoices() const;
+
+    // Cadres d'un thème personnel (calques « shape »), dans l'ordre d'empilement : le premier est le plus bas,
+    // toujours au-dessus de l'image de fond. Ajout : un bandeau en bas de l'écran ; renvoie son identifiant.
+    Q_INVOKABLE QString addThemeShape(const QString &themeId);
+    // x, y, w, h (fractions de l'écran), color, opacity, radius (px), borderColor, borderWidth (px),
+    // overText (au-dessus du texte), layout (« » : toutes les mises en page, sinon une seule).
+    Q_INVOKABLE bool setThemeShapeValue(const QString &themeId, const QString &shapeId, const QString &key, const QVariant &value);
+    // Un cran plus haut (+1) ou plus bas (−1) dans la pile ; jamais sous l'image de fond.
+    Q_INVOKABLE bool moveThemeShape(const QString &themeId, const QString &shapeId, int direction);
+    Q_INVOKABLE bool removeThemeShape(const QString &themeId, const QString &shapeId);
     // Les couleurs du thème d'un élément (textes, fond, bandeau…), sans doublon : la palette « du thème ».
     Q_INVOKABLE QVariantList themeColorsFor(int item) const;
     Q_INVOKABLE QVariantMap themePreview(const QString &themeId) const;

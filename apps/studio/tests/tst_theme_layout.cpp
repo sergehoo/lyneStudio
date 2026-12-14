@@ -257,6 +257,66 @@ private slots:
         QCOMPARE(choices.size(), 1);
         QCOMPARE(choices.at(0).toMap().value("mediaId").toString(), image.id);
     }
+
+    void framesAreAddedSetStackedAndRemovedOnAPersonalThemeOnly()
+    {
+        QTemporaryDir dir;
+        Library library;
+        QVERIFY(library.open(dir.filePath("bibliotheque")));
+        ServiceDocument document(&library);
+        LiveSession live(&document, &library);
+        StudioController studio(&library, &document, &live);
+        QVERIFY(studio.addThemeShape(themes::kNight).isEmpty());                  // thème fourni : refusé
+        const QString theme = studio.duplicateTheme(themes::kNight, "Thème à cadres");
+        const QString first = studio.addThemeShape(theme);
+        const QString second = studio.addThemeShape(theme);
+        QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
+        // Réglages ramenés dans leurs bornes, couleurs vérifiées.
+        QVERIFY(studio.setThemeShapeValue(theme, first, "x", -2));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "w", 3));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "color", "#F2A31B"));
+        QVERIFY(!studio.setThemeShapeValue(theme, first, "color", "orange"));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "borderWidth", 90));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "overText", true));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "layout", "scripture"));
+        QVERIFY(!studio.setThemeShapeValue(theme, first, "layout", "inconnue"));
+        QVERIFY(!studio.setThemeShapeValue(theme, first, "épaisseur", 2));
+        QVERIFY(!studio.setThemeShapeValue(theme, "absent", "x", 0.1));
+        QVariantList shapes = studio.themeDetails(theme).value("shapes").toList();
+        QCOMPARE(shapes.size(), 2);
+        QVariantMap one = shapes.at(0).toMap();
+        QCOMPARE(one.value("id").toString(), first);
+        QCOMPARE(one.value("number").toInt(), 1);
+        QCOMPARE(one.value("x").toDouble(), 0.0);
+        QCOMPARE(one.value("w").toDouble(), 1.0);
+        QCOMPARE(one.value("color").toString(), QString("#f2a31b"));
+        QCOMPARE(one.value("borderWidth").toDouble(), 40.0);
+        QVERIFY(one.value("overText").toBool());
+        QCOMPARE(one.value("layout").toString(), QString("scripture"));
+        QVERIFY(studio.setThemeShapeValue(theme, first, "layout", ""));
+        QVERIFY(studio.themeDetails(theme).value("shapes").toList().at(0).toMap().value("layout").toString().isEmpty());
+
+        // Ordre : le premier monte au-dessus du second ; jamais sous l'image de fond.
+        QVERIFY(!studio.moveThemeShape(theme, first, -1));                         // déjà tout en bas
+        QVERIFY(studio.moveThemeShape(theme, first, +1));
+        shapes = studio.themeDetails(theme).value("shapes").toList();
+        QCOMPARE(shapes.at(0).toMap().value("id").toString(), second);
+        QVERIFY(!studio.moveThemeShape(theme, first, +1));                         // déjà tout en haut
+        Theme withImage = library.theme(theme);
+        QJsonArray layers = withImage.style.value("layers").toArray();
+        layers.prepend(QJsonObject { { "id", "fond" }, { "type", "image" }, { "mediaId", "x" } });
+        withImage.style.insert("layers", layers);
+        QVERIFY(library.saveTheme(withImage));
+        QVERIFY(!studio.moveThemeShape(theme, second, -1));                        // l'image de fond reste dessous
+        // Rendu : l'ordre d'empilement est celui de la liste.
+        const QVariantList resolved = SlideResolver::resolve(referenceSlides().at(2), library.theme(theme).style).value("themeLayers").toList();
+        QCOMPARE(resolved.at(1).toMap().value("id").toString(), second);
+        QCOMPARE(resolved.at(2).toMap().value("id").toString(), first);
+        // Retrait.
+        QVERIFY(studio.removeThemeShape(theme, second));
+        QVERIFY(!studio.removeThemeShape(theme, second));
+        QCOMPARE(studio.themeDetails(theme).value("shapes").toList().size(), 1);
+    }
 };
 
 QTEST_MAIN(ThemeLayoutTest)
