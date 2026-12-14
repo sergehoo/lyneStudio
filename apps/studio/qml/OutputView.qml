@@ -41,6 +41,7 @@ Item {
     SlideView {
         anchors.fill: parent
         slide: Live.programSlide
+        pinnedBackground: Live.pinnedBackground
         black: Live.black
         safety: Live.safety
         safetySlide: Live.safetySlide

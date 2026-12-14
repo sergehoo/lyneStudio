@@ -247,6 +247,17 @@ Rectangle {
                     onClicked: Live.setMediaCleared(!Live.mediaCleared)
                 }
 
+                // Fond épinglé (composition en direct) : il reste sous les diapositives ; un clic le détache.
+                LButton {
+                    objectName: "unpinBackgroundButton"
+                    visible: Live.pinnedBackgroundName.length > 0
+                    text: qsTr("Fond épinglé ✕")
+                    active: true
+                    accent: Theme.ok
+                    hint: qsTr("« %1 » reste en fond quand les diapositives changent. Cliquer pour le détacher : chaque diapositive retrouve son propre fond").arg(Live.pinnedBackgroundName)
+                    onClicked: Live.unpinBackground()
+                }
+
                 LButton {
                     objectName: "clearAnnouncementsButton"
                     text: qsTr("Annonces")

@@ -66,6 +66,9 @@ class LiveSession : public QObject
     // Les canaux du programme : { background: { mode, cleared }, content: { cleared }, overlay: { announcements },
     // safety, black, shown: { canal: vrai si affiché } }.
     Q_PROPERTY(QVariantMap mix READ mixMap NOTIFY changed)
+    // Le fond épinglé, prêt à dessiner (comme le fond d'une diapositive résolue) ; vide sans fond épinglé.
+    Q_PROPERTY(QVariantMap pinnedBackground READ pinnedBackground NOTIFY changed)
+    Q_PROPERTY(QString pinnedBackgroundName READ pinnedBackgroundName NOTIFY changed)
     Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
     Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
     Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
@@ -164,6 +167,13 @@ public:
     // ou si rien ne peut s'afficher (annonces sans annonce au déroulé).
     Q_INVOKABLE bool setChannelShown(const QString &channel, bool shown);
     QVariantMap mixMap() const;
+    // Épingle une vidéo ou une image de la bibliothèque en fond du programme : elle reste en place (et continue
+    // de jouer) quand les diapositives changent ; seul leur texte change par-dessus. Faux, avec le motif au journal,
+    // si le média n'existe pas, n'est pas une vidéo ou une image, ou si son fichier manque.
+    Q_INVOKABLE bool pinBackground(const QString &mediaId);
+    Q_INVOKABLE void unpinBackground();
+    QVariantMap pinnedBackground() const;
+    QString pinnedBackgroundName() const;
     const ProgramMix &mix() const { return m_mix; }
     void setRehearsal(bool on);
 

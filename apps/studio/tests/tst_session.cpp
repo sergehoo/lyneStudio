@@ -723,6 +723,45 @@ private slots:
         QVERIFY(!m_live->isBlack() && !m_live->isSafety() && !m_live->isTextCleared());
     }
 
+    void aPinnedBackgroundStaysUnderTheSlidesAndComesBackWithAResume()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QString imageId;
+        QString missingVideoId;
+        for (const MediaAsset &asset : m_library->media()) {
+            if (asset.name == "Fond présent")
+                imageId = asset.id;
+            if (asset.name == "Clip absent")
+                missingVideoId = asset.id;
+        }
+        QVERIFY(m_live->goTo(3, 0));
+        QVERIFY(!m_live->pinBackground("inconnu"));
+        QVERIFY(!m_live->pinBackground(missingVideoId));                     // fichier introuvable : refusé, et dit
+        QVERIFY(m_live->pinnedBackground().isEmpty());
+        QVERIFY(m_live->pinBackground(imageId));
+        QCOMPARE(m_live->pinnedBackground().value("kind").toString(), QString("image"));
+        QCOMPARE(m_live->pinnedBackgroundName(), QString("Fond présent"));
+        QCOMPARE(m_live->mixMap().value("background").toMap().value("mode").toString(), QString("pinned"));
+        // Les diapositives changent, le fond reste.
+        QVERIFY(m_live->goTo(3, 1));
+        QVERIFY(m_live->goTo(1, 0));
+        QCOMPARE(m_live->pinnedBackground().value("kind").toString(), QString("image"));
+        QCoreApplication::processEvents();
+
+        // Arrêt brutal : la reprise rend aussi le fond épinglé.
+        ServiceDocument document(m_library);
+        LiveSession live(&document, m_library);
+        QVERIFY(document.open(serviceId));
+        QVERIFY(live.pinnedBackground().isEmpty());                          // rien avant le geste de l'opérateur
+        QVERIFY(live.resume());
+        QCOMPARE(live.pinnedBackgroundName(), QString("Fond présent"));
+        // Détacher rend à chaque diapositive son propre fond.
+        m_live->unpinBackground();
+        QVERIFY(m_live->pinnedBackground().isEmpty());
+        QCOMPARE(m_live->mixMap().value("background").toMap().value("mode").toString(), QString("slide"));
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);

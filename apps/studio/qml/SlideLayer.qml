@@ -148,7 +148,8 @@ Item {
     // --- Fond ------------------------------------------------------------------
     Rectangle {
         anchors.fill: parent
-        color: root.kind === "color" ? (root.background.color || "#000000") : "#000000"
+        // « transparent » : la diapositive est posée sur un fond épinglé dessiné dessous (composition en direct).
+        color: root.kind === "color" ? (root.background.color || "#000000") : (root.kind === "transparent" ? "transparent" : "#000000")
     }
 
     Rectangle {

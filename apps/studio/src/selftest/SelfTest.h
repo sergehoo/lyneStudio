@@ -135,6 +135,7 @@ private:
     void stepVideo();
     void stepMeasuredLoad();
     void stepThemeLayout();
+    void stepPinnedBackground();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

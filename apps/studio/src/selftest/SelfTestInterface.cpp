@@ -1646,7 +1646,25 @@ void SelfTest::stepInterface()
             }, 8000);
             details.insert(QStringLiteral("thumbnail"), thumbnailState);
             check(QStringLiteral("la ligne de la vidéo montre sa vignette"), row && thumbnailReady);
+            // L'onglet Médias défile : la ligne est amenée en vue dans l'onglet (pas seulement dans sa liste).
+            if (QQuickItem *tab = uiItem(QStringLiteral("mediaTabScroller")); tab && row) {
+                if (QQuickItem *content = tab->property("contentItem").value<QQuickItem *>()) {
+                    const double maxY = qMax(0.0, tab->property("contentHeight").toDouble() - tab->height());
+                    tab->setProperty("contentY", qBound(0.0, row->mapToItem(content, QPointF(0, 0)).y() - tab->height() / 3, maxY));
+                    settle(200);
+                }
+            }
             check(QStringLiteral("la vidéo est choisie"), uiClick(row));
+            // Composition en direct : épingler la vidéo en fond, voir l'état dans la barre, puis la détacher.
+            {
+                QQuickItem *pin = scrollTo(uiItem(QStringLiteral("mediaPinButton")));
+                check(QStringLiteral("« Épingler en fond du direct »"), uiClick(pin) && !live->pinnedBackground().isEmpty()
+                                                                         && pin->property("active").toBool());
+                QQuickItem *unpin = uiItem(QStringLiteral("unpinBackgroundButton"));
+                check(QStringLiteral("la barre montre « Fond épinglé ✕ »"), unpin && unpin->isVisible());
+                check(QStringLiteral("« Fond épinglé ✕ » détache le fond"), uiClick(unpin) && live->pinnedBackground().isEmpty()
+                                                                             && !uiItem(QStringLiteral("unpinBackgroundButton"))->isVisible());
+            }
         }
         // Fiche : ce que le poste sait du fichier.
         settle(300);

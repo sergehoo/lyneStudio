@@ -42,6 +42,7 @@ Item {
         anchors.fill: parent
         visible: StageDisplay.mirror
         slide: Live.programSlide
+        pinnedBackground: Live.pinnedBackground
         black: Live.black
         safety: Live.safety
         safetySlide: Live.safetySlide
@@ -120,6 +121,7 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 3
                     slide: Live.currentSlide
+                    pinnedBackground: Live.pinnedBackground
                     textCleared: Live.textCleared
                     mediaCleared: Live.mediaCleared || Live.mediaEnded
                     // Une séquence au programme se voit ici telle qu'elle joue (en répétition : immobile).

@@ -338,6 +338,7 @@ void SelfTest::run()
     stepUndo();
     stepInspectorAndThemes();
     stepThemeLayout();
+    stepPinnedBackground();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -1646,6 +1647,92 @@ void SelfTest::stepThemeLayout()
     pump(400);
     details.insert(QStringLiteral("restored"), undone && deleted);
     record(name, ok && drawn && undone && deleted, details);
+}
+
+// --- Composition en direct (M2) : fond épinglé sous un passage en bandeau, vidéo jamais rechargée ---------------------
+
+void SelfTest::stepPinnedBackground()
+{
+    const QString name = QStringLiteral("Fond épinglé : une vidéo reste sous un passage biblique en bandeau ; les diapositives changent, "
+                                        "la vidéo n'est jamais rechargée ni interrompue, seul le texte change ; détachée, chaque diapositive "
+                                        "retrouve son fond");
+    QQuickWindow *output = audienceWindow();
+    int item = itemIndexOfKind(QStringLiteral("bible"));
+    if (item >= 0 && m_ctx.document->service().items.at(item).slides.size() < 2)
+        item = itemIndexOfKind(QStringLiteral("song"));
+    if (!output || item < 0 || m_videoId.isEmpty()) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de passage ni de vidéo dans le service d'essai"));
+        return;
+    }
+    QJsonObject details;
+    const auto region = [](const QImage &image, double x, double y, double w, double h) {
+        return image.copy(QRect(int(x * image.width()), int(y * image.height()), int(w * image.width()), int(h * image.height())));
+    };
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    // Le passage prend le thème « Sous-titres » : le texte en bandeau, en bas de l'image.
+    const bool themed = m_ctx.studio->setItemField(item, QStringLiteral("themeId"), themes::kSubtitles);
+    m_ctx.live->goTo(item, 0);
+    pump(400);
+    int sourceChanges = 0;
+    const QMetaObject::Connection counter = connect(m_ctx.media, &MediaEngine::sourceChanged, this, [&] { ++sourceChanges; });
+    const bool pinned = m_ctx.live->pinBackground(m_videoId);
+    const bool playing = waitUntil([this] { return m_ctx.media->isPlaying() && m_ctx.media->framesDelivered() > 10; }, 8000);
+    pump(600);
+    const int changesAfterPin = sourceChanges;
+    QJsonObject scratch;
+    const QImage first = capture(output, QStringLiteral("m2-fond-epingle-1.png"), &details);
+    const qint64 framesBefore = m_ctx.media->framesDelivered();
+    QElapsedTimer clock;
+    clock.start();
+
+    // Trois changements de diapositive : la vidéo continue, le texte du bandeau change.
+    QStringList labels;
+    bool stillPlaying = true;
+    for (int i = 0; i < 3; ++i) {
+        const int slides = int(m_ctx.document->service().items.at(item).slides.size());
+        m_ctx.live->goTo(item, (i + 1) % slides);
+        pump(700);
+        stillPlaying = stillPlaying && m_ctx.media->isPlaying();
+        labels << m_ctx.live->liveSlideLabel();
+    }
+    const QImage last = capture(output, QStringLiteral("m2-fond-epingle-2.png"), &scratch);
+    const double seconds = clock.elapsed() / 1000.0;
+    const qint64 framesDuring = m_ctx.media->framesDelivered() - framesBefore;
+    const double bandChange = difference(region(first, 0.05, 0.78, 0.9, 0.16), region(last, 0.05, 0.78, 0.9, 0.16));
+    QImage blackArea(region(first, 0, 0, 1, 0.6).size(), QImage::Format_RGB32);
+    blackArea.fill(Qt::black);
+    const double videoArea = difference(region(first, 0, 0, 1, 0.6), blackArea);
+    const bool layerShown = [&] {
+        QQuickItem *layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("pinnedBackgroundLayer"));
+        return layer && layer->isVisible();
+    }();
+    details.insert(QStringLiteral("themed"), themed);
+    details.insert(QStringLiteral("pinned"), pinned);
+    details.insert(QStringLiteral("sourceChangesAfterPin"), sourceChanges - changesAfterPin);
+    details.insert(QStringLiteral("framesDuringSlideChanges"), framesDuring);
+    details.insert(QStringLiteral("seconds"), seconds);
+    details.insert(QStringLiteral("labels"), labels.join(QStringLiteral(" | ")));
+    details.insert(QStringLiteral("bandChange"), bandChange);
+    details.insert(QStringLiteral("videoAreaBrightness"), videoArea);
+    details.insert(QStringLiteral("pinnedLayerShown"), layerShown);
+    // Au moins 20 images par seconde livrées pendant les changements : la lecture n'a jamais repris de zéro.
+    const bool continuous = sourceChanges - changesAfterPin == 0 && stillPlaying && framesDuring >= qint64(seconds * 20);
+
+    // Détaché : la diapositive retrouve son fond ; le lecteur s'arrête (la diapositive n'a pas de vidéo).
+    m_ctx.live->unpinBackground();
+    pump(500);
+    const bool unpinned = m_ctx.live->pinnedBackground().isEmpty() && !m_ctx.media->isPlaying();
+    details.insert(QStringLiteral("unpinned"), unpinned);
+    disconnect(counter);
+
+    // Le passage reprend son thème, l'antenne sa position.
+    if (themed)
+        m_ctx.studio->undo();
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(400);
+    record(name, themed && pinned && playing && continuous && layerShown && bandChange > 1.0 && videoArea > 20.0 && unpinned, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

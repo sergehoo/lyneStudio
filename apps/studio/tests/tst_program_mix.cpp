@@ -80,6 +80,30 @@ private slots:
         QVERIFY(ProgramMix::fromJson({}) == ProgramMix());
         QVERIFY(ProgramMix::fromJson(QJsonObject { { "black", "oui" }, { "content", 3 } }) == ProgramMix());
     }
+
+    void aPinnedBackgroundStaysThroughTheLiveGestures()
+    {
+        ProgramMix mix = Mix::pinned(ProgramMix(), "video-1");
+        QVERIFY(mix.background.isPinned());
+        QCOMPARE(mix.background.mediaId, QString("video-1"));
+        QVERIFY(Mix::summary(mix).contains("fond épinglé"));
+        // Effacé par l'opérateur, il ne revient pas tout seul avec le verset suivant.
+        mix = Mix::withChannel(mix, "background", false);
+        QVERIFY(Mix::after(mix, Mix::Event::ProgramApplied).background.cleared);
+        QVERIFY(Mix::after(mix, Mix::Event::SlideChanged).background.isPinned());
+        // « Effacer tout » le masque mais ne le détache pas ; un autre service, si.
+        const ProgramMix cleared = Mix::clearedAll(Mix::pinned(ProgramMix(), "video-1"));
+        QVERIFY(cleared.background.isPinned() && cleared.background.cleared);
+        QVERIFY(!Mix::after(cleared, Mix::Event::ServiceOpened).background.isPinned());
+        // Épingler le réaffiche ; détacher rend le fond de la diapositive.
+        QVERIFY(!Mix::pinned(cleared, "video-2").background.cleared);
+        QCOMPARE(Mix::unpinned(mix).background.mode, QString("slide"));
+        QVERIFY(Mix::unpinned(mix).background.mediaId.isEmpty());
+        QVERIFY(!Mix::pinned(ProgramMix(), "").background.isPinned());
+        // Le format le garde ; un mode « pinned » sans média n'épingle rien.
+        QVERIFY(ProgramMix::fromJson(Mix::pinned(ProgramMix(), "video-1").toJson()) == Mix::pinned(ProgramMix(), "video-1"));
+        QVERIFY(!ProgramMix::fromJson(QJsonObject { { "background", QJsonObject { { "mode", "pinned" } } } }).background.isPinned());
+    }
 };
 
 QTEST_MAIN(ProgramMixTest)

@@ -30,6 +30,20 @@ Item {
     property bool reportsFrames: false
     // Repères de la régie : zones de sécurité (jamais sur une sortie publique).
     property bool guides: false
+    // Fond épinglé du programme (composition en direct) : dessiné dessous, il ne change pas avec les diapositives ;
+    // celles-ci n'apportent que leur texte et leurs cadres, en fondu entre elles.
+    property var pinnedBackground: ({})
+    readonly property bool pinned: (pinnedBackground.kind || "").length > 0
+    onPinnedChanged: show()
+
+    function contentOf(description) {
+        if (!root.pinned || !description || description.id === undefined)
+            return description || ({})
+        const content = Object.assign({}, description)
+        content.background = { kind: "transparent" }
+        content.themeLayers = (description.themeLayers || []).filter(layer => layer.type !== "image")
+        return content
+    }
 
     readonly property string slideId: slide.id || ""
     property string shownId: ""
@@ -52,12 +66,12 @@ Item {
             back.opacity = 1
             front.opacity = 0
             fade.duration = transition.durationMs || 400
-            front.slide = incoming
+            front.slide = contentOf(incoming)
             fade.restart()
         } else {
             back.opacity = 0
             front.opacity = 1
-            front.slide = incoming
+            front.slide = contentOf(incoming)
         }
         root.shownId = root.slideId
     }
@@ -73,6 +87,18 @@ Item {
         height: 1080
         anchors.centerIn: parent
         scale: Math.min(root.width / width, root.height / height)
+
+        // Le fond épinglé : une seule surface, jamais recréée quand la diapositive change (la vidéo continue).
+        SlideLayer {
+            id: pinnedLayer
+            objectName: "pinnedBackgroundLayer"
+            visible: root.pinned
+            slide: root.pinned ? ({ id: "fond-epingle", layout: "blank", background: root.pinnedBackground, objects: [],
+                                    band: { present: false } }) : ({})
+            hideMedia: root.mediaCleared
+            showVideo: root.showVideo
+            operatorView: root.operatorView
+        }
 
         // La diapositive qui s'efface pendant un fondu : immobile, sans vidéo.
         SlideLayer {

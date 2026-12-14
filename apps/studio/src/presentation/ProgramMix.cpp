@@ -28,7 +28,10 @@ bool ProgramMix::operator==(const ProgramMix &other) const
 QJsonObject ProgramMix::toJson() const
 {
     QJsonObject json = unknown;
-    json.insert(kBackground, QJsonObject { { QStringLiteral("mode"), background.mode }, { QStringLiteral("cleared"), background.cleared } });
+    QJsonObject backgroundJson { { QStringLiteral("mode"), background.mode }, { QStringLiteral("cleared"), background.cleared } };
+    if (!background.mediaId.isEmpty())
+        backgroundJson.insert(QStringLiteral("mediaId"), background.mediaId);
+    json.insert(kBackground, backgroundJson);
     json.insert(kContent, QJsonObject { { QStringLiteral("cleared"), content.cleared } });
     json.insert(QStringLiteral("overlay"), QJsonObject { { kAnnouncements, overlay.announcements } });
     json.insert(kSafety, safety);
@@ -41,7 +44,10 @@ ProgramMix ProgramMix::fromJson(const QJsonObject &json)
     ProgramMix mix;
     const QJsonObject background = json.value(kBackground).toObject();
     const QString mode = background.value(QStringLiteral("mode")).toString();
-    mix.background.mode = mode.isEmpty() ? QStringLiteral("slide") : mode;
+    mix.background.mediaId = background.value(QStringLiteral("mediaId")).toString();
+    mix.background.mode = mode == QLatin1String("pinned") && !mix.background.mediaId.isEmpty() ? mode : QStringLiteral("slide");
+    if (!mix.background.isPinned())
+        mix.background.mediaId.clear();
     mix.background.cleared = background.value(QStringLiteral("cleared")).toBool(false);
     mix.content.cleared = json.value(kContent).toObject().value(QStringLiteral("cleared")).toBool(false);
     mix.overlay.announcements = json.value(QStringLiteral("overlay")).toObject().value(kAnnouncements).toBool(false);
@@ -106,6 +112,23 @@ ProgramMix clearedAll(ProgramMix mix)
     return mix;
 }
 
+ProgramMix pinned(ProgramMix mix, const QString &mediaId)
+{
+    if (mediaId.isEmpty())
+        return unpinned(mix);
+    mix.background.mode = QStringLiteral("pinned");
+    mix.background.mediaId = mediaId;
+    mix.background.cleared = false;
+    return mix;
+}
+
+ProgramMix unpinned(ProgramMix mix)
+{
+    mix.background.mode = QStringLiteral("slide");
+    mix.background.mediaId.clear();
+    return mix;
+}
+
 ProgramMix after(ProgramMix mix, Event event)
 {
     switch (event) {
@@ -113,7 +136,8 @@ ProgramMix after(ProgramMix mix, Event event)
         mix.content.cleared = false;
         break;
     case Event::ProgramApplied:
-        mix.background.cleared = false;
+        if (!mix.background.isPinned())
+            mix.background.cleared = false;
         break;
     case Event::ServiceOpened:
         mix = ProgramMix();
@@ -129,6 +153,8 @@ QStringList summary(const ProgramMix &mix)
         parts << tr("noir");
     if (mix.safety)
         parts << tr("sécurité");
+    if (mix.background.isPinned())
+        parts << tr("fond épinglé");
     if (mix.content.cleared)
         parts << tr("texte effacé");
     if (mix.background.cleared)

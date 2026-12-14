@@ -349,7 +349,59 @@ QVariantMap LiveSession::safetySlide() const
 
 QStringList LiveSession::programWarnings() const
 {
-    return m_programResolved.value(QStringLiteral("missingMedia")).toStringList();
+    QStringList warnings = m_programResolved.value(QStringLiteral("missingMedia")).toStringList();
+    // Un fond épinglé occupe le lecteur du direct : la vidéo propre à la diapositive n'est pas lue.
+    if (m_mix.background.isPinned() && !SlideResolver::playableMedia(m_programResolved).value(QStringLiteral("mediaId")).toString().isEmpty())
+        warnings << tr("Fond épinglé : la vidéo ou le son de cette diapositive n'est pas lu.");
+    return warnings;
+}
+
+QVariantMap LiveSession::pinnedBackground() const
+{
+    if (!m_mix.background.isPinned())
+        return {};
+    Slide holder;
+    holder.id = QStringLiteral("fond-epingle");
+    holder.content = { { QStringLiteral("layout"), QStringLiteral("blank") },
+                       { QStringLiteral("background"), QJsonObject { { QStringLiteral("type"), QStringLiteral("media") },
+                                                                     { QStringLiteral("mediaId"), m_mix.background.mediaId },
+                                                                     { QStringLiteral("fit"), QStringLiteral("cover") },
+                                                                     { QStringLiteral("loop"), true } } } };
+    return SlideResolver::resolve(holder, {}, [this](const QString &id) { return lookupMedia(id); })
+        .value(QStringLiteral("background")).toMap();
+}
+
+QString LiveSession::pinnedBackgroundName() const
+{
+    return m_mix.background.isPinned() ? lookupMedia(m_mix.background.mediaId).name : QString();
+}
+
+bool LiveSession::pinBackground(const QString &mediaId)
+{
+    const MediaAsset asset = lookupMedia(mediaId);
+    if (asset.id.isEmpty() || (asset.kind != QLatin1String("video") && asset.kind != QLatin1String("image")) || !asset.exists()) {
+        logWarning(kCategory, asset.id.isEmpty() ? tr("Fond épinglé refusé : média introuvable.")
+                              : (asset.exists() ? tr("Fond épinglé refusé : « %1 » n'est ni une vidéo ni une image.").arg(asset.name)
+                                                : tr("Fond épinglé refusé : le fichier de « %1 » est introuvable.").arg(asset.name)));
+        return false;
+    }
+    m_mix = Mix::pinned(m_mix, mediaId);
+    logInfo(kCategory, tr("Fond épinglé : « %1 » reste en place quand les diapositives changent.").arg(asset.name));
+    updateMedia();
+    persistSession();
+    notify();
+    return true;
+}
+
+void LiveSession::unpinBackground()
+{
+    if (!m_mix.background.isPinned())
+        return;
+    m_mix = Mix::unpinned(m_mix);
+    logInfo(kCategory, tr("Fond détaché : chaque diapositive retrouve son propre fond."));
+    updateMedia();
+    persistSession();
+    notify();
 }
 
 // --- Navigation -------------------------------------------------------------------------
@@ -504,8 +556,10 @@ bool LiveSession::resume()
     m_mix.black = saved.black;
     m_mix.safety = saved.safety;
     m_mix.content.cleared = saved.content.cleared;
-    if (m_mix.background.cleared != saved.background.cleared) {
-        m_mix.background.cleared = saved.background.cleared;
+    if (m_mix.background.cleared != saved.background.cleared || saved.background.isPinned()) {
+        m_mix.background = saved.background;
+        if (m_mix.background.isPinned() && !lookupMedia(m_mix.background.mediaId).exists())
+            m_mix = Mix::unpinned(m_mix);   // le média épinglé a disparu : chaque diapositive reprend son fond
         updateMedia();
     }
     m_resumeMix = ProgramMix();
@@ -817,8 +871,14 @@ void LiveSession::updateMedia()
         return;
 
     QString mediaId;
-    // Le média de la diapositive : son fond vidéo ou son, sinon son objet vidéo.
-    const QVariantMap playable = SlideResolver::playableMedia(m_programResolved);
+    // Le média de la diapositive : son fond vidéo ou son, sinon son objet vidéo. Un fond épinglé prend sa place :
+    // il reste chargé d'une diapositive à l'autre, la lecture continue.
+    QVariantMap playable = SlideResolver::playableMedia(m_programResolved);
+    if (m_mix.background.isPinned()) {
+        const MediaAsset pinned = lookupMedia(m_mix.background.mediaId);
+        playable = { { QStringLiteral("mediaId"), pinned.kind == QLatin1String("video") ? pinned.id : QString() },
+                     { QStringLiteral("loop"), true }, { QStringLiteral("missing"), !pinned.exists() } };
+    }
     if (!m_mix.background.cleared && !playable.value(QStringLiteral("missing")).toBool())
         mediaId = playable.value(QStringLiteral("mediaId")).toString();
 

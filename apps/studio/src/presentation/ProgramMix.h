@@ -12,8 +12,12 @@ namespace lyne {
 // le format JSON garde ce qu'il ne connaît pas encore, pour qu'une version plus récente ne perde rien.
 struct ProgramMix {
     struct Background {
-        QString mode = QStringLiteral("slide");   // « slide » : le fond de la diapositive (le seul mode aujourd'hui)
+        // « slide » : le fond de chaque diapositive ; « pinned » : un média épinglé, qui reste en place quand les
+        // diapositives changent (seul leur texte change par-dessus).
+        QString mode = QStringLiteral("slide");
+        QString mediaId;                           // média épinglé (mode « pinned »)
         bool cleared = false;                      // « Effacer média » : média retiré et arrêté
+        bool isPinned() const { return mode == QLatin1String("pinned") && !mediaId.isEmpty(); }
     };
     struct Content {
         bool cleared = false;                      // « Effacer texte » : le fond reste
@@ -42,11 +46,16 @@ bool isChannel(const QString &channel);
 bool isShown(const ProgramMix &mix, const QString &channel);
 // Affiche ou efface un canal ; les autres ne bougent pas. Un nom inconnu ne change rien.
 ProgramMix withChannel(ProgramMix mix, const QString &channel, bool shown);
-// « Effacer tout » : plus de texte, de média ni d'annonces ; noir et sécurité levés.
+// « Effacer tout » : plus de texte, de média ni d'annonces ; noir et sécurité levés. Un fond épinglé le reste
+// (effacé, il revient avec « Média »).
 ProgramMix clearedAll(ProgramMix mix);
+// Épingle un média en fond (il s'affiche) ; détacher rend à chaque diapositive son propre fond.
+ProgramMix pinned(ProgramMix mix, const QString &mediaId);
+ProgramMix unpinned(ProgramMix mix);
 
 // Ce que les gestes du direct rendent : une autre diapositive réaffiche le texte ; un nouvel envoi au programme
-// réaffiche le média ; un autre service repart de zéro.
+// réaffiche le média de la diapositive (pas un fond épinglé que l'opérateur a effacé) ; un autre service repart
+// de zéro.
 enum class Event { SlideChanged, ProgramApplied, ServiceOpened };
 ProgramMix after(ProgramMix mix, Event event);
 

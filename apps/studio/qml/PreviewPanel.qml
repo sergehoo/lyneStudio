@@ -292,6 +292,7 @@ Panel {
                     anchors.margins: 2
                     visible: root.computedImage
                     slide: Live.currentSlide
+                    pinnedBackground: Live.rehearsal ? ({}) : Live.pinnedBackground
                     // En répétition, les sécurités du programme ne masquent pas ce qu'on répète.
                     black: !Live.rehearsal && Live.black
                     safety: !Live.rehearsal && Live.safety

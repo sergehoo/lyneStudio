@@ -461,6 +461,25 @@ Item {
                 onClicked: Studio.setSlideBackground(Live.selectedItem, Live.selectedSlide, { type: "media", mediaId: root.selectedId })
             }
 
+            // Composition en direct : le média reste en fond du programme, les diapositives n'apportent que leur texte.
+            LButton {
+                objectName: "mediaPinButton"
+                Layout.fillWidth: true
+                readonly property bool pinnedHere: Live.mix.background !== undefined && Live.mix.background.mode === "pinned"
+                                                   && Live.mix.background.mediaId === root.selectedId
+                text: pinnedHere ? qsTr("Épinglé en fond du direct ✓") : qsTr("Épingler en fond du direct")
+                active: pinnedHere
+                accent: Theme.ok
+                hint: pinnedHere ? qsTr("Cliquer pour détacher : chaque diapositive retrouve son propre fond")
+                                 : qsTr("Ce média reste en fond du programme quand les diapositives changent : versets ou paroles par-dessus une vidéo, sans la couper")
+                enabled: root.selectedId.length > 0 && root.selected.missing !== true && Live.serviceOpen
+                         && (root.selected.kind === "video" || root.selected.kind === "image")
+                disabledReason: root.selectedId.length === 0 ? qsTr("Sélectionnez un média")
+                              : (root.selected.missing === true ? qsTr("Le fichier de ce média est introuvable")
+                              : (!Live.serviceOpen ? qsTr("Ouvrez d'abord un service") : qsTr("Seule une vidéo ou une image peut rester en fond")))
+                onClicked: pinnedHere ? Live.unpinBackground() : Live.pinBackground(root.selectedId)
+            }
+
             LButton {
                 objectName: "mediaAsObjectButton"
                 Layout.fillWidth: true
