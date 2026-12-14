@@ -108,6 +108,13 @@ public:
     Q_INVOKABLE QVariantMap addToRundown();
     // Ajoute le passage juste après l'élément à l'antenne et l'y envoie : un seul geste.
     Q_INVOKABLE QVariantMap sendLive();
+    // Un clic sur un verset de la lecture : la diapositive qui le porte passe à l'antenne. Le passage affiché va
+    // au déroulé au premier clic seulement (juste après ce qui est à l'antenne) ; les clics suivants se déplacent
+    // dans ce même élément. Un verset hors du passage affiché ouvre son chapitre. { ok, index, slide, message }
+    Q_INVOKABLE QVariantMap sendVerseLive(int chapter, int verse);
+    // Le verset à l'antenne, s'il appartient au passage affiché : { chapter, verse, toChapter, toVerse } ou vide.
+    Q_PROPERTY(QVariantMap liveVerses READ liveVerses NOTIFY liveVersesChanged)
+    QVariantMap liveVerses() const;
 
     // --- Reprendre un passage du déroulé ---------------------------------------------------------
     // Rouvre ici le passage d'un élément avec sa traduction, sa référence et ses options (thème compris).
@@ -141,6 +148,7 @@ public:
     static constexpr int kResultLimit = 200;
 
 signals:
+    void liveVersesChanged();
     void translationChanged();
     void queryChanged();
     void resultChanged();
@@ -158,6 +166,9 @@ private:
     QVariantMap verseMap(const BibleVerse &verse, const BibleTranslation &translation) const;
     SlideBuilder::Options layout() const;
     ServiceItem currentItem() const;
+    // L'élément du déroulé qui porte déjà le passage affiché (même traduction, référence et mise en page), l'élément
+    // à l'antenne d'abord ; −1 s'il n'y en a pas.
+    int readingItemIndex(const ServiceItem &built) const;
     void remember(const QString &reference);
     void loadShelves();
     void saveShelves();

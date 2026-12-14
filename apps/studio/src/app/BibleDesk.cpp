@@ -7,6 +7,7 @@
 #include "presentation/TextFit.h"
 
 #include <QJsonArray>
+#include <algorithm>
 #include <QJsonObject>
 
 namespace lyne {
@@ -31,6 +32,9 @@ BibleDesk::BibleDesk(Library *library, StudioController *studio, LiveSession *li
     m_search = new BibleSearch(m_library->database().filePath(), this);
     connect(m_search, &BibleSearch::finished, this, &BibleDesk::onSearchFinished);
     connect(m_library, &Library::bibleChanged, this, &BibleDesk::onLibraryChanged);
+    // Le verset à l'antenne se recalcule quand l'antenne ou le passage affiché change.
+    connect(m_live, &LiveSession::changed, this, &BibleDesk::liveVersesChanged);
+    connect(this, &BibleDesk::resultChanged, this, &BibleDesk::liveVersesChanged);
 
     m_typing.setSingleShot(true);
     m_typing.setInterval(140);
@@ -598,6 +602,93 @@ QVariantMap BibleDesk::sendLive()
     return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index },
              { QStringLiteral("message"), live ? tr("« %1 » est à l'antenne.").arg(item.title)
                                                : tr("« %1 » est au déroulé, mais n'a pas pu passer à l'antenne.").arg(item.title) } };
+}
+
+namespace {
+// La diapositive d'un passage qui porte ce verset (d'après son « verseRange ») ; −1 sinon.
+int slideOfVerse(const ServiceItem &item, int chapter, int verse)
+{
+    const auto position = [](int c, int v) { return c * 1000 + v; };
+    for (qsizetype i = 0; i < item.slides.size(); ++i) {
+        const QJsonObject range = item.slides.at(i).content.value(QStringLiteral("verseRange")).toObject();
+        if (range.isEmpty())
+            continue;
+        const int from = position(range.value(QStringLiteral("chapter")).toInt(), range.value(QStringLiteral("verse")).toInt());
+        const int to = position(range.value(QStringLiteral("toChapter")).toInt(), range.value(QStringLiteral("toVerse")).toInt());
+        if (position(chapter, verse) >= from && position(chapter, verse) <= to)
+            return int(i);
+    }
+    return -1;
+}
+} // namespace
+
+int BibleDesk::readingItemIndex(const ServiceItem &built) const
+{
+    const auto &items = m_live->serviceItems();
+    const auto same = [&](const ServiceItem &item) {
+        return item.kind == QLatin1String("bible")
+            && item.payload.value(QStringLiteral("translationId")) == built.payload.value(QStringLiteral("translationId"))
+            && item.payload.value(QStringLiteral("reference")) == built.payload.value(QStringLiteral("reference"))
+            && item.payload.value(QStringLiteral("layout")) == built.payload.value(QStringLiteral("layout"))
+            // Un passage d'une version antérieure ne dit pas quels versets portent ses diapositives : on en ajoute un neuf.
+            && !item.slides.isEmpty() && item.slides.constFirst().content.contains(QStringLiteral("verseRange"));
+    };
+    const int live = m_live->liveItem();
+    if (live >= 0 && live < items.size() && same(items.at(live)))
+        return live;
+    for (qsizetype i = items.size() - 1; i >= 0; --i) {
+        if (same(items.at(i)))
+            return int(i);
+    }
+    return -1;
+}
+
+QVariantMap BibleDesk::sendVerseLive(int chapter, int verse)
+{
+    const auto fail = [](const QString &message) { return QVariantMap { { QStringLiteral("ok"), false }, { QStringLiteral("message"), message } }; };
+    if (m_mode != QLatin1String("passage") || m_verses.isEmpty())
+        return fail(tr("Aucun passage affiché."));
+    const int book = m_verses.constFirst().book;
+    const bool shown = std::any_of(m_verses.cbegin(), m_verses.cend(), [&](const BibleVerse &v) { return v.chapter == chapter && v.verse == verse; });
+    if (!shown)
+        setQuery(referenceOf(book, chapter));   // verset du contexte : on lit désormais son chapitre
+    const ServiceItem built = currentItem();
+    if (built.slides.isEmpty())
+        return fail(tr("Ce verset n'est pas dans la traduction choisie."));
+    int index = readingItemIndex(built);
+    if (index < 0) {
+        if (m_live->isOnAir() && m_live->liveItem() >= 0)
+            m_live->selectItem(m_live->liveItem());
+        index = m_studio->addBuiltItem(built);
+        if (index < 0)
+            return fail(tr("Ouvrez ou créez d'abord un service."));
+        remember(built.title);
+    }
+    const int slide = slideOfVerse(m_live->serviceItems().at(index), chapter, verse);
+    if (slide < 0)
+        return fail(tr("Ce verset n'a pas de diapositive dans ce passage."));
+    const bool live = m_live->goTo(index, slide);
+    const QString reference = m_live->serviceItems().at(index).slides.at(slide).label;
+    logInfo(kCategory, tr("Verset envoyé à l'antenne d'un clic : %1 (%2).").arg(reference, m_translation.abbreviation));
+    emit liveVersesChanged();
+    return { { QStringLiteral("ok"), live }, { QStringLiteral("index"), index }, { QStringLiteral("slide"), slide },
+             { QStringLiteral("message"), live ? tr("%1 à l'antenne.").arg(reference) : tr("%1 n'a pas pu passer à l'antenne.").arg(reference) } };
+}
+
+QVariantMap BibleDesk::liveVerses() const
+{
+    const int index = m_live->liveItem();
+    const auto &items = m_live->serviceItems();
+    if (index < 0 || index >= items.size() || items.at(index).kind != QLatin1String("bible"))
+        return {};
+    const ServiceItem &item = items.at(index);
+    if (item.payload.value(QStringLiteral("translationId")).toString() != m_translation.id)
+        return {};
+    const Slide slide = item.slides.value(m_live->liveSlide());
+    const QJsonObject range = slide.content.value(QStringLiteral("verseRange")).toObject();
+    if (range.isEmpty() || m_verses.isEmpty() || item.payload.value(QStringLiteral("book")).toInt() != m_verses.constFirst().book)
+        return {};
+    return range.toVariantMap();
 }
 
 // --- Reprendre un passage du déroulé ------------------------------------------------------------------------------

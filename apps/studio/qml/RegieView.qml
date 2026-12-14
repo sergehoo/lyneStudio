@@ -16,6 +16,8 @@ QtObject {
     property string selectedClipId: ""
     // Couleurs choisies pendant la séance, les plus récentes d'abord (palette « Récentes »).
     property var recentColors: []
+    // Espace Bible : un clic sur un verset l'envoie à l'antenne (sinon il l'ouvre seul, pour préparer).
+    property bool bibleClickLive: true
     // Ce qui joue au programme — un média (vidéo, son, fond vidéo) ou une séquence : un seul état, lu par la barre
     // de commande, le déroulé et le retour scène.
     readonly property bool sequenceOnAir: ProgramSequence.loaded

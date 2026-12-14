@@ -304,7 +304,12 @@ QList<Slide> scriptureSlides(const BibleTranslation &translation, const QList<Bi
         QJsonArray objects { textObject(QStringLiteral("body"), body) };
         if (options.showReference)
             objects.append(textObject(QStringLiteral("caption"), caption(first, last, suffix)));
-        slides.append(makeSlide(QStringLiteral("scripture"), formatVerseRange(first, last, &translation) + suffix, objects));
+        Slide slide = makeSlide(QStringLiteral("scripture"), formatVerseRange(first, last, &translation) + suffix, objects);
+        // Les versets que porte la diapositive : un clic sur un verset de l'espace Bible retrouve la sienne.
+        slide.content.insert(QStringLiteral("verseRange"), QJsonObject {
+            { QStringLiteral("chapter"), first.chapter }, { QStringLiteral("verse"), first.verse },
+            { QStringLiteral("toChapter"), last.chapter }, { QStringLiteral("toVerse"), last.verse } });
+        slides.append(slide);
     };
 
     const auto numbered = [&](const BibleVerse &verse) {

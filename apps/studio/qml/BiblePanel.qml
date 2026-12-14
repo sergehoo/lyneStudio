@@ -67,32 +67,71 @@ Panel {
     }
 
     // Une ligne de verset : son numéro, son texte ; estompée quand elle n'est que le contexte.
-    component VerseLine: Row {
+    // Un verset de la lecture. Un clic l'envoie à l'antenne (« Clic = direct »), ou l'ouvre seul pour préparer.
+    // Le verset à l'antenne est surligné de la couleur du programme.
+    component VerseLine: Item {
+        id: line
         property var verseData: ({})
         property bool context: false
         property bool withChapter: false
+        readonly property var onAir: Bible.liveVerses
+        readonly property bool isLive: onAir.chapter !== undefined
+            && (verseData.chapter * 1000 + verseData.verse) >= (onAir.chapter * 1000 + onAir.verse)
+            && (verseData.chapter * 1000 + verseData.verse) <= (onAir.toChapter * 1000 + onAir.toVerse)
 
-        spacing: 8
-        opacity: context ? 0.5 : 1
+        objectName: "bibleVerse-" + verseData.chapter + "-" + verseData.verse
+        implicitHeight: verseRow.implicitHeight + 4
+        opacity: context && !isLive ? 0.5 : 1
 
-        Text {
-            width: 44
-            horizontalAlignment: Text.AlignRight
-            text: (parent.withChapter ? parent.verseData.chapter + ":" : "") + parent.verseData.verse
-            color: "#c59bff"
-            font.pixelSize: Theme.fontSmall
-            font.family: Theme.mono
-            topPadding: 2
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: -4
+            anchors.rightMargin: -4
+            radius: 4
+            color: line.isLive ? Qt.rgba(Theme.tone(Air.programTone).r, Theme.tone(Air.programTone).g, Theme.tone(Air.programTone).b, 0.22)
+                               : (verseHover.hovered ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+            border.width: line.isLive ? 1 : 0
+            border.color: Theme.tone(Air.programTone)
         }
 
-        Text {
-            width: parent.width - 52
-            text: parent.verseData.text || ""
-            color: Theme.text
-            font.pixelSize: Theme.fontBase
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-            lineHeight: 1.2
+        Row {
+            id: verseRow
+            y: 2
+            width: parent.width
+            spacing: 8
+
+            Text {
+                width: 44
+                horizontalAlignment: Text.AlignRight
+                text: (line.withChapter ? line.verseData.chapter + ":" : "") + line.verseData.verse
+                color: "#c59bff"
+                font.pixelSize: Theme.fontSmall
+                font.family: Theme.mono
+                topPadding: 2
+            }
+
+            Text {
+                width: parent.width - 52
+                text: line.verseData.text || ""
+                color: Theme.text
+                font.pixelSize: Theme.fontBase
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                lineHeight: 1.2
+            }
+        }
+
+        HoverHandler {
+            id: verseHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: {
+                if (RegieView.bibleClickLive)
+                    root.tell(Bible.sendVerseLive(line.verseData.chapter, line.verseData.verse))
+                else
+                    root.openReference(Bible.referenceOf(Bible.passage.book || 0, line.verseData.chapter, line.verseData.verse, line.verseData.verse))
+            }
         }
     }
 
@@ -222,6 +261,21 @@ Panel {
                         }
                     }
                 }
+            }
+
+            LButton {
+                objectName: "bibleClickLiveButton"
+                text: qsTr("Clic = direct")
+                implicitHeight: 26
+                leftPadding: 9
+                rightPadding: 9
+                font.pixelSize: Theme.fontSmall
+                active: RegieView.bibleClickLive
+                accent: Theme.live
+                hint: RegieView.bibleClickLive
+                      ? qsTr("Un clic sur un verset l'envoie à l'antenne (le passage va au déroulé au premier clic). Cliquer ici pour préparer sans rien envoyer")
+                      : qsTr("Un clic sur un verset l'ouvre seul, sans rien envoyer. Cliquer ici pour qu'un clic envoie le verset à l'antenne")
+                onClicked: RegieView.bibleClickLive = !RegieView.bibleClickLive
             }
 
             LButton {

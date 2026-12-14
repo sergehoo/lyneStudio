@@ -106,6 +106,7 @@ Champs facultatifs communs :
 
   Des morceaux qui ne redonnent pas `text` (fichier retouché à la main) sont ignorés : le texte s'affiche avec le seul style du bloc. `text` reste toujours le texte complet, sans balises : la recherche, le retour scène et la télécommande le lisent tel quel.
 - `opacity` — de 0 à 1.
+- Diapositive d'un passage biblique : `verseRange` `{ "chapter": 5, "verse": 6, "toChapter": 5, "toVerse": 7 }` — les versets qu'elle porte ; l'espace Bible s'en sert pour envoyer d'un clic la diapositive d'un verset. Absent (passage d'une version antérieure), le clic sur un verset ajoute le passage refait.
 - **Mouvement** `motion` — comment l'objet arrive, combien de temps il reste, comment il repart :
 
   ```json

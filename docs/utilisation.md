@@ -116,7 +116,10 @@ Bouton **Bible** dans l'en-tête de la zone Édition, raccourci Ctrl+B, ou **Ouv
 | --- | --- |
 | **Ajouter au déroulé** (Entrée) | Place le passage après l'élément sélectionné et le montre dans l'aperçu ; rien ne part au programme |
 | **Envoyer en direct** (Maj+Entrée) | Place le passage juste après ce qui est au programme et l'y envoie, en un geste |
+| **Clic sur un verset** (« Clic = direct » allumé) | La diapositive qui porte ce verset passe au programme. Au premier clic, le passage affiché va au déroulé juste après ce qui est au programme ; les clics suivants se déplacent dans ce même élément, en avant comme en arrière, sans en ajouter. Un verset du contexte (au-dessus ou au-dessous du passage) ouvre son chapitre |
 | **☆ Favori** | Garde la référence dans les favoris |
+
+**Lire en suivant.** Ouvrez le chapitre (« Romains 5 »), puis cliquez chaque verset au moment où il est lu : il part au programme, et la lecture le surligne de la couleur du programme (rouge en direct, gris si la sortie est fermée). → et ← continuent d'avancer diapositive par diapositive. Pour un seul verset par diapositive, réglez « Mise en page › versets par diapositive » sur 1 ; sinon, le clic envoie la diapositive qui contient le verset. **Clic = direct** éteint, un clic ouvre le verset seul, sans rien envoyer : pour préparer.
 
 L'**historique** garde les trente derniers passages ajoutés ou envoyés. Favoris, historique et réglages sont gardés sur le poste.
 

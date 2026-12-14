@@ -1201,11 +1201,58 @@ void SelfTest::stepInterface()
                                                                   && !uiItem(QStringLiteral("bibleEditBanner"))->isVisible());
             check(QStringLiteral("la mise à jour est confirmée à l'écran"), uiShowsText(QStringLiteral("mis à jour"), QStringLiteral("biblePanel")));
         }
+        // Lecture suivie : un clic sur un verset l'envoie à l'antenne ; le passage va au déroulé une seule fois
+        // (ou reprend l'élément qui le porte déjà). L'essai rend ensuite le déroulé et l'antenne comme il les a trouvés.
+        {
+            const int liveItemBefore = live->liveItem();
+            const int liveSlideBefore = live->liveSlide();
+            const int countBefore = int(service.items.size());
+            const auto verseLive = [&](const char *name) {
+                QQuickItem *verse = uiItem(QString::fromLatin1(name));
+                return verse && verse->property("isLive").toBool();
+            };
+            check(QStringLiteral("effacer la demande (lecture)"), uiClick(uiButton(QStringLiteral("✕"), QStringLiteral("biblePanel"))));
+            uiType(QStringLiteral("Romains 1:1-4"));
+            settle(400);
+            check(QStringLiteral("« Clic = direct » est allumé"), uiItem(QStringLiteral("bibleClickLiveButton"))
+                                                                  && uiItem(QStringLiteral("bibleClickLiveButton"))->property("active").toBool());
+            check(QStringLiteral("clic sur le verset 3 : à l'antenne, surligné"), uiClick(uiItem(QStringLiteral("bibleVerse-1-3")))
+                                                                                 && (settle(400), verseLive("bibleVerse-1-3"))
+                                                                                 && live->liveSlideLabel().contains(QStringLiteral("1:3"))
+                                                                                 && int(service.items.size()) <= countBefore + 1);
+            const int readingItem = live->liveItem();
+            const int countAfterFirst = int(service.items.size());
+            check(QStringLiteral("clic sur le verset 1 : à l'antenne, même élément, rien d'ajouté"),
+                  uiClick(uiItem(QStringLiteral("bibleVerse-1-1"))) && (settle(400), verseLive("bibleVerse-1-1"))
+                      && !verseLive("bibleVerse-1-3") && live->liveItem() == readingItem && int(service.items.size()) == countAfterFirst);
+            details.insert(QStringLiteral("clickLiveSlide"), live->liveSlideLabel());
+            capture(window, QStringLiteral("i44-bible-clic-direct.png"), &scratch);
+            // Désactivé : un clic ouvre le verset seul, sans rien envoyer.
+            const QString before = live->liveSlideLabel();
+            check(QStringLiteral("« Clic = direct » éteint"), uiClick(uiItem(QStringLiteral("bibleClickLiveButton")))
+                                                              && !uiItem(QStringLiteral("bibleClickLiveButton"))->property("active").toBool());
+            const bool clickedOff = uiClick(uiItem(QStringLiteral("bibleVerse-1-2")));
+            settle(400);
+            details.insert(QStringLiteral("clickOff"), QStringLiteral("clic %1 ; à l'antenne « %2 » (avant « %3 ») ; éléments %4 (avant %5) ; demande « %6 »")
+                .arg(clickedOff).arg(live->liveSlideLabel(), before).arg(service.items.size()).arg(countAfterFirst)
+                .arg(uiItem(QStringLiteral("bibleField")) ? uiItem(QStringLiteral("bibleField"))->property("text").toString() : QString()));
+            check(QStringLiteral("éteint : le clic ouvre le verset sans l'envoyer"), clickedOff && live->liveSlideLabel() == before
+                                                                                    && int(service.items.size()) == countAfterFirst
+                                                                                    && uiItem(QStringLiteral("bibleField"))->property("text").toString().endsWith(QStringLiteral("1:2")));
+            check(QStringLiteral("« Clic = direct » rallumé"), uiClick(uiItem(QStringLiteral("bibleClickLiveButton")))
+                                                               && uiItem(QStringLiteral("bibleClickLiveButton"))->property("active").toBool());
+            // Remise en état pour la suite du parcours.
+            if (int(service.items.size()) > countBefore)
+                m_ctx.studio->removeItem(readingItem);
+            if (liveItemBefore >= 0)
+                live->goTo(liveItemBefore, liveSlideBefore);
+            check(QStringLiteral("déroulé et antenne remis comme avant"), int(service.items.size()) == countBefore && live->liveItem() == liveItemBefore);
+        }
         clean(QStringLiteral("espace Bible"), uiAudit());
         check(QStringLiteral("retour à la zone Édition"), uiClick(uiItem(QStringLiteral("workspace-edition")))
                                                              && uiItem(QStringLiteral("editionPanel"))->isVisible());
     }
-    end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste"));
+    end(QStringLiteral("Interface : espace Bible — référence à la frappe, navigation, mots, parcours, antenne en un geste, verset envoyé d'un clic"));
 
     // --- Titres animés : modèle, aperçu qui se joue, ajout, antenne, animations coupées --------------------
     begin();

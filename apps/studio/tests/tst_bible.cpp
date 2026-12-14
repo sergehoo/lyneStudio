@@ -540,6 +540,45 @@ private slots:
         QCOMPARE(m_desk->history().at(1).toMap().value("reference").toString(), QString("Psaumes 23:1-2"));
     }
 
+    void aClickOnAVerseSendsItsSlideOnAirWithoutFloodingTheRundown()
+    {
+        QVERIFY(m_studio->newService("Culte d'essai"));
+        QCOMPARE(m_studio->addAnnouncement("Accueil", "Bienvenue"), 0);
+        QVERIFY(m_live->goToItem(0));
+        m_desk->setOption("versesPerSlide", 1);
+        m_desk->setQuery("Jean 3");
+        QVERIFY(m_desk->liveVerses().isEmpty());                                   // rien de ce chapitre à l'antenne
+
+        // Premier clic : le chapitre va au déroulé, juste après ce qui est à l'antenne, et le verset passe à l'antenne.
+        const QVariantMap first = m_desk->sendVerseLive(3, 16);
+        QVERIFY2(first.value("ok").toBool(), qPrintable(first.value("message").toString()));
+        QCOMPARE(first.value("index").toInt(), 1);
+        QCOMPARE(m_document->service().items.size(), 2);
+        QCOMPARE(m_live->liveItem(), 1);
+        QVERIFY(m_live->liveSlideLabel().contains("3:16"));
+        QCOMPARE(m_desk->liveVerses().value("verse").toInt(), 16);
+
+        // Clics suivants : on se déplace dans le même élément, sans en ajouter, en avant comme en arrière.
+        QVERIFY(m_desk->sendVerseLive(3, 18).value("ok").toBool());
+        QCOMPARE(m_document->service().items.size(), 2);
+        QCOMPARE(m_live->liveItem(), 1);
+        QVERIFY(m_live->liveSlideLabel().contains("3:18"));
+        QVERIFY(m_desk->sendVerseLive(3, 17).value("ok").toBool());
+        QVERIFY(m_live->liveSlideLabel().contains("3:17"));
+        QCOMPARE(m_desk->liveVerses().value("verse").toInt(), 17);
+        QCOMPARE(m_document->service().items.size(), 2);
+
+        // Avec plusieurs versets par diapositive, c'est la diapositive qui porte le verset qui part.
+        m_desk->setOption("versesPerSlide", 3);
+        QVERIFY(m_desk->sendVerseLive(3, 17).value("ok").toBool());
+        QCOMPARE(m_document->service().items.size(), 3);                          // autre mise en page : autre élément
+        const QVariantMap range = m_desk->liveVerses();
+        QVERIFY(range.value("verse").toInt() <= 17 && range.value("toVerse").toInt() >= 17);
+
+        // Un verset inconnu ne casse rien et le dit.
+        QVERIFY(!m_desk->sendVerseLive(3, 999).value("ok").toBool());
+    }
+
     void aPassageKeepsItsTranslationReferenceAndLayoutAndCanBeTakenUpAgain()
     {
         QVERIFY(m_studio->newService("Culte d'essai"));
