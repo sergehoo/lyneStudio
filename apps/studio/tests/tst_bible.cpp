@@ -77,6 +77,42 @@ private:
     }
 
 private slots:
+    // Un vrai fichier de traduction, à la demande (LYNE_BIBLE_FILE=…/fichier.lyne-bible.json) : importé par le même
+    // chemin que le bouton « Importer », dans une bibliothèque temporaire, puis relu. Sans la variable, l'essai est sauté.
+    void aRealTranslationFileImportsWhenOneIsGiven()
+    {
+        const QString path = qEnvironmentVariable("LYNE_BIBLE_FILE");
+        if (path.isEmpty())
+            QSKIP("LYNE_BIBLE_FILE absent : l'essai d'un vrai fichier de traduction se lance à la demande");
+        QElapsedTimer clock;
+        clock.start();
+        BibleImportResult parsed = loadBibleFile(path);
+        QVERIFY2(parsed.ok, qPrintable(parsed.error));
+        const qint64 readMs = clock.restart();
+        QTemporaryDir dir;
+        Library library;
+        QVERIFY(library.open(dir.filePath("bibliotheque")));
+        QVERIFY(library.importTranslation(parsed.translation, parsed.verses));
+        const qint64 importMs = clock.restart();
+        const auto verse = [&](int book, int chapter, int number) {
+            const QList<BibleVerse> found = library.verses(parsed.translation.id, book, chapter, number, number);
+            return found.isEmpty() ? QString() : found.constFirst().text;
+        };
+        const QList<BibleVerse> hits = library.searchVerses(parsed.translation.id, QStringLiteral("lumière"), 50);
+        const qint64 searchMs = clock.elapsed();
+        qInfo().noquote() << QStringLiteral("%1 (%2) : %3 versets ; lecture %4 ms, import %5 ms, recherche « lumière » %6 ms (%7 résultats) ; "
+                                            "avertissements : %8")
+                                 .arg(parsed.translation.name, parsed.translation.abbreviation).arg(parsed.verses.size())
+                                 .arg(readMs).arg(importMs).arg(searchMs).arg(hits.size()).arg(parsed.warnings.join(QStringLiteral(" / ")));
+        for (const auto &[label, book, chapter, number] : { std::tuple { "Genèse 1:1", 1, 1, 1 }, std::tuple { "Psaume 23:1", 19, 23, 1 },
+                                                            std::tuple { "Jean 3:16", 43, 3, 16 }, std::tuple { "Apocalypse 22:21", 66, 22, 21 } }) {
+            const QString text = verse(book, chapter, number);
+            qInfo().noquote() << label << ":" << text;
+            QVERIFY2(!text.isEmpty() && !text.contains(QChar(0x00B6)), label);   // présent, sans marque ¶
+        }
+        QVERIFY(!hits.isEmpty());
+    }
+
     void init()
     {
         m_dir = std::make_unique<QTemporaryDir>();

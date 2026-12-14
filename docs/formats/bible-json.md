@@ -56,6 +56,22 @@ Un verset vide est accepté et ignoré à l'affichage. Une traduction partielle 
 - À l'ajout au déroulé, un passage est découpé selon les réglages choisis (versets par diapositive au plus, un verset par ligne…) et la taille du texte de son thème : chaque diapositive tient sans réduction du texte ; un verset trop long est coupé en fin de phrase.
 - Une référence se saisit librement : `Jean 3:16-18`, `Jn 3.16`, `John 3:16-4:2`, `1 Co 13:4-7, 13`, `Ps 23` (chapitre entier). Un passage hors de la traduction importée est refusé avec le motif.
 
+## Convertir un module Bible SuperSearch
+
+Un module « Bible SuperSearch » (archive contenant `verses.txt` au format `livre|chapitre|verset|texte|…` et `info.json`) se convertit avec `tools/bible-supersearch-to-lyne.py`. Le texte reste celui du fichier : seules les marques de paragraphe `¶` et les espaces superflus sont retirés ; un verset manquant devient un verset vide et est signalé. Le droit d'usage se déclare avec `--rights`.
+
+```bash
+python3 -I tools/bible-supersearch-to-lyne.py verses.txt louis-segond-1910.lyne-bible.json --id segond-1910 --name "Louis Segond 1910" --abbreviation LSG --language fr --source "segond_1910.zip (module Bible SuperSearch)" --license "Domaine public" --rights public-domain
+```
+
+Pour essayer un fichier sans toucher à la bibliothèque du poste, l'essai `tst_bible` l'importe dans une bibliothèque temporaire, par le même chemin que le bouton « Importer », et relit quelques passages :
+
+```bash
+LYNE_BIBLE_FILE="$PWD/louis-segond-1910.lyne-bible.json" QT_QPA_PLATFORM=offscreen build/macos-debug/apps/studio/tests/tst_bible aRealTranslationFileImportsWhenOneIsGiven
+```
+
+Mesure sur ce Mac (Louis Segond 1910, 31 102 versets) : lecture du fichier 27 ms, import 70 ms, recherche par mot 2 ms.
+
 ## Limites
 
 - Pas de mise en forme dans les versets (italique, notes, titres de section).
