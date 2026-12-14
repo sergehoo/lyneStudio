@@ -32,7 +32,8 @@ QJsonObject gradient(const QString &from, const QString &to)
 QJsonObject gradient(const QString &from, const QString &to, bool horizontal)
 {
     QJsonObject background = gradient(from, to);
-    background.insert(QStringLiteral("horizontal"), horizontal);
+    // Même écriture que l'inspecteur et l'import PowerPoint : « direction ».
+    background.insert(QStringLiteral("direction"), horizontal ? QStringLiteral("horizontal") : QStringLiteral("vertical"));
     return background;
 }
 

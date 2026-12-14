@@ -4,6 +4,8 @@
 #include "content/RichText.h"
 #include "content/Sequence.h"
 
+#include <QDate>
+#include <QLocale>
 #include <QRectF>
 #include <QUrl>
 
@@ -72,6 +74,130 @@ Placement autoPlacement(const QString &layout, const QString &role, const QJsonO
     if (role == QLatin1String("title"))
         return { QRectF(0.08, 0.08, 0.84, 0.20), QStringLiteral("center") };
     return { QRectF(0.08, 0.10, 0.84, 0.77), QStringLiteral("center") };
+}
+
+// --- Mise en page propre au thème : zones de texte, calques, zones libres ---------------------------------------
+// Tout est en fractions de la scène (1920 × 1080). Une valeur hors bornes est ramenée dans la scène.
+
+QRectF clampedRect(const QJsonObject &box, const QRectF &fallback)
+{
+    const double x = qBound(0.0, box.value(QStringLiteral("x")).toDouble(fallback.x()), 0.99);
+    const double y = qBound(0.0, box.value(QStringLiteral("y")).toDouble(fallback.y()), 0.99);
+    const double w = qBound(0.01, box.value(QStringLiteral("w")).toDouble(fallback.width()), 1.0 - x);
+    const double h = qBound(0.01, box.value(QStringLiteral("h")).toDouble(fallback.height()), 1.0 - y);
+    return { x, y, w, h };
+}
+
+// Un élément du thème limité à certaines mises en page (« layouts ») ne paraît que sur elles.
+bool shownOn(const QJsonObject &entry, const QString &layout)
+{
+    const QJsonArray layouts = entry.value(QStringLiteral("layouts")).toArray();
+    return layouts.isEmpty() || layouts.contains(layout);
+}
+
+// La zone que le thème donne à un rôle dans une mise en page : d'abord celle de la mise en page, sinon « * ».
+bool themeZone(const QJsonObject &themeStyle, const QString &layout, const QString &role, Placement *placement)
+{
+    const QJsonObject zones = themeStyle.value(QStringLiteral("zones")).toObject();
+    QJsonObject zone = zones.value(layout).toObject().value(role).toObject();
+    if (zone.isEmpty())
+        zone = zones.value(QStringLiteral("*")).toObject().value(role).toObject();
+    if (zone.isEmpty())
+        return false;
+    QRectF rect = clampedRect(zone, placement->rect);
+    // Marge intérieure, en pixels de la scène de référence.
+    const double padding = qBound(0.0, zone.value(QStringLiteral("padding")).toDouble(0.0), 200.0);
+    if (padding > 0) {
+        const double dx = qMin(padding / 1920.0, rect.width() / 2 - 0.005);
+        const double dy = qMin(padding / 1080.0, rect.height() / 2 - 0.005);
+        rect.adjust(dx, dy, -dx, -dy);
+    }
+    placement->rect = rect;
+    const QString valign = zone.value(QStringLiteral("valign")).toString();
+    if (valign == QLatin1String("top") || valign == QLatin1String("center") || valign == QLatin1String("bottom"))
+        placement->valign = valign;
+    return true;
+}
+
+QVariantList resolveThemeLayers(const QJsonObject &themeStyle, const QString &layout, bool ownBackground,
+                                const MediaLookup &lookup, QStringList *missing)
+{
+    QVariantList layers;
+    const QJsonArray entries = themeStyle.value(QStringLiteral("layers")).toArray();
+    for (qsizetype i = 0; i < entries.size() && layers.size() < 24; ++i) {
+        const QJsonObject entry = entries.at(i).toObject();
+        const QString type = entry.value(QStringLiteral("type")).toString();
+        if ((type != QLatin1String("image") && type != QLatin1String("shape")) || !shownOn(entry, layout))
+            continue;
+        // Une image du thème tient lieu de fond : elle s'efface devant le fond propre à une diapositive.
+        if (type == QLatin1String("image") && ownBackground)
+            continue;
+        const QRectF rect = clampedRect(entry, QRectF(0, 0, 1, 1));
+        QVariantMap layer {
+            { QStringLiteral("id"), entry.value(QStringLiteral("id")).toString(QString::number(i)) },
+            { QStringLiteral("type"), type },
+            { QStringLiteral("x"), rect.x() }, { QStringLiteral("y"), rect.y() },
+            { QStringLiteral("w"), rect.width() }, { QStringLiteral("h"), rect.height() },
+            { QStringLiteral("opacity"), qBound(0.0, entry.value(QStringLiteral("opacity")).toDouble(1.0), 1.0) },
+            { QStringLiteral("overText"), entry.value(QStringLiteral("overText")).toBool(false) },
+        };
+        if (type == QLatin1String("image")) {
+            const QString mediaId = entry.value(QStringLiteral("mediaId")).toString();
+            const MediaAsset asset = lookup ? lookup(mediaId) : MediaAsset();
+            const bool found = !asset.id.isEmpty() && asset.exists();
+            const QString fit = entry.value(QStringLiteral("fit")).toString();
+            layer.insert(QStringLiteral("fit"), fit == QLatin1String("contain") || fit == QLatin1String("stretch") ? fit : QStringLiteral("cover"));
+            layer.insert(QStringLiteral("mediaId"), mediaId);
+            layer.insert(QStringLiteral("source"), found ? QUrl::fromLocalFile(asset.path).toString() : QString());
+            layer.insert(QStringLiteral("missing"), !found);
+            if (!found)
+                missing->append(asset.name.isEmpty() ? mediaId : asset.name);
+        } else {
+            layer.insert(QStringLiteral("color"), entry.value(QStringLiteral("color")).toString(QStringLiteral("#000000")));
+            layer.insert(QStringLiteral("radius"), qBound(0.0, entry.value(QStringLiteral("radius")).toDouble(0.0), 540.0));
+            layer.insert(QStringLiteral("borderColor"), entry.value(QStringLiteral("borderColor")).toString(QStringLiteral("#ffffff")));
+            layer.insert(QStringLiteral("borderWidth"), qBound(0.0, entry.value(QStringLiteral("borderWidth")).toDouble(0.0), 40.0));
+        }
+        layers.append(layer);
+    }
+    return layers;
+}
+
+// Zones libres du thème : un texte fixe, ou des jetons remplacés à l'affichage — {reference} (le repère de la
+// diapositive : la référence d'un passage, le nom d'une section de chant…) et {date} (date du jour, en toutes lettres).
+QVariantList resolveThemeTexts(const QJsonObject &themeStyle, const QString &layout, const Slide &slide)
+{
+    QVariantList texts;
+    const QJsonArray entries = themeStyle.value(QStringLiteral("freeTexts")).toArray();
+    const QString date = QLocale(QLocale::French).toString(QDate::currentDate(), QStringLiteral("d MMMM yyyy"));
+    for (qsizetype i = 0; i < entries.size() && texts.size() < 12; ++i) {
+        const QJsonObject entry = entries.at(i).toObject();
+        if (!shownOn(entry, layout))
+            continue;
+        QString value = entry.value(QStringLiteral("text")).toString();
+        value.replace(QStringLiteral("{reference}"), slide.label).replace(QStringLiteral("{date}"), date);
+        if (value.trimmed().isEmpty())
+            continue;
+        const QRectF rect = clampedRect(entry, QRectF(0.05, 0.05, 0.3, 0.06));
+        const QJsonObject style = entry.value(QStringLiteral("style")).toObject();
+        const QString valign = style.value(QStringLiteral("valign")).toString(QStringLiteral("center"));
+        texts.append(QVariantMap {
+            { QStringLiteral("id"), entry.value(QStringLiteral("id")).toString(QString::number(i)) },
+            { QStringLiteral("text"), value },
+            { QStringLiteral("x"), rect.x() }, { QStringLiteral("y"), rect.y() },
+            { QStringLiteral("w"), rect.width() }, { QStringLiteral("h"), rect.height() },
+            { QStringLiteral("font"), style.value(QStringLiteral("font")).toString() },
+            { QStringLiteral("size"), qBound(8, style.value(QStringLiteral("size")).toInt(36), 400) },
+            { QStringLiteral("weight"), qBound(100, style.value(QStringLiteral("weight")).toInt(500), 900) },
+            { QStringLiteral("color"), style.value(QStringLiteral("color")).toString(QStringLiteral("#ffffff")) },
+            { QStringLiteral("align"), style.value(QStringLiteral("align")).toString(QStringLiteral("left")) },
+            { QStringLiteral("valign"), valign == QLatin1String("top") || valign == QLatin1String("bottom") ? valign : QStringLiteral("center") },
+            { QStringLiteral("uppercase"), style.value(QStringLiteral("uppercase")).toBool(false) },
+            { QStringLiteral("letterSpacing"), qBound(0.0, style.value(QStringLiteral("letterSpacing")).toDouble(0.0), 60.0) },
+            { QStringLiteral("opacity"), qBound(0.0, entry.value(QStringLiteral("opacity")).toDouble(1.0), 1.0) },
+        });
+    }
+    return texts;
 }
 
 QVariantMap resolveBackground(const QJsonObject &slideBackground, const QJsonObject &themeStyle,
@@ -205,8 +331,11 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
         resolved.insert(QStringLiteral("role"), role);
         resolved.insert(QStringLiteral("opacity"), object.value(QStringLiteral("opacity")).toDouble(1.0));
 
-        // Géométrie : celle de l'objet si elle est complète, sinon celle du thème.
+        // Géométrie : celle de l'objet si elle est complète, sinon la zone que le thème donne à ce rôle, sinon
+        // l'emplacement par défaut de la mise en page.
         Placement placement = autoPlacement(layout, role, band, mainRoles);
+        if (type == QLatin1String("text") || type == QLatin1String("countdown"))
+            themeZone(themeStyle, layout, role, &placement);
         const bool explicitGeometry = object.contains(QStringLiteral("x")) && object.contains(QStringLiteral("y"))
             && object.contains(QStringLiteral("w")) && object.contains(QStringLiteral("h"));
         if (explicitGeometry) {
@@ -331,6 +460,14 @@ QVariantMap resolve(const Slide &slide, const QJsonObject &themeStyle, const Med
                   resolveBackground(content.value(QStringLiteral("background")).toObject(), themeStyle, lookup, &missing, layout));
     result.insert(QStringLiteral("band"), bandMap);
     result.insert(QStringLiteral("objects"), resolvedObjects);
+    // Calques et zones libres du thème : absents d'un thème qui n'en a pas (sa description reste celle d'avant).
+    const QString ownBackground = content.value(QStringLiteral("background")).toObject().value(QStringLiteral("type")).toString(QStringLiteral("theme"));
+    const QVariantList themeLayers = resolveThemeLayers(themeStyle, layout, ownBackground != QLatin1String("theme"), lookup, &missing);
+    if (!themeLayers.isEmpty())
+        result.insert(QStringLiteral("themeLayers"), themeLayers);
+    const QVariantList themeTexts = resolveThemeTexts(themeStyle, layout, slide);
+    if (!themeTexts.isEmpty())
+        result.insert(QStringLiteral("themeTexts"), themeTexts);
     result.insert(QStringLiteral("motionMs"), motionTotal);
     result.insert(QStringLiteral("transition"), resolveTransition(content.value(QStringLiteral("transition")).toObject()));
     result.insert(QStringLiteral("plainText"), plainText.join(QLatin1Char('\n')));

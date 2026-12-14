@@ -15,6 +15,7 @@
 #include "hardware/encoders/ObsWebSocketAdapter.h"
 #include "media/MediaCapabilities.h"
 #include "media/MediaEngine.h"
+#include "content/BuiltinThemes.h"
 #include "core/MainThreadWatchdog.h"
 #include "outputs/FrameClock.h"
 #include "outputs/NativeWindowTools.h"
@@ -336,6 +337,7 @@ void SelfTest::run()
     stepRehearsal();
     stepUndo();
     stepInspectorAndThemes();
+    stepThemeLayout();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -1565,6 +1567,85 @@ void SelfTest::stepMeasuredLoad()
     details.insert(QStringLiteral("failures"), failures.join(QStringLiteral(" | ")));
     details.insert(QStringLiteral("objectivesMissed"), objectivesMissed.join(QStringLiteral(" | ")));
     record(name, failures.isEmpty() && restored, details);
+}
+
+// --- Thème composé (T1) : zones, calques et zone libre, vus sur la vraie sortie ------------------------------------
+
+void SelfTest::stepThemeLayout()
+{
+    const QString name = QStringLiteral("Thème composé : zone du verset, image, cadre et zone libre {reference} dessinés sur la vraie "
+                                        "sortie ; passage et thème rendus ensuite");
+    QQuickWindow *output = audienceWindow();
+    const int bible = itemIndexOfKind(QStringLiteral("bible"));
+    if (!output || bible < 0 || m_imageId.isEmpty()) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de passage ni d'image dans le service d'essai"));
+        return;
+    }
+    QJsonObject details;
+    const auto region = [](const QImage &image, double x, double y, double w, double h) {
+        return image.copy(QRect(int(x * image.width()), int(y * image.height()), int(w * image.width()), int(h * image.height())));
+    };
+    // Part des pixels proches d'une couleur (écart par composante).
+    const auto share = [](const QImage &image, const QColor &color, int tolerance) {
+        const QImage small = image.scaled(qMax(1, image.width() / 4), qMax(1, image.height() / 4)).convertToFormat(QImage::Format_RGB32);
+        int near = 0;
+        for (int y = 0; y < small.height(); ++y) {
+            for (int x = 0; x < small.width(); ++x) {
+                const QColor c = small.pixelColor(x, y);
+                near += qAbs(c.red() - color.red()) <= tolerance && qAbs(c.green() - color.green()) <= tolerance
+                        && qAbs(c.blue() - color.blue()) <= tolerance ? 1 : 0;
+            }
+        }
+        return double(near) / qMax(1, small.width() * small.height());
+    };
+
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    m_ctx.live->goToItem(bible);
+    pump(800);
+    QJsonObject scratch;
+    const QImage before = capture(output, {}, &scratch);
+
+    const QString theme = m_ctx.studio->duplicateTheme(themes::kNight, QStringLiteral("Thème composé d'essai"));
+    bool ok = !theme.isEmpty();
+    ok = ok && m_ctx.studio->setThemeValue(theme, QStringLiteral("zones"), QVariantMap { { QStringLiteral("scripture"), QVariantMap {
+        { QStringLiteral("body"), QVariantMap { { "x", 0.1 }, { "y", 0.5 }, { "w", 0.8 }, { "h", 0.3 }, { "valign", "top" } } } } } });
+    ok = ok && m_ctx.studio->setThemeValue(theme, QStringLiteral("layers"), QVariantList {
+        QVariantMap { { "id", "photo" }, { "type", "image" }, { "mediaId", m_imageId }, { "fit", "cover" },
+                      { "x", 0.0 }, { "y", 0.0 }, { "w", 1.0 }, { "h", 0.35 } },
+        QVariantMap { { "id", "cadre" }, { "type", "shape" }, { "x", 0.05 }, { "y", 0.86 }, { "w", 0.9 }, { "h", 0.08 },
+                      { "color", "#f2a31b" }, { "radius", 20 } } });
+    ok = ok && m_ctx.studio->setThemeValue(theme, QStringLiteral("freeTexts"), QVariantList {
+        QVariantMap { { "id", "ref" }, { "text", "{reference}" }, { "x", 0.05 }, { "y", 0.38 }, { "w", 0.6 }, { "h", 0.09 },
+                      { "style", QVariantMap { { "size", 56 }, { "weight", 700 }, { "color", "#ffffff" } } } } });
+    ok = ok && m_ctx.studio->setItemField(bible, QStringLiteral("themeId"), theme);
+    m_ctx.live->goToItem(bible);
+    pump(1200);
+    const QImage after = capture(output, QStringLiteral("t1-theme-compose.png"), &details);
+
+    const double frameAmber = share(region(after, 0.07, 0.875, 0.86, 0.05), QColor("#f2a31b"), 40);
+    const double imageChange = difference(region(before, 0, 0, 1, 0.33), region(after, 0, 0, 1, 0.33));
+    const double freeTextWhite = share(region(after, 0.05, 0.38, 0.6, 0.09), QColor(Qt::white), 60);
+    const double bodyWhite = share(region(after, 0.1, 0.5, 0.8, 0.3), QColor(Qt::white), 60);
+    const double aboveZoneWhite = share(region(after, 0.1, 0.36, 0.8, 0.02), QColor(Qt::white), 60);
+    details.insert(QStringLiteral("frameAmberShare"), frameAmber);
+    details.insert(QStringLiteral("imageChange"), imageChange);
+    details.insert(QStringLiteral("freeTextWhiteShare"), freeTextWhite);
+    details.insert(QStringLiteral("bodyWhiteShare"), bodyWhite);
+    const QVariantMap shown = m_ctx.live->programSlide();
+    details.insert(QStringLiteral("themeTexts"), QJsonArray::fromVariantList(shown.value(QStringLiteral("themeTexts")).toList()));
+    const bool drawn = frameAmber > 0.8 && imageChange > kDifferentImage && freeTextWhite > 0.01 && bodyWhite > 0.01
+        && shown.value(QStringLiteral("themeTexts")).toList().value(0).toMap().value(QStringLiteral("text")).toString().contains(QLatin1Char(':'));
+    details.insert(QStringLiteral("aboveZoneWhiteShare"), aboveZoneWhite);
+
+    // Le passage reprend son thème et ses diapositives (annulation), le thème d'essai disparaît.
+    const bool undone = m_ctx.studio->undo();
+    const bool deleted = m_ctx.studio->deleteTheme(theme);
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(400);
+    details.insert(QStringLiteral("restored"), undone && deleted);
+    record(name, ok && drawn && undone && deleted, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

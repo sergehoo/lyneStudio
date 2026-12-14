@@ -134,6 +134,7 @@ private:
     void stepStageDisplay();
     void stepVideo();
     void stepMeasuredLoad();
+    void stepThemeLayout();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

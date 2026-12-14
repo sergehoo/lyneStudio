@@ -173,7 +173,35 @@ Exemple de style (les valeurs varient d'un thème à l'autre) :
 }
 ```
 
-`background.type` vaut `gradient` (`from`, `to`), `color` (`color`) ou `media` (`mediaId`). `band` (facultatif) dessine un bandeau derrière le texte, pour les sous-titres sur vidéo. Cinq thèmes intégrés, non modifiables, servent de point de départ ; les thèmes personnels en sont des copies.
+`background.type` vaut `gradient` (`from`, `to`, `direction` : `vertical` ou `horizontal`), `color` (`color`) ou `media` (`mediaId`). `band` (facultatif) dessine un bandeau derrière le texte, pour les sous-titres sur vidéo. Onze thèmes intégrés, non modifiables, servent de point de départ ; les thèmes personnels en sont des copies.
+
+### Mise en page propre au thème (facultative)
+
+Un thème peut composer sa propre mise en page. Sans ces champs, il s'affiche exactement comme avant (vérifié par l'essai de référence `tst_theme_layout`, 108 cas). Toutes les positions sont des fractions de la scène (de 0 à 1) ; une valeur hors de la scène y est ramenée.
+
+```json
+{
+  "zones": {
+    "scripture": { "body": { "x": 0.1, "y": 0.5, "w": 0.8, "h": 0.3, "valign": "top", "padding": 24 } },
+    "*":         { "caption": { "x": 0.08, "y": 0.9, "w": 0.84, "h": 0.05 } }
+  },
+  "layers": [
+    { "id": "photo", "type": "image", "mediaId": "…", "fit": "cover", "x": 0, "y": 0, "w": 1, "h": 0.35, "opacity": 1 },
+    { "id": "cadre", "type": "shape", "x": 0.05, "y": 0.86, "w": 0.9, "h": 0.08, "color": "#f2a31b", "radius": 20,
+      "borderColor": "#ffffff", "borderWidth": 0, "overText": false, "layouts": ["scripture"] }
+  ],
+  "freeTexts": [
+    { "id": "ref", "text": "{reference}", "x": 0.05, "y": 0.38, "w": 0.6, "h": 0.09,
+      "style": { "size": 56, "weight": 700, "color": "#ffffff", "align": "left", "valign": "center" } }
+  ]
+}
+```
+
+- **`zones`** — la place d'un rôle de texte (`body` : texte principal, verset, paroles ; `title` : titre ou référence en haut ; `caption` : légende ou référence en bas), par mise en page (`lyrics`, `scripture`, `announcement`, `countdown`, `title`, `media`, `blank`) ou pour toutes (`*`). `padding` : marge intérieure en pixels de la scène (au plus 200). Priorité : la géométrie propre à l'objet, puis la zone du thème, puis l'emplacement par défaut (bandeau compris). Le découpage des versets mesure la zone `body` de `scripture`.
+- **`layers`** — images (`fit` : `cover`, `contain` ou `stretch`) et cadres (`color`, `radius` et `borderWidth` en pixels de la scène, `borderColor`), dans l'ordre de la liste, au plus 24. Sous le texte, sauf `overText`. `layouts` limite un calque à certaines mises en page. Une image du thème tient lieu de fond : elle s'efface devant le fond propre à une diapositive ; un cadre reste. Image introuvable : rien pour le public, avertissement pour la régie.
+- **`freeTexts`** — zones de texte fixes, au plus 12, avec deux jetons : `{reference}` (le repère de la diapositive : la référence d'un passage, la section d'un chant…) et `{date}` (date du jour, en toutes lettres). Effacées avec le texte (« Effacer texte »).
+
+Ordre de dessin : fond du thème ou de la diapositive → calques sous le texte → bandeau → objets de la diapositive → zones libres → calques `overText`.
 
 ## Garanties
 

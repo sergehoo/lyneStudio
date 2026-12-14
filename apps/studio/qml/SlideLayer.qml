@@ -96,6 +96,9 @@ Item {
     readonly property var background: slide.background || ({})
     readonly property var band: slide.band || ({})
     readonly property var objects: slide.objects || []
+    // Mise en page propre au thème : calques (images, cadres) et zones libres.
+    readonly property var themeLayers: slide.themeLayers || []
+    readonly property var themeTexts: slide.themeTexts || []
     readonly property string kind: background.kind || "color"
     readonly property bool missing: background.missing === true
     readonly property bool mediaVisible: !hideMedia && !missing
@@ -251,6 +254,53 @@ Item {
             font.weight: Font.Bold
             horizontalAlignment: Text.AlignHCenter
         }
+    }
+
+    // Un calque du thème : une image (sans répétition, selon son ajustement) ou un cadre (couleur, coins, bordure).
+    // Une image introuvable ne laisse rien au public ; la régie voit son nom barré.
+    component ThemeLayer: Item {
+        id: layer
+        required property var modelData
+        objectName: "themeLayer-" + modelData.id
+        x: modelData.x * root.width
+        y: modelData.y * root.height
+        width: modelData.w * root.width
+        height: modelData.h * root.height
+        opacity: modelData.opacity
+        visible: !(modelData.type === "image" && root.hideMedia)
+
+        Rectangle {
+            anchors.fill: parent
+            visible: layer.modelData.type === "shape"
+            color: layer.modelData.color || "transparent"
+            radius: (layer.modelData.radius || 0) * root.width / 1920
+            border.width: (layer.modelData.borderWidth || 0) * root.width / 1920
+            border.color: layer.modelData.borderColor || "#ffffff"
+        }
+        Image {
+            anchors.fill: parent
+            visible: layer.modelData.type === "image" && !layer.modelData.missing
+            source: layer.modelData.type === "image" ? (layer.modelData.source || "") : ""
+            fillMode: layer.modelData.fit === "contain" ? Image.PreserveAspectFit
+                    : (layer.modelData.fit === "stretch" ? Image.Stretch : Image.PreserveAspectCrop)
+            clip: true
+            asynchronous: true   // décodée hors du fil principal, gardée en cache ensuite
+            cache: true
+            sourceSize.width: Math.min(3840, Math.ceil(width))
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: layer.modelData.type === "image" && layer.modelData.missing === true && root.operatorView
+            text: qsTr("Image du thème introuvable")
+            color: Theme.error
+            font.pixelSize: Math.max(9, 28 * root.width / 1920)
+        }
+    }
+
+    // --- Calques du thème, sous le texte -----------------------------------------------------
+    Repeater {
+        model: root.themeLayers.filter(l => !l.overText)
+        ThemeLayer { }
     }
 
     // --- Bandeau ------------------------------------------------------------------
@@ -460,6 +510,41 @@ Item {
     }
 
     Component.onCompleted: play()
+
+    // --- Zones libres du thème (référence, date, texte fixe) : du texte, effacé avec le texte ----------------
+    Repeater {
+        model: root.themeTexts
+        Text {
+            required property var modelData
+            objectName: "themeText-" + modelData.id
+            visible: !root.hideText
+            x: modelData.x * root.width
+            y: modelData.y * root.height
+            width: modelData.w * root.width
+            height: modelData.h * root.height
+            opacity: modelData.opacity
+            text: modelData.text
+            textFormat: Text.PlainText
+            color: modelData.color
+            font.family: modelData.font && modelData.font.length > 0 ? modelData.font : Qt.application.font.family
+            font.pixelSize: Math.max(6, modelData.size * root.width / 1920)
+            font.weight: modelData.weight
+            font.capitalization: modelData.uppercase ? Font.AllUppercase : Font.MixedCase
+            font.letterSpacing: modelData.letterSpacing * root.width / 1920
+            horizontalAlignment: root.alignment(modelData.align)
+            verticalAlignment: root.verticalAlignment(modelData.valign)
+            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 6
+        }
+    }
+
+    // --- Calques du thème, au-dessus du texte (logo, cadre posé sur le texte) -----------------------
+    Repeater {
+        model: root.themeLayers.filter(l => l.overText)
+        ThemeLayer { }
+    }
 
     Component.onDestruction: {
         if (player.running && root.reportsFrames)
