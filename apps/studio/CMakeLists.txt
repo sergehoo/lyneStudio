@@ -105,6 +105,10 @@ set(LYNE_CORE_SOURCES
     src/media/MediaPoster.cpp
     src/media/MediaWaveform.cpp
     src/media/BackgroundTemplates.cpp
+    src/outputs/FrameClock.cpp
+    src/outputs/FrameClock.h
+    src/core/MainThreadWatchdog.cpp
+    src/core/MainThreadWatchdog.h
     src/media/BackgroundTemplates.h
     src/media/MediaWaveform.h
     src/app/BibleDesk.h

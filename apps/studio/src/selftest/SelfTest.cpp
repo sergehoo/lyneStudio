@@ -15,6 +15,8 @@
 #include "hardware/encoders/ObsWebSocketAdapter.h"
 #include "media/MediaCapabilities.h"
 #include "media/MediaEngine.h"
+#include "core/MainThreadWatchdog.h"
+#include "outputs/FrameClock.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
 #include "outputs/OutputTap.h"
@@ -27,6 +29,10 @@
 #include "presentation/ServiceDocument.h"
 
 #include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <sys/resource.h>
+#include <vector>
 #include <mutex>
 #include <memory>
 #include <QJsonArray>
@@ -324,6 +330,7 @@ void SelfTest::run()
     stepEditorMatchesOutput();
     stepMediaOnOutput();
     stepAnimatedTitle();
+    stepMeasuredLoad();
     stepMissingMedia();
     stepUnsupportedMedia();
     stepRehearsal();
@@ -1361,6 +1368,203 @@ void SelfTest::stepVideo()
                           "dans le déroulé et au retour scène, notes de régie dans le déroulé"),
            ok && frames && brightest(playing) > kContentThreshold && paused && resumed && clearedOk && back
                && playbackShown && pauseShown && notesInRundown, details);
+}
+
+// --- Charge mesurée (phase 1) : cadence de chaque fenêtre et retard du fil principal ---------------------------------
+// Chaque fenêtre redessine en continu pendant la mesure (FrameClock, mode continu) : on mesure ce qu'elle tient, pas
+// seulement ce qui bouge. Les seuils échouent l'essai ; les chiffres sont gardés dans le rapport.
+
+void SelfTest::stepMeasuredLoad()
+{
+    const QString name = QStringLiteral("Charge mesurée : vidéo 1080p60 en boucle, transitions enchaînées, titre animé — cadence de "
+                                        "l'Assemblée, du retour scène et de la régie, retard du fil principal");
+    QQuickWindow *audience = audienceWindow();
+    if (!audience) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée"));
+        return;
+    }
+    QJsonObject details;
+    struct Probe {
+        QString name;
+        std::unique_ptr<FrameClock> clock;
+    };
+    std::vector<Probe> probes;
+    const auto addProbe = [&](const QString &label, QQuickWindow *window) {
+        if (!window)
+            return;
+        Probe probe { label, std::make_unique<FrameClock>() };
+        probe.clock->attach(window);
+        probes.push_back(std::move(probe));
+    };
+    addProbe(QStringLiteral("assemblee"), audience);
+    addProbe(QStringLiteral("retourScene"), m_ctx.stageOutput->isActive() ? m_ctx.stageOutput->view() : nullptr);
+    addProbe(QStringLiteral("regie"), m_ctx.mainWindow);
+    MainThreadWatchdog watchdog;
+
+    // Deux niveaux. Garde-fous (échouent l'essai) : pas pire qu'aujourd'hui, avec de la marge — par fenêtre au moins
+    // 45 images/s, 99e centile sous 50 ms, aucune au-delà de 100 ms ; fil principal : 99e centile sous 40 ms, aucun
+    // retard au-delà de 150 ms. Objectifs (notés, pas encore atteints partout) : par fenêtre 99e centile sous 25 ms
+    // (une période et demie : à 60 images/s régulières, il vaut 20 à 21 ms, simple battement de l'écran),
+    // au plus 1 % d'images en retard et aucune au-delà de 50 ms ; fil principal sans retard au-delà de 50 ms.
+    // Avec la vidéo 1080p60, la part d'images en retard varie d'un passage à l'autre (de 1 % à 22 % constatés) :
+    // c'est un objectif de la phase 3 (images vidéo hors du fil principal), pas encore un garde-fou.
+    QStringList failures;
+    QStringList objectivesMissed;
+    // Une mesure : chaque fenêtre en rendu continu, le fil principal surveillé, la charge de la machine et le temps de
+    // calcul de Lyne notés (pour distinguer « Lyne est lent » de « le Mac était occupé »).
+    struct Attempt {
+        QJsonObject result;
+        QStringList guards;
+        QStringList objectives;
+    };
+    const auto measureOnce = [&](const QString &scenario, int durationMs, const std::function<void()> &during) {
+        Attempt attempt;
+        double load[1] = { 0 };
+        getloadavg(load, 1);
+        rusage usageBefore {};
+        getrusage(RUSAGE_SELF, &usageBefore);
+        for (Probe &probe : probes)
+            probe.clock->start(true);
+        watchdog.start(10);
+        QElapsedTimer clock;
+        clock.start();
+        if (during)
+            during();
+        while (clock.elapsed() < durationMs)
+            pump(50);
+        watchdog.stop();
+        const qint64 wallMs = clock.elapsed();
+        rusage usageAfter {};
+        getrusage(RUSAGE_SELF, &usageAfter);
+        const auto cpuMs = [](const rusage &u) {
+            return (u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1000.0 + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000.0;
+        };
+        attempt.result.insert(QStringLiteral("chargeMachine1min"), std::round(load[0] * 100) / 100);
+        attempt.result.insert(QStringLiteral("cpuLynePourcent"), std::round((cpuMs(usageAfter) - cpuMs(usageBefore)) / qMax<qint64>(1, wallMs) * 1000) / 10);
+        for (Probe &probe : probes) {
+            probe.clock->stop();
+            const FrameClock::Stats stats = probe.clock->stats();
+            attempt.result.insert(probe.name, stats.toJson());
+            const QString summary = QStringLiteral("%1/%2 : %3 images, %4 % en retard, p99 %5 ms, max %6 ms")
+                                        .arg(scenario, probe.name).arg(stats.frames).arg(stats.lateShare * 100, 0, 'f', 1)
+                                        .arg(stats.p99Ms, 0, 'f', 1).arg(stats.maxMs, 0, 'f', 1);
+            if (stats.frames < 30 || stats.fps < 45.0 || stats.p99Ms > 50.0 || stats.maxMs > 100.0)
+                attempt.guards << summary;
+            else if (stats.p99Ms > 25.0 || stats.over50 > 0 || stats.lateShare > 0.01)
+                attempt.objectives << summary;
+        }
+        const MainThreadWatchdog::Stats main = watchdog.stats();
+        attempt.result.insert(QStringLiteral("filPrincipal"), main.toJson());
+        const QString mainSummary = QStringLiteral("%1/fil principal : p99 %2 ms, max %3 ms").arg(scenario).arg(main.p99Ms, 0, 'f', 1).arg(main.maxMs, 0, 'f', 1);
+        if (main.p99Ms > 40.0 || main.maxMs > 150.0)
+            attempt.guards << mainSummary;
+        else if (main.over50 > 0)
+            attempt.objectives << mainSummary;
+        return attempt;
+    };
+    // Un garde-fou manqué est remesuré une fois (scène remise au départ) : l'échec ne compte que si les deux manquent.
+    const auto measure = [&](const QString &scenario, int durationMs, const std::function<void()> &prepare,
+                             const std::function<void()> &during) {
+        if (prepare)
+            prepare();
+        Attempt attempt = measureOnce(scenario, durationMs, during);
+        if (!attempt.guards.isEmpty()) {
+            details.insert(scenario + QStringLiteral("_essai1"), attempt.result);
+            details.insert(scenario + QStringLiteral("_essai1_gardeFous"), attempt.guards.join(QStringLiteral(" | ")));
+            if (prepare)
+                prepare();
+            attempt = measureOnce(scenario, durationMs, during);
+        }
+        failures << attempt.guards;
+        objectivesMissed << attempt.objectives;
+        details.insert(scenario, attempt.result);
+    };
+
+    // Les éléments ajoutés sont retrouvés par leur identifiant : un ajout peut décaler les positions des autres.
+    QStringList idsBefore;
+    for (const ServiceItem &item : m_ctx.document->service().items)
+        idsBefore << item.id;
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    QStringList added;
+    const auto idAt = [this](int index) { return m_ctx.document->service().items.value(index).id; };
+
+    // 1. Vidéo 1080p à 60 images/s, en boucle, au programme.
+    QString mediaId;
+    QString message;
+    if (importMedia(sample(QStringLiteral("media/lyne-mire-1080p60.mp4")), false, &mediaId, &message)) {
+        const int video = m_ctx.studio->addMedia(mediaId);
+        if (video >= 0) {
+            added << idAt(video);
+            m_ctx.studio->setItemField(video, QStringLiteral("loop"), true);
+            m_ctx.live->goToItem(video);
+            waitUntil([this] { return m_ctx.media->framesDelivered() >= 30; }, 8000);
+            const int framesBefore = m_ctx.media->framesDelivered();
+            measure(QStringLiteral("video1080p60"), 6000, {}, {});
+            details.insert(QStringLiteral("videoFramesDelivered"), m_ctx.media->framesDelivered() - framesBefore);
+            details.insert(QStringLiteral("videoFrameInfo"), m_ctx.media->frameInfo());
+        }
+    } else {
+        failures << QStringLiteral("mire 1080p60 non importée : %1").arg(message);
+    }
+
+    // 2. Transitions enchaînées sur un chant (fondus du thème), une toutes les 600 ms.
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    if (song >= 0) {
+        measure(QStringLiteral("transitions"), 5000, [this, song] { m_ctx.live->goTo(song, 0); pump(300); }, [this] {
+            for (int i = 0; i < 8; ++i) {
+                (i % 2 == 0) ? m_ctx.live->next() : m_ctx.live->previous();
+                pump(600);
+            }
+        });
+    }
+
+    // 3. Titre animé : ouverture de prédication (masque, montée, fondus).
+    const int title = m_ctx.studio->addTitle(QStringLiteral("sermon-opening"),
+                                             { { QStringLiteral("series"), QStringLiteral("Série d'essai") },
+                                               { QStringLiteral("title"), QStringLiteral("Mesurer la cadence") },
+                                               { QStringLiteral("speaker"), QStringLiteral("Équipe Lyne") } });
+    if (title >= 0) {
+        added << idAt(title);
+        const QString titleId = idAt(title);
+        // L'animation se rejoue à chaque essai : on repasse par le chant, puis le titre revient au programme.
+        measure(QStringLiteral("titreAnime"), 3000, [this, song, titleId, &idAt] {
+            if (song >= 0)
+                m_ctx.live->goTo(song, 0);
+            pump(300);
+            for (qsizetype i = 0; i < m_ctx.document->service().items.size(); ++i) {
+                if (idAt(int(i)) == titleId)
+                    m_ctx.live->goToItem(int(i));
+            }
+        }, {});
+    }
+
+    // Le service, le lecteur et la bibliothèque redeviennent ce qu'ils étaient (les étapes suivantes s'en servent).
+    m_ctx.media->stop();
+    m_ctx.media->setLooping(false);
+    for (const QString &id : std::as_const(added)) {
+        const auto &items = m_ctx.document->service().items;
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            if (items.at(i).id == id) {
+                m_ctx.studio->removeItem(int(i));
+                break;
+            }
+        }
+    }
+    m_ctx.media->unload();
+    if (!mediaId.isEmpty())
+        m_ctx.studio->deleteMedia(mediaId);
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(500);
+    QStringList idsAfter;
+    for (const ServiceItem &item : m_ctx.document->service().items)
+        idsAfter << item.id;
+    const bool restored = idsAfter == idsBefore;
+    details.insert(QStringLiteral("serviceRestored"), restored);
+    details.insert(QStringLiteral("failures"), failures.join(QStringLiteral(" | ")));
+    details.insert(QStringLiteral("objectivesMissed"), objectivesMissed.join(QStringLiteral(" | ")));
+    record(name, failures.isEmpty() && restored, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

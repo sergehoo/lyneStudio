@@ -35,11 +35,11 @@ Le moteur est une bibliothèque statique (`lyne_studio_core`) que relient l'appl
 
 | Module | Rôle | Classes principales |
 | --- | --- | --- |
-| `core` | Journal, version, recherche sans accents, modèles de liste, état du poste, raccourcis, archives ZIP, QR codes | `Journal`, `AppInfo`, `TextUtils`, `VariantListModel`, `SystemMonitor`, `ShortcutSettings`, `ZipStore`, `QrCode` |
+| `core` | Journal, version, recherche sans accents, modèles de liste, état du poste, raccourcis, archives ZIP, QR codes, retard du fil principal | `Journal`, `AppInfo`, `TextUtils`, `VariantListModel`, `SystemMonitor`, `ShortcutSettings`, `ZipStore`, `QrCode`, `MainThreadWatchdog` |
 | `data` | Modèle, base locale, bibliothèque, paquets `.lyne-show` | `Model`, `Database`, `Library`, `ShowPackage` |
 | `content` | Thèmes intégrés, import des chants et des traductions, fabrication des diapositives, texte mis en forme par parties | `BuiltinThemes`, `SongParser`, `Bible`, `SlideBuilder`, `RichText` |
 | `presentation` | Document de service avec annulation, session de direct, résolution d'une diapositive en image à dessiner, mesure du texte tel que la sortie le dessine | `ServiceDocument`, `LiveSession`, `SlideResolver`, `TextFit` |
-| `outputs` | Écrans, routage, fenêtres de sortie, image réelle des sorties, retour scène, configuration des écrans | `ScreenManager`, `OutputRouting`, `OutputController`, `OutputTap`, `OutputMirror`, `StageDisplay`, `ScreenConfig`, `NativeWindowTools` |
+| `outputs` | Écrans, routage, fenêtres de sortie, image réelle des sorties, retour scène, configuration des écrans | `ScreenManager`, `OutputRouting`, `OutputController`, `OutputTap`, `OutputMirror`, `StageDisplay`, `ScreenConfig`, `NativeWindowTools`, `FrameClock` (cadence mesurée de chaque fenêtre) |
 | `media` | Capacités du poste, test de décodage, lecteur du direct, import et conversion | `MediaCapabilities`, `MediaProbe`, `MediaEngine`, `MediaImporter`, `NativeMediaInspector` |
 | `control` | Serveur de contrôle, serveur HTTP de Lyne Remote, QR code pour l'interface | `LocalControlServer`, `RemoteHttpServer`, `QrImageProvider` |
 | `hardware` | Base des adaptateurs, ports série, OBS | `DeviceAdapter`, `SerialPortScanner`, `encoders/ObsWebSocketAdapter` |

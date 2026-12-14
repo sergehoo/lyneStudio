@@ -109,10 +109,13 @@ private slots:
                                                  .arg(view.isExposed()).arg(view.isVisible()).arg(tap.error()).arg(tap.renderRate())),
                                   4000);
         QVERIFY2(tap.error().isEmpty(), qPrintable(tap.error()));
+        // Sous forte charge, le système peut replacer la fenêtre juste après son ouverture : la première image relue
+        // peut précéder l'ajustement du contenu (coin encore noir). On attend l'image qui couvre la fenêtre.
+        QTRY_VERIFY2_WITH_TIMEOUT(near(centre(tap.frame()), QColor("#20c060")) && near(tap.frame().pixelColor(4, 4), QColor("#d02040")),
+                                  qPrintable(QStringLiteral("centre %1, coin %2").arg(centre(tap.frame()).name(), tap.frame().pixelColor(4, 4).name())),
+                                  4000);
         QImage first = tap.frame();
         QCOMPARE(tap.sourceSize(), view.size() * view.devicePixelRatio());
-        QVERIFY2(near(centre(first), QColor("#20c060")), qPrintable(centre(first).name()));
-        QVERIFY(near(first.pixelColor(4, 4), QColor("#d02040")));
         // La même image que celle que Qt Quick dit avoir à l'écran.
         const QImage grabbed = view.grabWindow().scaled(first.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         QVERIFY(near(centre(grabbed), centre(first)));

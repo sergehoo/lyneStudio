@@ -21,6 +21,10 @@ AUDIO="-f lavfi -i sine=frequency=440:sample_rate=48000"
 $FF $VIDEO $AUDIO -t 4 -c:v libx264 -preset veryfast -pix_fmt yuv420p -profile:v high \
     -c:a aac -b:a 128k -movflags +faststart "$OUT/lyne-mire-h264-aac.mp4"
 
+# Charge : 1080p à 60 images/s, sans son, pour mesurer la cadence des sorties (autotest « charge mesurée »).
+$FF -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p \
+    -profile:v high -movflags +faststart "$OUT/lyne-mire-1080p60.mp4"
+
 # HEVC (balise hvc1 attendue par les lecteurs Apple).
 $FF $VIDEO $AUDIO -t 3 -c:v libx265 -preset veryfast -pix_fmt yuv420p -tag:v hvc1 -x265-params log-level=error \
     -c:a aac -b:a 128k -movflags +faststart "$OUT/lyne-mire-hevc-aac.mp4"

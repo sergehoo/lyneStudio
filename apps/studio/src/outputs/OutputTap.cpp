@@ -174,6 +174,10 @@ void OutputTap::updateEnabled()
         m_missed = true;
         m_window->update();
     } else {
+        // Plus personne ne regarde : une image encore en route (relecture ou conversion) ne sera pas livrée,
+        // et la prochaine prise repartira d'un état propre (constaté : une image livrée après l'arrêt).
+        m_generation.fetch_add(1);
+        m_pending = false;
         m_pacer.stop();
         m_rateClock.stop();
         if (m_renderRate != 0 || m_captureRate != 0) {

@@ -133,6 +133,7 @@ private:
     void stepBlackAndSafety();
     void stepStageDisplay();
     void stepVideo();
+    void stepMeasuredLoad();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

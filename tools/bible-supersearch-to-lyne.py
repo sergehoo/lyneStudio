@@ -2,8 +2,10 @@
 """Convertit un module « Bible SuperSearch » (fichier verses.txt : livre|chapitre|verset|texte|…, livres numérotés
 de 1 à 66 dans l'ordre protestant) au format lyne-bible v1, importable dans Lyne Studio (Bibliothèque › Bible).
 
-Le texte n'est pas modifié, sauf : marques de paragraphe ¶ retirées, espaces répétés réduits, espace avant
-une ponctuation retiré. Les versets manquants deviennent des versets vides (ignorés à l'affichage) et sont signalés.
+Accepte aussi l'export JSON de ces modules ({"metadata": …, "verses": [{book, chapter, verse, text}]}).
+Le texte n'est pas modifié, sauf : marques de paragraphe ¶ et balises HTML retirées, espaces répétés réduits,
+espace avant une ponctuation retiré ; avec --strip-brackets, les crochets qui signalent les mots ajoutés par le
+traducteur (imprimés en italique dans les éditions papier) sont retirés, les mots restent. Les versets manquants deviennent des versets vides (ignorés à l'affichage) et sont signalés.
 Ne convertissez qu'une traduction que vous avez le droit d'utiliser, et déclarez ce droit (--rights).
 
 Exemple :
@@ -17,9 +19,14 @@ OSIS = ("Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra
         "Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah Hab Zeph Hag Zech Mal Matt Mark Luke John Acts Rom "
         "1Cor 2Cor Gal Eph Phil Col 1Thess 2Thess 1Tim 2Tim Titus Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev").split()
 
-def main(source, output, translation):
-    books = {}
-    count = 0
+def rows(source):
+    """(numéro de ligne, livre, chapitre, verset, texte) depuis verses.txt ou l'export JSON."""
+    if source.lower().endswith(".json"):
+        with open(source, encoding="utf-8") as handle:
+            data = json.load(handle)
+        for number, verse in enumerate(data.get("verses", []), 1):
+            yield number, int(verse["book"]), int(verse["chapter"]), int(verse["verse"]), str(verse.get("text", ""))
+        return
     for number, line in enumerate(open(source, encoding="utf-8"), 1):
         line = line.rstrip("\n")
         if not line or line.startswith("#"):
@@ -27,8 +34,16 @@ def main(source, output, translation):
         parts = line.split("|")
         if len(parts) < 4:
             sys.exit(f"ligne {number} : colonnes manquantes")
-        book, chapter, verse = int(parts[0]), int(parts[1]), int(parts[2])
-        text = re.sub(r"\s+", " ", parts[3].replace("¶", " ")).strip()
+        yield number, int(parts[0]), int(parts[1]), int(parts[2]), parts[3]
+
+def main(source, output, translation, strip_brackets=False):
+    books = {}
+    count = 0
+    for number, book, chapter, verse, raw in rows(source):
+        text = re.sub(r"<[^>]*>", " ", raw.replace("¶", " "))
+        if strip_brackets:
+            text = re.sub(r"[\[\]{}]", "", text)
+        text = re.sub(r"\s+", " ", text).strip()
         text = re.sub(r"\s+([,.;:!?])", r"\1", text)   # « troupe [des pillards] , car » → « …], car »
         if not 1 <= book <= 66:
             sys.exit(f"ligne {number} : livre {book} hors des 66 livres")
@@ -67,7 +82,7 @@ def main(source, output, translation):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Module Bible SuperSearch → lyne-bible v1")
-    parser.add_argument("source", help="verses.txt du module")
+    parser.add_argument("source", help="verses.txt du module, ou son export JSON")
     parser.add_argument("output", help="fichier .lyne-bible.json à écrire")
     parser.add_argument("--id", required=True, help="identifiant stable (réimporter le même remplace la traduction)")
     parser.add_argument("--name", required=True, help="nom affiché")
@@ -76,8 +91,9 @@ if __name__ == "__main__":
     parser.add_argument("--source", dest="origin", default="", help="provenance du fichier")
     parser.add_argument("--license", default="", help="licence ou autorisation")
     parser.add_argument("--rights", required=True, choices=["owned", "licensed", "public-domain", "unknown"])
+    parser.add_argument("--strip-brackets", action="store_true", help="retirer les crochets des mots ajoutés par le traducteur")
     args = parser.parse_args()
     main(args.source, args.output, {
         "id": args.id, "name": args.name, "abbreviation": args.abbreviation, "language": args.language,
         "source": args.origin, "license": args.license, "rightsStatus": args.rights,
-    })
+    }, args.strip_brackets)

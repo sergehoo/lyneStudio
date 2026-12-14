@@ -814,7 +814,19 @@ void SelfTest::stepInterface()
                                                                  && live->programSlide() != sent);
             // Une image en cours de rendu au moment du clic peut encore montrer l'ancienne version : on attend
             // l'image qui porte la retouche (dans les 3 s).
-            const bool updated = waitFor([&] { return tap->frameSerial() > serial && imageDifference(shownBefore, tap->frame()) > 1.0; }, 3000);
+            // Relevé de l'état de la relecture pendant l'attente, gardé si l'image attendue ne vient pas.
+            QStringList tapTrace;
+            QElapsedTimer traceClock;
+            traceClock.start();
+            const bool updated = waitFor([&] {
+                if (tapTrace.size() < 40 && traceClock.elapsed() >= tapTrace.size() * 100)
+                    tapTrace << QStringLiteral("%1ms serial=%2 regarde=%3 rendu/s=%4 relu/s=%5 sortie=%6")
+                                    .arg(traceClock.elapsed()).arg(tap->frameSerial()).arg(tap->isWatching())
+                                    .arg(tap->renderRate()).arg(tap->captureRate()).arg(m_ctx.audienceOutput->stateKey());
+                return tap->frameSerial() > serial && imageDifference(shownBefore, tap->frame()) > 1.0;
+            }, 3000);
+            if (!updated)
+                details.insert(QStringLiteral("tapTraceOnApply"), tapTrace.join(QStringLiteral(" | ")));
             details.insert(QStringLiteral("framesUntilApplied"), tap->frameSerial() - serial);
             {   // Diagnostic : quel objet a bougé, et de combien, entre la version envoyée et la version appliquée.
                 const QVariantList beforeObjects = sent.value(QStringLiteral("objects")).toList();
