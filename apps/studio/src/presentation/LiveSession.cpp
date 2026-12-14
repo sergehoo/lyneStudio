@@ -63,6 +63,7 @@ LiveSession::LiveSession(ServiceDocument *document, Library *library, QObject *p
         m_lastPointer = {};
         m_rehearsal = false;
         m_mix = Mix::after(m_mix, Mix::Event::ServiceOpened);
+        m_prepared = {};
         m_resumeMix = ProgramMix();
         m_announcementTimer.stop();
 
@@ -246,7 +247,7 @@ int LiveSession::liveSlide() const
 
 bool LiveSession::hasNext() const
 {
-    return nextPosition().isValid();
+    return upcomingPosition().isValid();
 }
 
 bool LiveSession::hasPrevious() const
@@ -268,7 +269,7 @@ QString LiveSession::liveSlideLabel() const
 
 QString LiveSession::nextLabel() const
 {
-    const Position upcoming = nextPosition();
+    const Position upcoming = upcomingPosition();
     if (!upcoming.isValid())
         return {};
     const ServiceItem &item = service().items.at(upcoming.item);
@@ -342,7 +343,7 @@ QVariantMap LiveSession::currentSlide() const
 
 QVariantMap LiveSession::nextSlide() const
 {
-    return resolveAt(nextPosition());
+    return resolveAt(upcomingPosition());
 }
 
 QVariantMap LiveSession::safetySlide() const
@@ -581,6 +582,18 @@ void LiveSession::applyProgram(const Position &position)
     m_programItemId = item.id;
     m_programSlideId = slide.id;
     m_programResolved = resolveAt(position);
+    // Envoi de la régie avec une transition choisie (Cut, Fondu) au lieu de celle de la diapositive.
+    if (m_transitionOverride == QLatin1String("cut"))
+        m_programResolved.insert(QStringLiteral("transition"), QVariantMap { { QStringLiteral("type"), QStringLiteral("cut") } });
+    else if (m_transitionOverride == QLatin1String("fade"))
+        m_programResolved.insert(QStringLiteral("transition"), QVariantMap { { QStringLiteral("type"), QStringLiteral("fade") },
+                                                                             { QStringLiteral("durationMs"), 500 } });
+    // La base préparée vient de passer à l'antenne (par la régie ou un autre geste) : PREVIEW repart sur la suivante.
+    if (m_prepared.base) {
+        const Position prepared = positionOfBase(*m_prepared.base);
+        if (prepared.item == position.item && prepared.slide == position.slide)
+            m_prepared.base.reset();
+    }
     m_programPending = false;
     m_mediaEnded = false;
     m_programSince = QDateTime::currentMSecsSinceEpoch();
@@ -609,6 +622,9 @@ bool LiveSession::start()
 
 bool LiveSession::next()
 {
+    // « Suivant » passe PREVIEW à l'antenne : la préparation s'il y en a une, sinon la diapositive suivante.
+    if (!m_prepared.isEmpty())
+        return takePreviewToLive();
     return movePointer(nextPosition());
 }
 
@@ -740,6 +756,306 @@ void LiveSession::persistSession()
         m_library->setSetting(kSessionSlide, slideId);
         m_library->setSetting(kSessionMix, mix);
     }, Qt::QueuedConnection);
+}
+
+// --- Régie à deux pistes : PREVIEW et LIVE ----------------------------------------------------------------------
+
+LiveSession::Position LiveSession::positionOfBase(const SceneBase &base) const
+{
+    if (base.kind != SceneBase::Kind::Slide)
+        return {};
+    const auto &items = service().items;
+    for (int i = 0; i < items.size(); ++i) {
+        if (items.at(i).id != base.itemId)
+            continue;
+        if (items.at(i).kind == QLatin1String("section") || base.slide < 0 || base.slide >= items.at(i).slides.size())
+            return {};
+        return { i, base.slide };
+    }
+    return {};
+}
+
+LiveSession::Position LiveSession::upcomingPosition() const
+{
+    if (m_prepared.base) {
+        const Position prepared = positionOfBase(*m_prepared.base);
+        if (prepared.isValid())
+            return prepared;
+    }
+    return nextPosition();
+}
+
+Scene LiveSession::liveScene() const
+{
+    SceneBase base;
+    const Position program = positionOf(m_programItemId, m_programSlideId);
+    if (program.isValid()) {
+        base.kind = SceneBase::Kind::Slide;
+        base.itemId = m_programItemId;
+        base.slide = program.slide;
+    }
+    return Scenes::fromMix(m_mix, base);
+}
+
+Scene LiveSession::previewScene() const
+{
+    SceneChanges changes = m_prepared;
+    const Position upcoming = upcomingPosition();
+    changes.base.reset();
+    if (upcoming.isValid()) {
+        SceneBase base;
+        base.kind = SceneBase::Kind::Slide;
+        base.itemId = service().items.at(upcoming.item).id;
+        base.slide = upcoming.slide;
+        changes.base = base;
+    }
+    return Scenes::composed(liveScene(), changes);
+}
+
+QVariantMap LiveSession::sceneMap(const Scene &scene) const
+{
+    QVariantMap map = scene.toJson().toVariantMap();
+    QVariantList layers;
+    for (const Layer &layer : Scenes::stack(scene)) {
+        layers.append(QVariantMap { { QStringLiteral("id"), layer.id }, { QStringLiteral("kind"), layer.kind },
+                                    { QStringLiteral("class"), int(layer.layerClass) } });
+    }
+    map.insert(QStringLiteral("layers"), layers);
+    const Position position = positionOfBase(scene.base);
+    map.insert(QStringLiteral("label"), position.isValid() ? tr("%1 — %2").arg(service().items.at(position.item).title,
+                                                                               service().items.at(position.item).slides.at(position.slide).label)
+                                                           : QString());
+    return map;
+}
+
+QVariantMap LiveSession::liveSceneMap() const
+{
+    QVariantMap map = sceneMap(liveScene());
+    map.insert(QStringLiteral("safety"), m_mix.safety);
+    map.insert(QStringLiteral("black"), m_mix.black);
+    return map;
+}
+
+QVariantMap LiveSession::previewSceneMap() const
+{
+    const Scene scene = previewScene();
+    QVariantMap map = sceneMap(scene);
+    map.insert(QStringLiteral("prepared"), !m_prepared.isEmpty());
+    map.insert(QStringLiteral("slide"), resolveAt(positionOfBase(scene.base)));
+    return map;
+}
+
+void LiveSession::setTakeTransition(const QString &transition)
+{
+    static const QStringList known { QStringLiteral("slide"), QStringLiteral("cut"), QStringLiteral("fade") };
+    if (!known.contains(transition) || transition == m_takeTransition)
+        return;
+    m_takeTransition = transition;
+    notify();
+}
+
+std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, QString *why) const
+{
+    const QString track = ref.value(QStringLiteral("track")).toString();
+    SceneChanges changes;
+    if (track == QLatin1String("base")) {
+        const QString kind = ref.value(QStringLiteral("kind"), QStringLiteral("slide")).toString();
+        if (kind == QLatin1String("camera")) {
+            *why = tr("Aucune caméra n'est encore gérée par Lyne : rien n'est envoyé.");
+            return std::nullopt;
+        }
+        if (kind == QLatin1String("media")) {
+            *why = tr("Un média de la bibliothèque passe en base une fois ajouté au déroulé, ou épinglé en fond du direct.");
+            return std::nullopt;
+        }
+        if (kind != QLatin1String("slide")) {
+            *why = tr("Élément de base inconnu : « %1 ».").arg(kind);
+            return std::nullopt;
+        }
+        SceneBase base;
+        base.kind = SceneBase::Kind::Slide;
+        base.itemId = ref.value(QStringLiteral("itemId")).toString();
+        const int item = ref.value(QStringLiteral("item"), -1).toInt();
+        if (base.itemId.isEmpty() && item >= 0 && item < service().items.size())
+            base.itemId = service().items.at(item).id;
+        base.slide = ref.value(QStringLiteral("slide"), 0).toInt();
+        if (!positionOfBase(base).isValid()) {
+            *why = tr("Cette diapositive n'est pas dans le déroulé (ou c'est une section, sans diapositive).");
+            return std::nullopt;
+        }
+        changes.base = base;
+        return changes;
+    }
+    if (track == QLatin1String("overlay")) {
+        const QString id = ref.value(QStringLiteral("id")).toString();
+        SceneOverlay overlay;
+        const Scene live = liveScene();
+        const SceneOverlay *known = live.overlay(id);
+        if (!ref.contains(QStringLiteral("kind")) && known) {
+            overlay = *known;
+            overlay.on = ref.value(QStringLiteral("on"), !known->on).toBool();
+        } else {
+            overlay.id = id;
+            overlay.kind = ref.value(QStringLiteral("kind")).toString();
+            if (overlay.kind.isEmpty() && id == Scenes::kAnnouncementsId)
+                overlay.kind = QStringLiteral("announcement");
+            if (overlay.kind.isEmpty() && id == Scenes::kTickerId)
+                overlay.kind = QStringLiteral("ticker");
+            overlay.on = ref.value(QStringLiteral("on"), true).toBool();
+            overlay.params = QJsonObject::fromVariantMap(ref.value(QStringLiteral("params")).toMap());
+        }
+        // Les sorties ne dessinent encore que la bande défilante et les annonces ; une superposition invisible
+        // « à l'antenne » tromperait l'opérateur.
+        if (overlay.kind != QLatin1String("ticker") && overlay.kind != QLatin1String("announcement")) {
+            *why = tr("La superposition « %1 » n'est pas encore dessinée par les sorties : rien n'est envoyé.")
+                       .arg(overlay.kind.isEmpty() ? id : overlay.kind);
+            return std::nullopt;
+        }
+        overlay.id = overlay.kind == QLatin1String("ticker") ? Scenes::kTickerId : Scenes::kAnnouncementsId;
+        if (overlay.kind == QLatin1String("announcement") && overlay.on && announcementSequence().isEmpty()) {
+            *why = tr("Aucune annonce dans le déroulé : rien à lancer.");
+            return std::nullopt;
+        }
+        overlay = Scenes::normalized(overlay);
+        if (!Scenes::accepts(overlay, why))
+            return std::nullopt;
+        changes.overlays.append(overlay);
+        return changes;
+    }
+    *why = tr("Geste de régie incompris : piste « %1 ».").arg(track);
+    return std::nullopt;
+}
+
+bool LiveSession::sendToPreview(const QVariantMap &ref)
+{
+    QString why;
+    const std::optional<SceneChanges> changes = changesFromRef(ref, &why);
+    if (!changes) {
+        logWarning(kCategory, why);
+        return false;
+    }
+    if (changes->base)
+        m_prepared = Scenes::preparedBase(m_prepared, *changes->base);
+    for (const SceneOverlay &overlay : changes->overlays)
+        m_prepared = Scenes::preparedOverlay(m_prepared, overlay);
+    rebuildModels();
+    notify();
+    return true;
+}
+
+bool LiveSession::sendDirectToLive(const QVariantMap &ref)
+{
+    QString why;
+    const std::optional<SceneChanges> changes = changesFromRef(ref, &why);
+    if (!changes) {
+        logWarning(kCategory, why);
+        return false;
+    }
+    return applyToLive(Scenes::composed(liveScene(), *changes));
+}
+
+bool LiveSession::takePreviewToLive()
+{
+    const Scene target = previewScene();
+    if (target == liveScene()) {
+        logWarning(kCategory, tr("Rien de préparé, et rien après dans le déroulé : l'antenne ne change pas."));
+        return false;
+    }
+    const SceneChanges prepared = m_prepared;
+    m_prepared = {};
+    if (!applyToLive(target)) {
+        m_prepared = prepared;
+        notify();
+        return false;
+    }
+    rebuildModels();
+    notify();
+    return true;
+}
+
+void LiveSession::clearPreview()
+{
+    if (m_prepared.isEmpty())
+        return;
+    m_prepared = {};
+    rebuildModels();
+    notify();
+}
+
+bool LiveSession::clearLayer(const QString &layer)
+{
+    if (layer == QLatin1String("text")) {
+        setTextCleared(true);
+    } else if (layer == QLatin1String("media")) {
+        setMediaCleared(true);
+    } else if (layer == QLatin1String("base")) {
+        setTextCleared(true);
+        setMediaCleared(true);
+    } else if (layer == QLatin1String("all")) {
+        clearAll();
+    } else if (layer == Scenes::kTickerId) {
+        return setTickerShown(false) || !m_mix.ticker.shown;
+    } else if (layer == Scenes::kAnnouncementsId) {
+        clearAnnouncements();
+    } else {
+        logWarning(kCategory, tr("Calque inconnu : « %1 ».").arg(layer));
+        return false;
+    }
+    return true;
+}
+
+bool LiveSession::applyToLive(const Scene &target)
+{
+    const Scene live = liveScene();
+    if (target.base != live.base) {
+        const Position position = positionOfBase(target.base);
+        if (!position.isValid())
+            return false;
+        m_transitionOverride = m_takeTransition;
+        const bool moved = movePointer(position);
+        m_transitionOverride.clear();
+        if (!moved)
+            return false;
+    }
+    if (target.pinnedBackground != liveScene().pinnedBackground) {
+        if (target.pinnedBackground.isEmpty())
+            unpinBackground();
+        else if (!pinBackground(target.pinnedBackground))
+            return false;
+    }
+    if (target.textCleared != m_mix.content.cleared)
+        setTextCleared(target.textCleared);
+    if (target.mediaCleared != m_mix.background.cleared)
+        setMediaCleared(target.mediaCleared);
+    for (const SceneOverlay &overlay : target.overlays) {
+        if (overlay.kind == QLatin1String("ticker")) {
+            applyTickerOverlay(overlay);
+        } else if (overlay.kind == QLatin1String("announcement")) {
+            if (overlay.on && !m_mix.overlay.announcements)
+                startAnnouncements();
+            else if (!overlay.on && m_mix.overlay.announcements)
+                clearAnnouncements();
+        }
+    }
+    notify();
+    return true;
+}
+
+void LiveSession::applyTickerOverlay(const SceneOverlay &overlay)
+{
+    QStringList messages;
+    for (const QJsonValue &message : overlay.params.value(QStringLiteral("messages")).toArray())
+        messages << message.toString();
+    if (messages != m_mix.ticker.messages)
+        setTickerMessages(messages.join(QLatin1Char('\n')));
+    const QJsonObject current = m_mix.toJson().value(QStringLiteral("ticker")).toObject();
+    for (const QString &key : { QStringLiteral("speed"), QStringLiteral("position"), QStringLiteral("size"), QStringLiteral("color"),
+                                QStringLiteral("background"), QStringLiteral("backgroundOpacity") }) {
+        if (overlay.params.contains(key) && overlay.params.value(key) != current.value(key))
+            setTickerOption(key, overlay.params.value(key).toVariant());
+    }
+    if (overlay.on != m_mix.ticker.shown)
+        setTickerShown(overlay.on);
 }
 
 // --- Sécurités --------------------------------------------------------------------------
@@ -1163,7 +1479,7 @@ void LiveSession::refreshAfterDocumentChange()
 void LiveSession::rebuildModels()
 {
     const Position current = pointer();
-    const Position upcoming = nextPosition();
+    const Position upcoming = upcomingPosition();
     const int selected = selectedItem();
     const auto &items = service().items;
 

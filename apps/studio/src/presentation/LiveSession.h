@@ -3,6 +3,7 @@
 #include "core/VariantListModel.h"
 #include "data/Model.h"
 #include "presentation/ProgramMix.h"
+#include "presentation/Scene.h"
 
 #include <QHash>
 #include <QJsonObject>
@@ -71,6 +72,13 @@ class LiveSession : public QObject
     Q_PROPERTY(QString pinnedBackgroundName READ pinnedBackgroundName NOTIFY changed)
     // La bande défilante : { shown, messages, speed, position, size, color, background, backgroundOpacity }.
     Q_PROPERTY(QVariantMap ticker READ tickerMap NOTIFY changed)
+    // Régie à deux pistes : LIVE (la scène à l'antenne) et PREVIEW (l'antenne plus les changements préparés ; sans
+    // préparation, la diapositive suivante). Transition des envois de la régie : « slide » (celle de la diapositive),
+    // « cut » ou « fade ».
+    Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
+    Q_PROPERTY(QVariantMap previewScene READ previewSceneMap NOTIFY changed)
+    Q_PROPERTY(bool previewPrepared READ isPreviewPrepared NOTIFY changed)
+    Q_PROPERTY(QString takeTransition READ takeTransition WRITE setTakeTransition NOTIFY changed)
     Q_PROPERTY(bool safety READ isSafety NOTIFY changed)
     Q_PROPERTY(bool textCleared READ isTextCleared NOTIFY changed)
     Q_PROPERTY(bool mediaCleared READ isMediaCleared NOTIFY changed)
@@ -185,6 +193,23 @@ public:
     // scène (1920). Appelé à chaque image par chaque sortie : toutes dessinent la même chose.
     Q_INVOKABLE QVariantList tickerLayout(double nowMs) const;
     QVariantMap tickerMap() const;
+
+    Scene liveScene() const;
+    Scene previewScene() const;
+    QVariantMap liveSceneMap() const;
+    QVariantMap previewSceneMap() const;
+    bool isPreviewPrepared() const { return !m_prepared.isEmpty(); }
+    QString takeTransition() const { return m_takeTransition; }
+    void setTakeTransition(const QString &transition);
+    // Gestes de la régie. Une référence désigne la Piste 1 ({"track":"base","item":i,"slide":s}, ou "itemId") ou la
+    // Piste 2 ({"track":"overlay","id","kind","on","params"}, ou seulement "id" et "on" pour une superposition connue).
+    // Un refus est écrit au journal, en clair, et rien ne bouge.
+    Q_INVOKABLE bool sendToPreview(const QVariantMap &ref);       // prépare ; l'antenne ne bouge pas
+    Q_INVOKABLE bool sendDirectToLive(const QVariantMap &ref);    // à l'antenne tout de suite ; PREVIEW ne bouge pas
+    Q_INVOKABLE bool takePreviewToLive();                         // l'antenne devient PREVIEW ; la préparation repart à zéro
+    Q_INVOKABLE void clearPreview();                              // oublie la préparation : PREVIEW montre la suivante
+    // « text », « media », « base » (texte et fond), l'identifiant d'une superposition, « all ».
+    Q_INVOKABLE bool clearLayer(const QString &layer);
     QVariantMap pinnedBackground() const;
     QString pinnedBackgroundName() const;
     const ProgramMix &mix() const { return m_mix; }
@@ -236,6 +261,12 @@ private:
     Position pointer() const;           // position du pointeur dans le déroulé courant
     Position positionOf(const QString &itemId, const QString &slideId) const;
     Position nextPosition() const;
+    Position upcomingPosition() const;         // ce que montre PREVIEW : la base préparée, sinon la suivante
+    Position positionOfBase(const SceneBase &base) const;
+    std::optional<SceneChanges> changesFromRef(const QVariantMap &ref, QString *why) const;
+    bool applyToLive(const Scene &target);
+    void applyTickerOverlay(const SceneOverlay &overlay);
+    QVariantMap sceneMap(const Scene &scene) const;
     Position previousPosition() const;
     bool movePointer(const Position &position);
     void applyProgram(const Position &position);
@@ -285,6 +316,9 @@ private:
     // Le programme en canaux (fond, contenu, annonces, sécurité, noir) : chacun s'affiche et s'efface seul.
     ProgramMix m_mix;
     ProgramMix m_resumeMix;            // état des canaux à rendre avec la reprise
+    SceneChanges m_prepared;           // préparation de PREVIEW (non enregistrée : une reprise rend LIVE seulement)
+    QString m_takeTransition = QStringLiteral("slide");
+    QString m_transitionOverride;      // transition imposée au prochain envoi au programme par la régie
     double tickerDistance(qint64 nowMs) const;
     QList<double> tickerWidths(const QStringList &messages) const;
     mutable QHash<QString, double> m_tickerWidths;   // largeur mesurée d'un message, par taille

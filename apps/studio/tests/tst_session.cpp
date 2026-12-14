@@ -814,6 +814,95 @@ private slots:
         QVERIFY(m_live->setChannelShown("ticker", true));
     }
 
+    // Régie à deux pistes : préparer ne touche pas l'antenne, le direct ne touche pas la préparation, « Suivant » et
+    // la prise passent PREVIEW à l'antenne avec la transition choisie, et une reprise rend LIVE seulement.
+    void thePreviewAndTheLiveSceneMoveApart()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QVERIFY(m_document->service().items.at(1).slides.size() >= 4);
+        auto base = [](int item, int slide) {
+            return QVariantMap { { "track", "base" }, { "item", item }, { "slide", slide } };
+        };
+        QVERIFY(m_live->goTo(1, 0));
+        QVERIFY(!m_live->isPreviewPrepared());
+        QCOMPARE(m_live->previewScene().base.slide, 1);                       // sans préparation : la suivante
+        const QString onAir = m_live->programSlide().value("id").toString();
+
+        // Préparer une diapositive et la bande défilante : rien ne bouge à l'antenne.
+        QVERIFY(m_live->sendToPreview(base(1, 2)));
+        m_live->setTickerMessages("Bienvenue");
+        QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "id", "defilant" }, { "on", true } }));
+        QVERIFY(m_live->isPreviewPrepared());
+        QCOMPARE(m_live->previewScene().base.slide, 2);
+        QVERIFY(m_live->previewScene().overlay(Scenes::kTickerId)->on);
+        QCOMPARE(m_live->liveScene().base.slide, 0);
+        QCOMPARE(m_live->programSlide().value("id").toString(), onAir);
+        QVERIFY(!m_live->tickerMap().value("shown").toBool());
+        QCOMPARE(m_live->nextSlide().value("id"), m_live->resolvedSlide(1, 2).value("id"));   // SUIVANT montre PREVIEW
+        QCOMPARE(m_live->previewSceneMap().value("prepared").toBool(), true);
+
+        // Direct : l'antenne change, la préparation reste.
+        QVERIFY(m_live->sendDirectToLive(base(1, 1)));
+        QCOMPARE(m_live->liveScene().base.slide, 1);
+        QCOMPARE(m_live->previewScene().base.slide, 2);
+        QVERIFY(m_live->previewScene().overlay(Scenes::kTickerId)->on);
+
+        // Prise en Cut : l'antenne devient PREVIEW, la préparation repart sur la suivante.
+        m_live->setTakeTransition("cut");
+        m_live->setTakeTransition("rideau");                                    // inconnue : ignorée
+        QCOMPARE(m_live->takeTransition(), QString("cut"));
+        QVERIFY(m_live->takePreviewToLive());
+        QCOMPARE(m_live->liveScene().base.slide, 2);
+        QVERIFY(m_live->tickerMap().value("shown").toBool());
+        QCOMPARE(m_live->programSlide().value("transition").toMap().value("type").toString(), QString("cut"));
+        QVERIFY(!m_live->isPreviewPrepared());
+        QCOMPARE(m_live->previewScene().base.slide, 3);
+
+        // « Suivant » prend la préparation ; le Fondu dure une demi-seconde.
+        m_live->setTakeTransition("fade");
+        QVERIFY(m_live->sendToPreview(base(1, 0)));
+        QVERIFY(m_live->next());
+        QCOMPARE(m_live->liveScene().base.slide, 0);
+        QCOMPARE(m_live->programSlide().value("transition").toMap().value("durationMs").toInt(), 500);
+        // Un autre geste qui envoie la diapositive préparée l'a fait passer : PREVIEW repart sur la suivante.
+        QVERIFY(m_live->sendToPreview(base(1, 2)));
+        QVERIFY(m_live->goTo(1, 2));
+        QVERIFY(!m_live->isPreviewPrepared());
+
+        // Effacer un calque à la fois.
+        QVERIFY(m_live->clearLayer("text"));
+        QVERIFY(m_live->isTextCleared());
+        QVERIFY(m_live->liveScene().textCleared);
+        QVERIFY(m_live->clearLayer("defilant"));
+        QVERIFY(!m_live->tickerMap().value("shown").toBool());
+        QVERIFY(!m_live->clearLayer("hologramme"));
+
+        // Refus, dits au journal ; la préparation ne bouge pas.
+        QVERIFY(!m_live->sendToPreview({ { "track", "base" }, { "kind", "camera" }, { "deviceId", "x" } }));
+        QVERIFY(!m_live->sendToPreview({ { "track", "base" }, { "kind", "media" }, { "mediaId", "x" } }));
+        QVERIFY(!m_live->sendToPreview(base(0, 0)));                            // une section
+        QVERIFY(!m_live->sendToPreview(base(1, 99)));
+        QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "id", "pip" }, { "kind", "pip" }, { "on", true } }));
+        QVERIFY(!m_live->sendToPreview({ { "track", "ailleurs" } }));
+        m_live->setTickerMessages(QString());
+        QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "id", "defilant" }, { "on", true } }));
+        QVERIFY(!m_live->isPreviewPrepared());
+
+        // Une reprise rend LIVE, pas la préparation.
+        QVERIFY(m_live->sendToPreview(base(1, 3)));
+        QCoreApplication::processEvents();
+        ServiceDocument document(m_library);
+        LiveSession live(&document, m_library);
+        QVERIFY(document.open(serviceId));
+        QVERIFY(live.resume());
+        QCOMPARE(live.liveScene().base.slide, 2);
+        QVERIFY(live.liveScene().textCleared);
+        QVERIFY(!live.isPreviewPrepared());
+        m_live->clearPreview();
+        QVERIFY(!m_live->isPreviewPrepared());
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);
