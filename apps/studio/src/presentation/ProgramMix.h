@@ -25,6 +25,16 @@ struct ProgramMix {
     struct Overlay {
         bool announcements = false;                // annonces en boucle par-dessus le programme
     };
+    // Incrustation (PiP) : une image ou une vidéo de la bibliothèque dans un cadre (fraction de l'image), au-dessus du
+    // fond de la base et sous tout texte.
+    struct Pip {
+        bool shown = false;
+        QString mediaId;
+        double x = 0.64;
+        double y = 0.06;
+        double w = 0.3;
+        double h = 0.3;
+    };
     // Bandeau : une diapositive du déroulé (verset, texte) dessinée en bas de l'image, fond transparent, par-dessus la
     // base, sans la remplacer.
     struct Band {
@@ -52,6 +62,7 @@ struct ProgramMix {
     Content content;
     Overlay overlay;
     Band band;
+    Pip pip;
     Ticker ticker;
     bool safety = false;
     bool black = false;
@@ -75,6 +86,8 @@ ProgramMix withChannel(ProgramMix mix, const QString &channel, bool shown);
 ProgramMix clearedAll(ProgramMix mix);
 // Épingle un média en fond (il s'affiche) ; détacher rend à chaque diapositive son propre fond.
 ProgramMix pinned(ProgramMix mix, const QString &mediaId);
+// Le cadre d'une incrustation ramené dans l'image, d'une taille lisible.
+ProgramMix::Pip withPipRect(ProgramMix::Pip pip, double x, double y, double w, double h);
 ProgramMix unpinned(ProgramMix mix);
 
 // Ce que les gestes du direct rendent : une autre diapositive réaffiche le texte ; un nouvel envoi au programme

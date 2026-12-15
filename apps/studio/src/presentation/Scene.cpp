@@ -480,6 +480,11 @@ Scene fromMix(const ProgramMix &mix, const SceneBase &base)
         SceneOverlay ticker { kTickerId, kTicker, mix.ticker.shown, channel };
         scene = withOverlay(scene, ticker);
     }
+    if (!mix.pip.mediaId.isEmpty()) {
+        const QJsonObject source { { QStringLiteral("kind"), kMedia }, { QStringLiteral("mediaId"), mix.pip.mediaId } };
+        scene = withOverlay(scene, { QStringLiteral("pip"), kPip, mix.pip.shown,
+                                     { { QStringLiteral("source"), source }, { QStringLiteral("rect"), rect(mix.pip.x, mix.pip.y, mix.pip.w, mix.pip.h) } } });
+    }
     if (!mix.band.itemId.isEmpty())
         scene = withOverlay(scene, { kBandId, kBand, mix.band.shown,
                                      { { QStringLiteral("itemId"), mix.band.itemId }, { QStringLiteral("slide"), mix.band.slide } } });

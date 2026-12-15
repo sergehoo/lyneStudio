@@ -19,6 +19,7 @@
 #include "app/KeyboardHome.h"
 #include "app/RichTextTools.h"
 #include "core/SceneClock.h"
+#include "media/SourcePool.h"
 #include "media/BackgroundTemplates.h"
 #include "media/MediaWaveform.h"
 #include "presentation/SequencePlayer.h"
@@ -388,6 +389,9 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "RichText", &richText);
     SceneClock sceneClock;
     qmlRegisterSingletonInstance(uri, 1, 0, "SceneClock", &sceneClock);
+    // Les vidéos du direct autres que le média du programme (incrustations) : un lecteur par fichier, partagé.
+    SourcePool sourcePool;
+    qmlRegisterSingletonInstance(uri, 1, 0, "Sources", &sourcePool);
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
@@ -455,6 +459,7 @@ int main(int argc, char *argv[])
         context.stageDisplay = &stageDisplay;
         context.shortcuts = &shortcuts;
         context.media = &media;
+        context.sources = &sourcePool;
         context.capabilities = &capabilities;
         context.serialPorts = &serialPorts;
         context.control = &control;

@@ -33,6 +33,89 @@ Panel {
     }
     readonly property bool sectionChosen: Live.selectedItemKind === "section"
 
+    // --- Incrustation : le média et le cadre de PREVIEW s'il y est préparé, sinon de l'antenne -------------------
+    property var pipChoices: {
+        Live.revision
+        return root.visible ? Live.pipChoices() : []
+    }
+    readonly property var pipPrepared: Live.previewScene.pip || ({})
+    readonly property bool pipOnlyInPreview: (pipPrepared.mediaId || "").length > 0 && !root.overlayOn(Live.liveScene, "pip")
+    readonly property var pipShown: pipOnlyInPreview ? pipPrepared : (Live.pip.mediaId ? Live.pip : pipPrepared)
+    readonly property string pipMediaId: pipShown.mediaId || ""
+    readonly property var pipRect: ({ x: pipShown.x === undefined ? 0.64 : pipShown.x, y: pipShown.y === undefined ? 0.06 : pipShown.y,
+                                      w: pipShown.w || 0.3, h: pipShown.h || 0.3 })
+    // Le cadre se règle là où l'incrustation est : en PREVIEW si elle n'y est que préparée, sinon à l'antenne.
+    function setPipRect(rect) {
+        if (root.pipOnlyInPreview)
+            Live.sendToPreview({ track: "overlay", kind: "pip", on: true, params: { mediaId: root.pipMediaId, rect: rect } })
+        else
+            Live.setPipRect(rect.x, rect.y, rect.w, rect.h)
+    }
+    function pipCorner(corner, size) {
+        const w = size, h = size
+        const left = corner === "tl" || corner === "bl"
+        const top = corner === "tl" || corner === "tr"
+        return { x: left ? 0.04 : 1 - w - 0.04, y: top ? 0.06 : 1 - h - 0.06, w: w, h: h }
+    }
+    readonly property string pipCornerNow: (pipRect.x < 0.5 ? (pipRect.y < 0.5 ? "tl" : "bl") : (pipRect.y < 0.5 ? "tr" : "br"))
+
+    Popup {
+        id: pipFramePopup
+        parent: Overlay.overlay
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        padding: 12
+        modal: false
+        background: Rectangle { color: Theme.panel; border.color: Theme.border; radius: Theme.radius }
+
+        contentItem: ColumnLayout {
+            objectName: "pipFrameContent"
+            spacing: 8
+            Text {
+                text: qsTr("Cadre de l'incrustation")
+                color: Theme.text
+                font.pixelSize: Theme.fontBase
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                spacing: 4
+                Repeater {
+                    model: [ { key: "tl", label: "↖", hint: qsTr("En haut à gauche") }, { key: "tr", label: "↗", hint: qsTr("En haut à droite") },
+                             { key: "bl", label: "↙", hint: qsTr("En bas à gauche") }, { key: "br", label: "↘", hint: qsTr("En bas à droite") } ]
+                    LButton {
+                        required property var modelData
+                        objectName: "pipCorner-" + modelData.key
+                        text: modelData.label
+                        hint: modelData.hint
+                        active: root.pipCornerNow === modelData.key
+                        onClicked: root.setPipRect(root.pipCorner(modelData.key, root.pipRect.w))
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 4
+                Repeater {
+                    model: [ { key: "s", size: 0.22, label: qsTr("Petit") }, { key: "m", size: 0.3, label: qsTr("Moyen") },
+                             { key: "l", size: 0.4, label: qsTr("Grand") } ]
+                    LButton {
+                        required property var modelData
+                        objectName: "pipSize-" + modelData.key
+                        text: modelData.label
+                        hint: qsTr("%1 % de la largeur de l'image").arg(Math.round(modelData.size * 100))
+                        active: Math.abs(root.pipRect.w - modelData.size) < 0.005
+                        onClicked: root.setPipRect(root.pipCorner(root.pipCornerNow, modelData.size))
+                    }
+                }
+            }
+            LButton {
+                objectName: "pipFrameClose"
+                Layout.alignment: Qt.AlignRight
+                text: qsTr("Fermer")
+                onClicked: pipFramePopup.close()
+            }
+        }
+    }
+
     // Une superposition de la Piste 2 : son état à l'antenne et en PREVIEW, et deux gestes.
     component OverlayCard: Rectangle {
         id: card
@@ -41,12 +124,15 @@ Panel {
         property string detail: ""
         property bool available: true
         property string reason: ""
+        // Facultatif : un choix à la place du détail (média de l'incrustation), un geste de plus à côté des deux autres.
+        property Component chooser: null
+        property Component action: null
         readonly property bool liveOn: root.overlayOn(Live.liveScene, overlayId)
         readonly property bool previewOn: root.overlayOn(Live.previewScene, overlayId)
 
         objectName: "overlayCard-" + overlayId
         width: 214
-        height: 80
+        height: 88
         radius: Theme.radius
         color: Theme.panelAlt
         border.width: liveOn || previewOn ? 2 : 1
@@ -77,9 +163,15 @@ Panel {
             }
             FullText {
                 Layout.fillWidth: true
+                visible: card.chooser === null
                 text: card.available ? card.detail : card.reason
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSmall
+            }
+            Loader {
+                Layout.fillWidth: true
+                visible: card.chooser !== null
+                sourceComponent: card.chooser
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -111,6 +203,10 @@ Panel {
                     hint: card.liveOn ? qsTr("Retirer de l'antenne tout de suite (la base et PREVIEW ne bougent pas)")
                                       : qsTr("À l'antenne tout de suite, par-dessus la base (PREVIEW ne bouge pas)")
                     onClicked: Live.sendDirectToLive({ track: "overlay", id: card.overlayId, on: !card.liveOn })
+                }
+                Loader {
+                    visible: card.action !== null
+                    sourceComponent: card.action
                 }
             }
         }
@@ -204,7 +300,7 @@ Panel {
             Flickable {
                 objectName: "regieTrack2"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 80
+                Layout.preferredHeight: 88
                 contentWidth: overlays.width
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -238,8 +334,36 @@ Panel {
                     OverlayCard {
                         overlayId: "pip"
                         name: qsTr("Incrustation (PiP)")
-                        available: false
-                        reason: qsTr("Arrive avec les sources vidéo (R5)")
+                        available: root.overlayKnown(Live.liveScene, "pip") || root.overlayKnown(Live.previewScene, "pip")
+                        reason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
+                        chooser: Component {
+                            LComboBox {
+                                objectName: "pipChooser"
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                model: root.pipChoices
+                                textRole: "name"
+                                currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId)
+                                displayText: currentIndex < 0 ? qsTr("Choisir une image ou une vidéo…") : currentText
+                                enabled: Live.serviceOpen && root.pipChoices.length > 0
+                                disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
+                                                                  : qsTr("Aucune image ni vidéo dans la bibliothèque (onglet Médias)")
+                                onActivated: (index) => root.send({ track: "overlay", kind: "pip", on: true,
+                                                                    params: { mediaId: root.pipChoices[index].id, rect: root.pipRect } })
+                            }
+                        }
+                        action: Component {
+                            LButton {
+                                objectName: "pipFrameButton"
+                                text: qsTr("Cadre…")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                enabled: Live.serviceOpen && root.pipMediaId.length > 0
+                                disabledReason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
+                                hint: qsTr("Coin et taille de l'incrustation")
+                                onClicked: pipFramePopup.opened ? pipFramePopup.close() : pipFramePopup.open()
+                            }
+                        }
                     }
                 }
             }

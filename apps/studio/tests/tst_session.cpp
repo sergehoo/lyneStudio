@@ -962,6 +962,90 @@ private slots:
         QCOMPARE(m_live->bandItem(), 3);
     }
 
+    // L'incrustation : une image de la bibliothèque dans un cadre, au-dessus du fond de la base et sous son texte ;
+    // refus en clair, cadre gardé dans l'image, reprise, « Effacer tout », gestes de la régie.
+    void aPipShowsAPictureOverTheBaseAndUnderItsText()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QString image;
+        QString missing;
+        for (const MediaAsset &asset : m_library->media()) {
+            if (asset.name == "Fond présent")
+                image = asset.id;
+            if (asset.name == "Clip absent")
+                missing = asset.id;
+        }
+        QVERIFY(!image.isEmpty() && !missing.isEmpty());
+        QVERIFY(m_live->goTo(1, 0));
+        QVERIFY(m_live->pipMap().isEmpty());
+        QVERIFY(!m_live->showPip(QString()));
+        QVERIFY(!m_live->showPip("inconnu"));
+        QVERIFY(!m_live->showPip(missing));                                      // fichier introuvable
+        QCOMPARE(m_live->pipChoices().size(), 1);                               // l'image présente seulement
+        QVERIFY(!m_live->setChannelShown("pip", true));                         // aucun média choisi encore
+        QVERIFY(m_live->showPip(image));
+        QVariantMap pip = m_live->pipMap();
+        QCOMPARE(pip.value("kind").toString(), QString("image"));
+        QVERIFY(pip.value("source").toString().startsWith("file:"));
+        QCOMPARE(m_live->pipSourceLabel(), QString("Fond présent"));
+        QCOMPARE(m_live->liveItem(), 1);                                         // la base ne bouge pas
+        // Le cadre reste dans l'image, d'une taille lisible.
+        QVERIFY(m_live->setPipRect(0.9, -1, 0.5, 0.01));
+        pip = m_live->pipMap();
+        QCOMPARE(pip.value("x").toDouble(), 0.5);
+        QCOMPARE(pip.value("y").toDouble(), 0.0);
+        QCOMPARE(pip.value("h").toDouble(), 0.05);
+        // Sous le texte de la base.
+        const QList<Layer> layers = Scenes::stack(m_live->liveScene());
+        int pipAt = -1;
+        int textAt = -1;
+        for (int i = 0; i < layers.size(); ++i) {
+            if (layers.at(i).id == Scenes::kPipId)
+                pipAt = i;
+            if (layers.at(i).id == QLatin1String("base-text"))
+                textAt = i;
+        }
+        QVERIFY(pipAt >= 0 && textAt > pipAt);
+        // « Effacer média » ne la retire pas ; une reprise la rend ; « Effacer tout » la retire.
+        m_live->setMediaCleared(true);
+        QVERIFY(!m_live->pipMap().isEmpty());
+        m_live->setMediaCleared(false);
+        QCoreApplication::processEvents();
+        {
+            ServiceDocument document(m_library);
+            LiveSession live(&document, m_library);
+            QVERIFY(document.open(serviceId));
+            QVERIFY(live.resume());
+            QCOMPARE(live.pipMap().value("mediaId").toString(), image);
+            QCOMPARE(live.pipMap().value("x").toDouble(), 0.5);
+        }
+        m_live->clearAll();
+        QVERIFY(m_live->pipMap().isEmpty());
+        QVERIFY(m_live->setChannelShown("pip", true));
+        QVERIFY(!m_live->pipMap().isEmpty());
+        m_live->hidePip();
+
+        // Par la régie : préparée avec son cadre (l'antenne ne bouge pas), éteinte puis rallumée en PREVIEW, prise.
+        const QVariantMap rect { { "x", 0.02 }, { "y", 0.7 }, { "w", 0.22 }, { "h", 0.22 } };
+        QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "kind", "pip" }, { "params", QVariantMap { { "mediaId", image }, { "rect", rect } } } }));
+        QVERIFY(m_live->pipMap().isEmpty());
+        QCOMPARE(m_live->previewSceneMap().value("pip").toMap().value("x").toDouble(), 0.02);
+        QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "id", "pip" }, { "on", false } }));
+        QVERIFY(!m_live->previewScene().overlay(Scenes::kPipId)->on);
+        QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "id", "pip" }, { "on", true } }));
+        QVERIFY(m_live->takePreviewToLive());
+        pip = m_live->pipMap();
+        QCOMPARE(pip.value("x").toDouble(), 0.02);
+        QCOMPARE(pip.value("w").toDouble(), 0.22);
+        QVERIFY(m_live->clearLayer("pip"));
+        QVERIFY(m_live->pipMap().isEmpty());
+        QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "kind", "pip" },
+                                            { "params", QVariantMap { { "source", QVariantMap { { "kind", "camera" }, { "deviceId", "x" } } } } } }));
+        QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "kind", "pip" }, { "params", QVariantMap { { "mediaId", missing } } } }));
+        QVERIFY(m_live->pipMap().isEmpty());
+    }
+
     void snapshotDescribesTheSessionForRemotes()
     {
         QCOMPARE(m_live->snapshot().value("serviceOpen").toBool(), false);

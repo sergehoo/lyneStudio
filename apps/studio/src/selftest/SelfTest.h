@@ -11,6 +11,8 @@ class QQuickWindow;
 
 namespace lyne {
 
+class SourcePool;
+
 class AirStatus;
 class CloudSync;
 class DisplayAwake;
@@ -90,6 +92,7 @@ public:
         PresentationImporter *presentations = nullptr;
         SequencePlayer *programSequence = nullptr;
         SequencePlayer *previewSequence = nullptr;
+        SourcePool *sources = nullptr;     // incrustations (PiP)
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);
@@ -138,6 +141,7 @@ private:
     void stepPinnedBackground();
     void stepTicker();
     void stepBand();
+    void stepPip();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

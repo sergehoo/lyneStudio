@@ -1904,7 +1904,8 @@ void SelfTest::stepInterface()
               monitors && regie && monitors->mapToScene(QPointF(0, 0)).y() < regie->mapToScene(QPointF(0, 0)).y());
         check(QStringLiteral("le moniteur de préparation s'appelle PREVIEW"), uiShowsText(QStringLiteral("PREVIEW")));
         check(QStringLiteral("« Clic = direct » éteint au départ"), !uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());
-        check(QStringLiteral("PiP grisée, avec sa raison"), disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip"));
+        check(QStringLiteral("incrustation sans média : grisée, avec sa raison"),
+              live->pipSourceLabel().isEmpty() ? (disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip")) : true);
         // Piste 1 : « Aperçu » prépare sans toucher l'antenne ; un clic sur une vignette choisit la diapositive préparée.
         check(QStringLiteral("Piste 1 : « Aperçu » sur le chant, l'antenne ne bouge pas"),
               song >= 0 && uiClick(uiItem(QStringLiteral("regieItemPreview-%1").arg(song)))
@@ -1927,6 +1928,28 @@ void SelfTest::stepInterface()
                   && !live->isPreviewPrepared());
         check(QStringLiteral("bandeau : « Direct » le retire, la base reste"), uiClick(uiItem(QStringLiteral("overlayLive-bandeau")))
                                                                               && (settle(400), live->bandItem() < 0) && live->liveItem() == song);
+        // Piste 2 : une image ou une vidéo choisie dans la liste, préparée, cadre réglé, prise, retirée.
+        const QString pipName = live->pipChoices().value(0).toMap().value(QStringLiteral("name")).toString();
+        check(QStringLiteral("incrustation : la liste des médias s'ouvre"), !pipName.isEmpty() && uiClick(uiItem(QStringLiteral("pipChooser"))));
+        settle(400);
+        check(QStringLiteral("un média choisi : incrustation préparée dans PREVIEW, l'antenne ne bouge pas"),
+              uiClick(uiButton(pipName)) && (settle(400), live->previewSceneMap().value(QStringLiteral("pip")).toMap().value(QStringLiteral("name")).toString() == pipName)
+                  && live->pipMap().isEmpty());
+        check(QStringLiteral("« Cadre… » : en bas à gauche, petit"),
+              uiClick(uiItem(QStringLiteral("pipFrameButton"))) && (settle(300), uiClick(uiItem(QStringLiteral("pipCorner-bl"))))
+                  && (settle(200), uiClick(uiItem(QStringLiteral("pipSize-s"))))
+                  && (settle(300), live->previewSceneMap().value(QStringLiteral("pip")).toMap().value(QStringLiteral("x")).toDouble() < 0.1)
+                  && qAbs(live->previewSceneMap().value(QStringLiteral("pip")).toMap().value(QStringLiteral("w")).toDouble() - 0.22) < 0.01);
+        uiClick(uiItem(QStringLiteral("pipFrameClose")));
+        settle(200);
+        check(QStringLiteral("« Prendre » : l'incrustation passe à l'antenne avec son cadre"),
+              uiClick(uiItem(QStringLiteral("regieTake"))) && (settle(500), live->pipMap().value(QStringLiteral("name")).toString() == pipName)
+                  && live->pipMap().value(QStringLiteral("x")).toDouble() < 0.1);
+        settle(400);
+        capture(window, QStringLiteral("i51-regie-incrustation.png"), &scratch);
+        clean(QStringLiteral("régie : incrustation"), uiAudit());
+        check(QStringLiteral("incrustation : « Direct » la retire"), uiClick(uiItem(QStringLiteral("overlayLive-pip")))
+                                                                    && (settle(300), live->pipMap().isEmpty()));
         // « Clic = direct » : la vignette part tout de suite, PREVIEW ne bouge pas.
         check(QStringLiteral("« Clic = direct » allumé"), uiClick(uiItem(QStringLiteral("regieClickLive")))
                                                           && uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());

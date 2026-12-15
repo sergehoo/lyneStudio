@@ -10,6 +10,7 @@
 #include "presentation/SlideResolver.h"
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <cmath>
 #include <QRegularExpression>
@@ -724,6 +725,9 @@ bool LiveSession::resume()
     }
     m_resumeMix = ProgramMix();
     m_mix.band = saved.band;
+    m_mix.pip = saved.pip;
+    if (m_mix.pip.shown && !pipRefusal(m_mix.pip.mediaId).isEmpty())
+        m_mix.pip.shown = false;   // le média incrusté a disparu
     if (m_mix.band.shown && bandItem() < 0)
         m_mix.band.shown = false;   // sa diapositive a disparu du déroulé
     if (saved.overlay.announcements)
@@ -844,6 +848,96 @@ void LiveSession::hideBand()
     notify();
 }
 
+// --- Incrustation (PiP) : une image ou une vidéo au-dessus du fond, sous le texte ------------------------------
+
+QString LiveSession::pipRefusal(const QString &mediaId) const
+{
+    if (mediaId.isEmpty())
+        return tr("Incrustation : choisissez une image ou une vidéo de la bibliothèque.");
+    const MediaAsset asset = lookupMedia(mediaId);
+    if (asset.id.isEmpty())
+        return tr("Incrustation : ce média n'est pas dans la bibliothèque.");
+    if (asset.kind != QLatin1String("image") && asset.kind != QLatin1String("video"))
+        return tr("Incrustation : « %1 » n'a pas d'image (son seul).").arg(asset.name);
+    if (!QFileInfo::exists(asset.path))
+        return tr("Incrustation : le fichier de « %1 » est introuvable.").arg(asset.name);
+    return {};
+}
+
+QVariantMap LiveSession::pipDescription(const QString &mediaId, const QJsonObject &rect) const
+{
+    if (!pipRefusal(mediaId).isEmpty())
+        return {};
+    const MediaAsset asset = lookupMedia(mediaId);
+    const ProgramMix::Pip bounded = Mix::withPipRect({}, rect.value(QStringLiteral("x")).toDouble(0.64), rect.value(QStringLiteral("y")).toDouble(0.06),
+                                                     rect.value(QStringLiteral("w")).toDouble(0.3), rect.value(QStringLiteral("h")).toDouble(0.3));
+    return { { QStringLiteral("id"), QStringLiteral("pip-") + mediaId }, { QStringLiteral("mediaId"), mediaId },
+             { QStringLiteral("kind"), asset.kind }, { QStringLiteral("name"), asset.name },
+             { QStringLiteral("source"), QUrl::fromLocalFile(asset.path).toString() },
+             { QStringLiteral("x"), bounded.x }, { QStringLiteral("y"), bounded.y }, { QStringLiteral("w"), bounded.w }, { QStringLiteral("h"), bounded.h } };
+}
+
+QVariantMap LiveSession::pipMap() const
+{
+    if (!m_mix.pip.shown)
+        return {};
+    return pipDescription(m_mix.pip.mediaId, { { QStringLiteral("x"), m_mix.pip.x }, { QStringLiteral("y"), m_mix.pip.y },
+                                               { QStringLiteral("w"), m_mix.pip.w }, { QStringLiteral("h"), m_mix.pip.h } });
+}
+
+QString LiveSession::pipSourceLabel() const
+{
+    return m_mix.pip.mediaId.isEmpty() ? QString() : lookupMedia(m_mix.pip.mediaId).name;
+}
+
+bool LiveSession::showPip(const QString &mediaId)
+{
+    const QString refusal = pipRefusal(mediaId);
+    if (!refusal.isEmpty()) {
+        logWarning(kCategory, refusal);
+        return false;
+    }
+    if (m_mix.pip.shown && m_mix.pip.mediaId == mediaId)
+        return true;
+    m_mix.pip.shown = true;
+    m_mix.pip.mediaId = mediaId;
+    logInfo(kCategory, tr("Incrustation à l'antenne : %1.").arg(pipSourceLabel()));
+    persistSession();
+    notify();
+    return true;
+}
+
+void LiveSession::hidePip()
+{
+    if (!m_mix.pip.shown)
+        return;
+    m_mix.pip.shown = false;
+    logInfo(kCategory, tr("Incrustation retirée de l'antenne."));
+    persistSession();
+    notify();
+}
+
+bool LiveSession::setPipRect(double x, double y, double w, double h)
+{
+    const ProgramMix::Pip bounded = Mix::withPipRect(m_mix.pip, x, y, w, h);
+    if (bounded.x == m_mix.pip.x && bounded.y == m_mix.pip.y && bounded.w == m_mix.pip.w && bounded.h == m_mix.pip.h)
+        return true;
+    m_mix.pip = bounded;
+    persistSession();
+    notify();
+    return true;
+}
+
+QVariantList LiveSession::pipChoices() const
+{
+    QVariantList choices;
+    for (const MediaAsset &asset : m_library->media()) {
+        if ((asset.kind == QLatin1String("image") || asset.kind == QLatin1String("video")) && QFileInfo::exists(asset.path))
+            choices.append(QVariantMap { { QStringLiteral("id"), asset.id }, { QStringLiteral("name"), asset.name }, { QStringLiteral("kind"), asset.kind } });
+    }
+    return choices;
+}
+
 // --- Régie à deux pistes : PREVIEW et LIVE ----------------------------------------------------------------------
 
 LiveSession::Position LiveSession::positionOfBase(const SceneBase &base) const
@@ -945,6 +1039,10 @@ QVariantMap LiveSession::previewSceneMap() const
     }
     const SceneOverlay *ticker = scene.overlay(Scenes::kTickerId);
     map.insert(QStringLiteral("tickerShown"), ticker && ticker->on);
+    const SceneOverlay *pip = scene.overlay(Scenes::kPipId);
+    if (pip && pip->on)
+        map.insert(QStringLiteral("pip"), pipDescription(pip->params.value(QStringLiteral("source")).toObject().value(QStringLiteral("mediaId")).toString(),
+                                                         pip->params.value(QStringLiteral("rect")).toObject()));
     const SceneOverlay *announcements = scene.overlay(Scenes::kAnnouncementsId);
     map.insert(QStringLiteral("announcementsShown"), announcements && announcements->on);
     return map;
@@ -959,7 +1057,7 @@ void LiveSession::setTakeTransition(const QString &transition)
     notify();
 }
 
-std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, QString *why) const
+std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, QString *why, bool forPreview) const
 {
     const QString track = ref.value(QStringLiteral("track")).toString();
     SceneChanges changes;
@@ -994,8 +1092,12 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
     if (track == QLatin1String("overlay")) {
         const QString id = ref.value(QStringLiteral("id")).toString();
         SceneOverlay overlay;
+        // La superposition connue : pour préparer, telle que PREVIEW la montre ; pour le direct, telle qu'elle est à
+        // l'antenne (sinon telle que préparée, si elle n'y est pas encore).
         const Scene live = liveScene();
-        const SceneOverlay *known = live.overlay(id);
+        const Scene preview = Scenes::composed(live, m_prepared);
+        const SceneOverlay *first = forPreview ? preview.overlay(id) : live.overlay(id);
+        const SceneOverlay *known = first ? first : (forPreview ? live.overlay(id) : preview.overlay(id));
         if (!ref.contains(QStringLiteral("kind")) && known) {
             overlay = *known;
             overlay.on = ref.value(QStringLiteral("on"), !known->on).toBool();
@@ -1008,6 +1110,8 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
                 overlay.kind = QStringLiteral("ticker");
             if (overlay.kind.isEmpty() && id == Scenes::kBandId)
                 overlay.kind = QStringLiteral("band");
+            if (overlay.kind.isEmpty() && id == Scenes::kPipId)
+                overlay.kind = QStringLiteral("pip");
             overlay.on = ref.value(QStringLiteral("on"), true).toBool();
             overlay.params = QJsonObject::fromVariantMap(ref.value(QStringLiteral("params")).toMap());
         }
@@ -1028,6 +1132,29 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
                 return std::nullopt;
             }
             overlay.id = Scenes::kBandId;
+            overlay = Scenes::normalized(overlay);
+            changes.overlays.append(overlay);
+            return changes;
+        }
+        if (overlay.kind == QLatin1String("pip")) {
+            // Une image ou une vidéo de la bibliothèque (« mediaId », ou « source » { kind: media, mediaId }).
+            const QString shortcut = overlay.params.value(QStringLiteral("mediaId")).toString();
+            if (!shortcut.isEmpty()) {
+                overlay.params.insert(QStringLiteral("source"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("media") },
+                                                                              { QStringLiteral("mediaId"), shortcut } });
+                overlay.params.remove(QStringLiteral("mediaId"));
+            }
+            const QJsonObject source = overlay.params.value(QStringLiteral("source")).toObject();
+            if (source.value(QStringLiteral("kind")).toString() == QLatin1String("camera")) {
+                *why = tr("Aucune caméra n'est encore gérée par Lyne : rien n'est envoyé.");
+                return std::nullopt;
+            }
+            const QString refusal = pipRefusal(source.value(QStringLiteral("mediaId")).toString());
+            if (!refusal.isEmpty()) {
+                *why = refusal;
+                return std::nullopt;
+            }
+            overlay.id = Scenes::kPipId;
             overlay = Scenes::normalized(overlay);
             changes.overlays.append(overlay);
             return changes;
@@ -1055,7 +1182,7 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
 bool LiveSession::sendToPreview(const QVariantMap &ref)
 {
     QString why;
-    const std::optional<SceneChanges> changes = changesFromRef(ref, &why);
+    const std::optional<SceneChanges> changes = changesFromRef(ref, &why, true);
     if (!changes) {
         logWarning(kCategory, why);
         return false;
@@ -1072,7 +1199,7 @@ bool LiveSession::sendToPreview(const QVariantMap &ref)
 bool LiveSession::sendDirectToLive(const QVariantMap &ref)
 {
     QString why;
-    const std::optional<SceneChanges> changes = changesFromRef(ref, &why);
+    const std::optional<SceneChanges> changes = changesFromRef(ref, &why, false);
     if (!changes) {
         logWarning(kCategory, why);
         return false;
@@ -1125,6 +1252,8 @@ bool LiveSession::clearLayer(const QString &layer)
         clearAnnouncements();
     } else if (layer == Scenes::kBandId) {
         hideBand();
+    } else if (layer == Scenes::kPipId) {
+        hidePip();
     } else {
         logWarning(kCategory, tr("Calque inconnu : « %1 ».").arg(layer));
         return false;
@@ -1156,7 +1285,15 @@ bool LiveSession::applyToLive(const Scene &target)
     if (target.mediaCleared != m_mix.background.cleared)
         setMediaCleared(target.mediaCleared);
     for (const SceneOverlay &overlay : target.overlays) {
-        if (overlay.kind == QLatin1String("band")) {
+        if (overlay.kind == QLatin1String("pip")) {
+            const QJsonObject rect = overlay.params.value(QStringLiteral("rect")).toObject();
+            setPipRect(rect.value(QStringLiteral("x")).toDouble(m_mix.pip.x), rect.value(QStringLiteral("y")).toDouble(m_mix.pip.y),
+                       rect.value(QStringLiteral("w")).toDouble(m_mix.pip.w), rect.value(QStringLiteral("h")).toDouble(m_mix.pip.h));
+            if (overlay.on)
+                showPip(overlay.params.value(QStringLiteral("source")).toObject().value(QStringLiteral("mediaId")).toString());
+            else
+                hidePip();
+        } else if (overlay.kind == QLatin1String("band")) {
             SceneBase source;
             source.kind = SceneBase::Kind::Slide;
             source.itemId = overlay.params.value(QStringLiteral("itemId")).toString();
@@ -1270,6 +1407,13 @@ bool LiveSession::setChannelShown(const QString &channel, bool shown)
         return shown ? startAnnouncements() : (clearAnnouncements(), true);
     else if (channel == QLatin1String("ticker"))
         return setTickerShown(shown);
+    else if (channel == QLatin1String("pip")) {
+        if (!shown) {
+            hidePip();
+            return true;
+        }
+        return showPip(m_mix.pip.mediaId);
+    }
     else if (channel == QLatin1String("band")) {
         if (!shown) {
             hideBand();

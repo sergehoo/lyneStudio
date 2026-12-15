@@ -18,6 +18,7 @@
 #include "content/BuiltinThemes.h"
 #include "core/MainThreadWatchdog.h"
 #include "core/SceneClock.h"
+#include "media/SourcePool.h"
 #include "outputs/FrameClock.h"
 #include "outputs/NativeWindowTools.h"
 #include "outputs/OutputController.h"
@@ -342,6 +343,7 @@ void SelfTest::run()
     stepPinnedBackground();
     stepTicker();
     stepBand();
+    stepPip();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -1898,6 +1900,135 @@ void SelfTest::stepBand()
     // Le bandeau assombrit le bas (fond à 80 %) et y pose du texte clair ; au-dessus, la base reste visible.
     record(name, shown && baseKept && layerVisible && bandWith.brightest > 200 && bandWith.darkest < 70 && topWith.mean > 30
                      && bandWith.mean < bandWithout.mean - 10, details);
+}
+
+// --- Régie à deux pistes (R5) : incrustation sous le texte, deux vidéos à la fois ------------------------------
+
+void SelfTest::stepPip()
+{
+    const QString name = QStringLiteral("Incrustation sur la vraie sortie : posée sur les lignes d'un chant, elle passe dessous (le texte "
+                                        "reste lisible par-dessus) ; deux vidéos à la fois (base et incrustation, chacune son lecteur) "
+                                        "gardent la cadence de la sortie, et l'incrustation défile");
+    QQuickWindow *output = audienceWindow();
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    if (!output || song < 0 || !m_ctx.sources) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de chant dans le service d'essai"));
+        return;
+    }
+    QJsonObject details;
+    QJsonObject scratch;
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+
+    // 1. Sur le texte : une image rouge unie au milieu de la diapositive du chant, là où sont ses lignes.
+    const QString redPath = QDir(m_options.outputDir).filePath(QStringLiteral("incrustation-rouge.png"));
+    QImage red(320, 180, QImage::Format_RGB32);
+    red.fill(QColor(220, 0, 0));
+    red.save(redPath);
+    MediaAsset redAsset;
+    redAsset.name = QStringLiteral("Rouge d'essai (incrustation)");
+    redAsset.kind = QStringLiteral("image");
+    redAsset.path = redPath;
+    const bool saved = m_ctx.library->saveMedia(redAsset);
+    m_ctx.live->goTo(song, 0);
+    m_ctx.live->setPipRect(0.2, 0.25, 0.6, 0.5);
+    const bool shownImage = saved && m_ctx.live->showPip(redAsset.id);
+    pump(900);
+    const QImage over = capture(output, QStringLiteral("r5-incrustation-sous-le-texte.png"), &details);
+    int redCount = 0;
+    int whiteCount = 0;
+    int total = 0;
+    const QRect inside(int(over.width() * 0.22), int(over.height() * 0.27), int(over.width() * 0.56), int(over.height() * 0.46));
+    for (int y = inside.top(); !over.isNull() && y < inside.bottom(); y += 2) {
+        for (int x = inside.left(); x < inside.right(); x += 2) {
+            const QColor colour = over.pixelColor(x, y);
+            ++total;
+            if (colour.red() > 170 && colour.green() < 70 && colour.blue() < 70)
+                ++redCount;
+            if (colour.red() > 200 && colour.green() > 200 && colour.blue() > 200)
+                ++whiteCount;
+        }
+    }
+    const double redShare = total > 0 ? double(redCount) / total : 0;
+    const double whiteShare = total > 0 ? double(whiteCount) / total : 0;
+
+    // 2. Deux vidéos : la base (mire 1080p60, lecteur du programme, en boucle) et l'incrustation (mire H.264, son propre
+    // lecteur). La base à 60 images/s fait redessiner la sortie à chaque image : sa cadence se mesure.
+    const auto videoAsset = [this](const QString &file) {
+        for (const MediaAsset &asset : m_ctx.library->media()) {
+            if (asset.kind == QLatin1String("video") && asset.path.endsWith(file) && QFileInfo::exists(asset.path))
+                return asset.id;
+        }
+        QString id;
+        QString message;
+        return importMedia(sample(QStringLiteral("media/") + file), false, &id, &message) ? id : QString();
+    };
+    const QString baseVideo = videoAsset(QStringLiteral("lyne-mire-1080p60.mp4"));
+    const QString pipVideo = videoAsset(QStringLiteral("lyne-mire-h264-aac.mp4"));
+    QString addedId;
+    const int added = baseVideo.isEmpty() ? -1 : m_ctx.studio->addMedia(baseVideo);
+    if (added >= 0) {
+        addedId = m_ctx.document->service().items.at(added).id;
+        m_ctx.studio->setItemField(added, QStringLiteral("loop"), true);
+        m_ctx.live->goToItem(added);
+        waitUntil([this] { return m_ctx.media->framesDelivered() >= 30; }, 8000);
+    }
+    m_ctx.live->setPipRect(0.62, 0.06, 0.34, 0.34);
+    const bool shownVideo = !pipVideo.isEmpty() && m_ctx.live->showPip(pipVideo);
+    pump(1500);
+    const QUrl url(m_ctx.live->pipMap().value(QStringLiteral("source")).toString());
+    const int framesBefore = m_ctx.sources->framesOf(url);
+    FrameClock clock;
+    clock.attach(output);
+    clock.start(false);
+    const QImage first = capture(output, QString(), &scratch);
+    pump(3000);
+    const QImage second = capture(output, QStringLiteral("r5-deux-videos.png"), &details);
+    clock.stop();
+    const int framesAfter = m_ctx.sources->framesOf(url);
+    double change = 0;
+    int samples = 0;
+    const QRect pipArea(int(first.width() * 0.63), int(first.height() * 0.07), int(first.width() * 0.32), int(first.height() * 0.32));
+    for (int y = pipArea.top(); !first.isNull() && !second.isNull() && y < pipArea.bottom(); y += 3) {
+        for (int x = pipArea.left(); x < pipArea.right(); x += 3) {
+            change += qAbs(qGray(first.pixel(x, y)) - qGray(second.pixel(x, y)));
+            ++samples;
+        }
+    }
+    change = samples > 0 ? change / samples : 0;
+    const FrameClock::Stats stats = clock.stats();
+    details.insert(QStringLiteral("shownImage"), shownImage);
+    details.insert(QStringLiteral("redShare"), redShare);
+    details.insert(QStringLiteral("whiteShareOverPip"), whiteShare);
+    details.insert(QStringLiteral("shownVideo"), shownVideo);
+    details.insert(QStringLiteral("pipFramesIn3s"), framesAfter - framesBefore);
+    details.insert(QStringLiteral("pipChange"), change);
+    details.insert(QStringLiteral("activeSources"), m_ctx.sources->activeCount());
+    details.insert(QStringLiteral("pipUrl"), url.toString());
+    details.insert(QStringLiteral("pipFramesBefore"), framesBefore);
+    details.insert(QStringLiteral("pipSinks"), m_ctx.sources->sinksOf(url));
+    details.insert(QStringLiteral("pipError"), m_ctx.sources->errorOf(url));
+    QQuickItem *pipLayer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("pipLayer"));
+    details.insert(QStringLiteral("pipLayerUrl"), pipLayer ? pipLayer->property("videoUrl").toUrl().toString() : QStringLiteral("(absente)"));
+    details.insert(QStringLiteral("pipLayerShown"), pipLayer && pipLayer->property("shown").toBool());
+    details.insert(QStringLiteral("frames"), stats.toJson());
+
+    details.insert(QStringLiteral("baseVideoFrames"), m_ctx.media->framesDelivered());
+    m_ctx.live->hidePip();
+    m_ctx.live->setPipRect(0.64, 0.06, 0.3, 0.3);
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    const auto &items = m_ctx.document->service().items;
+    for (int i = 0; i < items.size(); ++i) {
+        if (!addedId.isEmpty() && items.at(i).id == addedId) {
+            m_ctx.studio->removeItem(i);
+            break;
+        }
+    }
+    pump(300);
+    // L'incrustation défile : sur la mire, seuls un trait et le minutage bougent (2,7 mesuré) ; une image figée donne 0.
+    record(name, shownImage && redShare > 0.3 && whiteShare > 0.003 && shownVideo && framesAfter - framesBefore > 30 && change > 1
+                     && stats.fps >= 45, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

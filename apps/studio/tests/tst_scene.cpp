@@ -323,6 +323,9 @@ private slots:
         mix.ticker.speed = 200;
         mix.black = true;
         mix.band = { true, QStringLiteral("jean-3"), 1 };
+        mix.pip.shown = true;
+        mix.pip.mediaId = QStringLiteral("video-2");
+        mix.pip = Mix::withPipRect(mix.pip, 0.9, 0.9, 0.3, 0.3);
         mix.unknown.insert(QStringLiteral("logo"), true);
         const Program old = Program::fromJson(mix.toJson());
         QCOMPARE(old.scene.base.kind, SceneBase::Kind::None);
@@ -336,6 +339,10 @@ private slots:
         QCOMPARE(band->params.value(QStringLiteral("messages")).toArray().size(), 1);
         QVERIFY(old.unknown.contains(QStringLiteral("logo")));
         QVERIFY(old.scene.overlay(Scenes::kBandId)->on);
+        const SceneOverlay *pipOverlay = old.scene.overlay(Scenes::kPipId);
+        QVERIFY(pipOverlay && pipOverlay->on);
+        QCOMPARE(pipOverlay->params.value(QStringLiteral("rect")).toObject().value(QStringLiteral("x")).toDouble(), 0.7);   // ramené dans l'image
+        QVERIFY(Scenes::stack(old.scene).indexOf(Layer { Scenes::kPipId, QStringLiteral("pip"), LayerClass::Picture }) >= 0);
         QCOMPARE(old.scene.overlay(Scenes::kBandId)->params.value(QStringLiteral("slide")).toInt(), 1);
         QCOMPARE(Scenes::stack(old.scene).last().id, Scenes::kAnnouncementsId);   // bandeau sous le défilant et les annonces
         // La base vient de la position enregistrée, à part.

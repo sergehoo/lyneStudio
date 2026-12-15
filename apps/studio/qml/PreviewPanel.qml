@@ -297,6 +297,7 @@ Panel {
                     pinnedBackground: Live.rehearsal ? ({}) : Live.pinnedBackground
                     ticker: Live.rehearsal ? ({}) : Live.ticker
                     band: Live.rehearsal ? ({}) : Live.bandSlide
+                    pip: Live.rehearsal ? ({}) : Live.pip
                     // En répétition, les sécurités du programme ne masquent pas ce qu'on répète.
                     black: !Live.rehearsal && Live.black
                     safety: !Live.rehearsal && Live.safety
@@ -405,6 +406,7 @@ Panel {
                     slide: Live.nextSlide
                     pinnedBackground: Live.pinnedBackground
                     band: Live.previewScene.bandSlide || ({})
+                    pip: Live.previewScene.pip || ({})
                     ticker: Live.previewScene.tickerShown === true ? Object.assign({}, Live.ticker, { shown: true }) : ({})
                     textCleared: Live.previewScene.textCleared === true
                     mediaCleared: Live.previewScene.mediaCleared === true

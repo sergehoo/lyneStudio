@@ -44,6 +44,7 @@ Item {
         pinnedBackground: Live.pinnedBackground
         ticker: Live.ticker
         band: Live.bandSlide
+        pip: Live.pip
         black: Live.black
         safety: Live.safety
         safetySlide: Live.safetySlide

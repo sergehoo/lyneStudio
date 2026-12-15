@@ -302,257 +302,288 @@ Item {
     // 0 fond et images du thème · 1 images et vidéos posées sur la diapositive · 2 cadres du thème et bandeau ·
     // 3 textes, formes, comptes à rebours · 4 zones libres du thème · 5 calques du thème posés sur le texte.
 
-    // --- Calques du thème, sous le texte -----------------------------------------------------
+    // --- Calques du thème, sous le texte : ses images, avec le fond (ses cadres sont avec le texte) -------------
     Repeater {
-        model: root.themeLayers.filter(l => !l.overText)
-        ThemeLayer { z: modelData.type === "image" ? 0 : 2 }
-    }
-
-    // --- Bandeau ------------------------------------------------------------------
-    Rectangle {
-        z: 2
-        visible: root.band.present === true
-        x: 0
-        y: (root.band.y || 0) * root.height
-        width: root.width
-        height: (root.band.height || 0) * root.height
-        color: root.band.color || "#000000"
-        opacity: root.band.opacity === undefined ? 1 : root.band.opacity
+        model: root.themeLayers.filter(l => !l.overText && l.type === "image")
+        ThemeLayer { }
     }
 
     // --- Objets ---------------------------------------------------------------------
-    Repeater {
-        model: root.objects
+    function isMediaObject(object) {
+        return object.type === "image" || object.type === "video"
+    }
+    component ObjectHolder: Item {
+        id: holder
 
-        Item {
-            id: holder
+        required property var modelData
+        z: modelData.type === "image" || modelData.type === "video" ? 1 : 3
 
-            required property var modelData
-            z: modelData.type === "image" || modelData.type === "video" ? 1 : 3
+        readonly property bool textual: modelData.type === "text" || modelData.type === "countdown"
+        readonly property var motion: modelData.motion || ({})
+        readonly property bool moves: motion.moves === true && root.motionClock >= 0
+        // L'objet repart-il ? (tenue écoulée, et une sortie est prévue)
+        readonly property bool leaving: moves && motion.holdMs > 0 && motion.out !== "none"
+                                        && root.motionClock >= motion.delayMs + motion.durationMs + motion.holdMs
+        readonly property string effect: !moves ? "none" : (leaving ? motion.out : motion["in"])
+        // 0 : pas encore là, ou reparti ; 1 : en place.
+        readonly property real reveal: {
+            if (!moves)
+                return 1
+            if (leaving)
+                return 1 - root.ease((root.motionClock - motion.delayMs - motion.durationMs - motion.holdMs) / motion.durationMs)
+            if (motion["in"] === "none")
+                return 1
+            return root.ease((root.motionClock - motion.delayMs) / motion.durationMs)
+        }
+        readonly property bool stepped: effect === "mask" || effect === "words" || effect === "lines" || effect === "none"
+        readonly property real baseOpacity: modelData.opacity === undefined ? 1 : modelData.opacity
 
-            readonly property bool textual: modelData.type === "text" || modelData.type === "countdown"
-            readonly property var motion: modelData.motion || ({})
-            readonly property bool moves: motion.moves === true && root.motionClock >= 0
-            // L'objet repart-il ? (tenue écoulée, et une sortie est prévue)
-            readonly property bool leaving: moves && motion.holdMs > 0 && motion.out !== "none"
-                                            && root.motionClock >= motion.delayMs + motion.durationMs + motion.holdMs
-            readonly property string effect: !moves ? "none" : (leaving ? motion.out : motion["in"])
-            // 0 : pas encore là, ou reparti ; 1 : en place.
-            readonly property real reveal: {
-                if (!moves)
-                    return 1
-                if (leaving)
-                    return 1 - root.ease((root.motionClock - motion.delayMs - motion.durationMs - motion.holdMs) / motion.durationMs)
-                if (motion["in"] === "none")
-                    return 1
-                return root.ease((root.motionClock - motion.delayMs) / motion.durationMs)
+        x: modelData.x * root.width
+        y: modelData.y * root.height
+        width: modelData.w * root.width
+        height: modelData.h * root.height
+        opacity: baseOpacity * (stepped ? (reveal > 0 ? 1 : 0) : reveal)
+        visible: !(textual && root.hideText)
+
+        transform: [
+            Translate {
+                x: holder.effect === "slide-left" ? (1 - holder.reveal) * 180
+                   : (holder.effect === "slide-right" ? -(1 - holder.reveal) * 180 : 0)
+                y: holder.effect === "rise" || holder.effect === "sink" ? (1 - holder.reveal) * 80 : 0
+            },
+            Scale {
+                origin.x: holder.width / 2
+                origin.y: holder.height / 2
+                xScale: holder.effect === "zoom" ? 0.86 + 0.14 * holder.reveal : 1
+                yScale: xScale
             }
-            readonly property bool stepped: effect === "mask" || effect === "words" || effect === "lines" || effect === "none"
-            readonly property real baseOpacity: modelData.opacity === undefined ? 1 : modelData.opacity
+        ]
 
-            x: modelData.x * root.width
-            y: modelData.y * root.height
-            width: modelData.w * root.width
-            height: modelData.h * root.height
-            opacity: baseOpacity * (stepped ? (reveal > 0 ? 1 : 0) : reveal)
-            visible: !(textual && root.hideText)
+        // Apparition masquée : le contenu se dévoile de gauche à droite, sans se déplacer.
+        Item {
+            width: holder.effect === "mask" ? holder.width * holder.reveal : holder.width
+            height: holder.height
+            clip: holder.effect === "mask"
 
-            transform: [
-                Translate {
-                    x: holder.effect === "slide-left" ? (1 - holder.reveal) * 180
-                       : (holder.effect === "slide-right" ? -(1 - holder.reveal) * 180 : 0)
-                    y: holder.effect === "rise" || holder.effect === "sink" ? (1 - holder.reveal) * 80 : 0
-                },
-                Scale {
-                    origin.x: holder.width / 2
-                    origin.y: holder.height / 2
-                    xScale: holder.effect === "zoom" ? 0.86 + 0.14 * holder.reveal : 1
-                    yScale: xScale
-                }
-            ]
-
-            // Apparition masquée : le contenu se dévoile de gauche à droite, sans se déplacer.
             Item {
-                width: holder.effect === "mask" ? holder.width * holder.reveal : holder.width
+                id: inner
+                width: holder.width
                 height: holder.height
-                clip: holder.effect === "mask"
 
-                Item {
-                    id: inner
-                    width: holder.width
-                    height: holder.height
+                Rectangle {
+                    anchors.fill: parent
+                    visible: holder.modelData.type === "shape"
+                    color: holder.modelData.color || "#000000"
+                    radius: holder.modelData.radius || 0
+                }
 
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: holder.modelData.type === "shape"
-                        color: holder.modelData.color || "#000000"
-                        radius: holder.modelData.radius || 0
-                    }
+                // Image ou vidéo posée : le même cadre de média que les fonds (mode, cadrage, zoom).
+                // Une vidéo joue à l'antenne ; ailleurs, son image fixe et sa durée.
+                MediaFrame {
+                    id: objectMedia
+                    readonly property bool isMedia: holder.modelData.type === "image" || holder.modelData.type === "video"
+                    readonly property bool playsHere: holder.modelData.type === "video" && root.showVideo && !holder.modelData.missing
+                    anchors.fill: parent
+                    visible: isMedia && !root.hideMedia && !holder.modelData.missing
+                    kind: holder.modelData.type === "video" ? "video" : "image"
+                    source: isMedia ? (holder.modelData.source || "") : ""
+                    fit: holder.modelData.fit || "contain"
+                    focusX: holder.modelData.focusX === undefined ? 0.5 : holder.modelData.focusX
+                    focusY: holder.modelData.focusY === undefined ? 0.5 : holder.modelData.focusY
+                    zoom: holder.modelData.zoom || 1
+                    live: playsHere
+                    poster: holder.modelData.type === "video" && root.operatorView
+                    intrinsicSize: Qt.size(holder.modelData.mediaWidth || 0, holder.modelData.mediaHeight || 0)
+                }
 
-                    // Image ou vidéo posée : le même cadre de média que les fonds (mode, cadrage, zoom).
-                    // Une vidéo joue à l'antenne ; ailleurs, son image fixe et sa durée.
-                    MediaFrame {
-                        id: objectMedia
-                        readonly property bool isMedia: holder.modelData.type === "image" || holder.modelData.type === "video"
-                        readonly property bool playsHere: holder.modelData.type === "video" && root.showVideo && !holder.modelData.missing
-                        anchors.fill: parent
-                        visible: isMedia && !root.hideMedia && !holder.modelData.missing
-                        kind: holder.modelData.type === "video" ? "video" : "image"
-                        source: isMedia ? (holder.modelData.source || "") : ""
-                        fit: holder.modelData.fit || "contain"
-                        focusX: holder.modelData.focusX === undefined ? 0.5 : holder.modelData.focusX
-                        focusY: holder.modelData.focusY === undefined ? 0.5 : holder.modelData.focusY
-                        zoom: holder.modelData.zoom || 1
-                        live: playsHere
-                        poster: holder.modelData.type === "video" && root.operatorView
-                        intrinsicSize: Qt.size(holder.modelData.mediaWidth || 0, holder.modelData.mediaHeight || 0)
-                    }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView
+                             && (!objectMedia.posterShown || holder.modelData.missing === true) && !root.hideMedia
+                    color: "#1d222b"
+                    border.width: 3
+                    border.color: holder.modelData.missing ? "#ff5d5d" : "#55ffffff"
+                }
 
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView
-                                 && (!objectMedia.posterShown || holder.modelData.missing === true) && !root.hideMedia
-                        color: "#1d222b"
-                        border.width: 3
-                        border.color: holder.modelData.missing ? "#ff5d5d" : "#55ffffff"
-                    }
-
-                    Rectangle {
-                        visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView && !root.hideMedia
-                        x: 24
-                        y: parent.height - height - 24
-                        width: objectTag.implicitWidth + 44
-                        height: objectTag.implicitHeight + 24
-                        radius: 14
-                        color: "#d90e1013"
-
-                        Text {
-                            id: objectTag
-                            anchors.centerIn: parent
-                            readonly property int seconds: Math.round((holder.modelData.durationMs || 0) / 1000)
-                            text: holder.modelData.missing ? qsTr("Vidéo introuvable : %1").arg(holder.modelData.mediaName || "")
-                                                           : qsTr("Vidéo") + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":"
-                                                                               + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
-                            color: holder.modelData.missing ? "#ff8a8a" : "#eceef2"
-                            font.pixelSize: 48
-                            font.weight: Font.DemiBold
-                        }
-                    }
-
-                    // Fond de lisibilité : un aplat sombre juste derrière le texte, à ses dimensions.
-                    Rectangle {
-                        readonly property real pad: holder.modelData.scrimPadding || 0
-                        visible: holder.textual && (holder.modelData.scrimOpacity || 0) > 0 && label.contentWidth > 0
-                        x: (label.horizontalAlignment === Text.AlignLeft ? 0
-                            : (label.horizontalAlignment === Text.AlignRight ? inner.width - label.contentWidth
-                                                                             : (inner.width - label.contentWidth) / 2)) - pad
-                        y: (label.verticalAlignment === Text.AlignTop ? 0
-                            : (label.verticalAlignment === Text.AlignBottom ? inner.height - label.contentHeight
-                                                                            : (inner.height - label.contentHeight) / 2)) - pad * 0.5
-                        width: label.contentWidth + 2 * pad
-                        height: label.contentHeight + pad
-                        radius: 14
-                        color: holder.modelData.scrimColor || "#000000"
-                        opacity: holder.modelData.scrimOpacity || 0
-                    }
-
-                    // Contour : le même texte, décalé tout autour, sous le texte lui-même.
-                    Repeater {
-                        model: holder.textual && (holder.modelData.outlineWidth || 0) > 0 ? 8 : 0
-
-                        Text {
-                            required property int index
-                            readonly property real spread: holder.modelData.outlineWidth || 0
-                            x: Math.cos(index * Math.PI / 4) * spread
-                            y: Math.sin(index * Math.PI / 4) * spread
-                            width: inner.width
-                            height: inner.height
-                            // Le contour ne reprend pas les couleurs des morceaux : il garde la sienne.
-                            text: label.rich ? holder.modelData.richOutline : label.text
-                            textFormat: label.textFormat
-                            color: holder.modelData.outlineColor || "#000000"
-                            font: label.font
-                            horizontalAlignment: label.horizontalAlignment
-                            verticalAlignment: label.verticalAlignment
-                            wrapMode: label.wrapMode
-                            lineHeight: label.lineHeight
-                            fontSizeMode: Text.FixedSize
-                        }
-                    }
+                Rectangle {
+                    visible: holder.modelData.type === "video" && !objectMedia.playsHere && root.operatorView && !root.hideMedia
+                    x: 24
+                    y: parent.height - height - 24
+                    width: objectTag.implicitWidth + 44
+                    height: objectTag.implicitHeight + 24
+                    radius: 14
+                    color: "#d90e1013"
 
                     Text {
-                        id: label
-                        anchors.fill: parent
-                        visible: holder.textual
-                        readonly property string plain: holder.modelData.type === "countdown" ? root.countdownText(holder.modelData.seconds || 0)
-                                                                                           : (holder.modelData.text || "")
-                        readonly property bool revealing: holder.effect === "words" || holder.effect === "lines"
-                        // Une partie du texte mise en forme : texte stylé ; le style de base reste neutre, chaque
-                        // morceau porte le sien (gras, italique, souligné, couleur).
-                        readonly property bool rich: !revealing && (holder.modelData.richText || "").length > 0
-                        textFormat: revealing || rich ? Text.StyledText : Text.PlainText
-                        text: revealing ? root.revealedText(plain, holder.effect, holder.reveal) : (rich ? holder.modelData.richText : plain)
-                        color: holder.modelData.color || "#ffffff"
-                        font.family: holder.modelData.font && holder.modelData.font.length > 0 ? holder.modelData.font
-                                                                                              : Qt.application.font.family
-                        font.pixelSize: Math.max(8, holder.modelData.size || 72)
-                        font.weight: rich ? holder.modelData.richWeight : (holder.modelData.weight || 600)
-                        font.capitalization: holder.modelData.uppercase === true ? Font.AllUppercase : Font.MixedCase
-                        font.italic: !rich && holder.modelData.italic === true
-                        font.underline: !rich && holder.modelData.underline === true
-                        font.letterSpacing: holder.modelData.letterSpacing || 0
-                        horizontalAlignment: root.alignment(holder.modelData.align)
-                        verticalAlignment: root.verticalAlignment(holder.modelData.valign)
-                        wrapMode: Text.WordWrap
-                        lineHeight: holder.modelData.lineHeight || 1.2
-                        // Un texte trop long rétrécit pour tenir dans sa zone au lieu de déborder.
-                        fontSizeMode: Text.Fit
-                        minimumPixelSize: 18
-                        style: holder.modelData.shadow ? Text.Raised : Text.Normal
-                        styleColor: "#99000000"
+                        id: objectTag
+                        anchors.centerIn: parent
+                        readonly property int seconds: Math.round((holder.modelData.durationMs || 0) / 1000)
+                        text: holder.modelData.missing ? qsTr("Vidéo introuvable : %1").arg(holder.modelData.mediaName || "")
+                                                       : qsTr("Vidéo") + (seconds > 0 ? " · " + Math.floor(seconds / 60) + ":"
+                                                                           + (seconds % 60 < 10 ? "0" : "") + (seconds % 60) : "")
+                        color: holder.modelData.missing ? "#ff8a8a" : "#eceef2"
+                        font.pixelSize: 48
+                        font.weight: Font.DemiBold
                     }
                 }
+
+                // Fond de lisibilité : un aplat sombre juste derrière le texte, à ses dimensions.
+                Rectangle {
+                    readonly property real pad: holder.modelData.scrimPadding || 0
+                    visible: holder.textual && (holder.modelData.scrimOpacity || 0) > 0 && label.contentWidth > 0
+                    x: (label.horizontalAlignment === Text.AlignLeft ? 0
+                        : (label.horizontalAlignment === Text.AlignRight ? inner.width - label.contentWidth
+                                                                         : (inner.width - label.contentWidth) / 2)) - pad
+                    y: (label.verticalAlignment === Text.AlignTop ? 0
+                        : (label.verticalAlignment === Text.AlignBottom ? inner.height - label.contentHeight
+                                                                        : (inner.height - label.contentHeight) / 2)) - pad * 0.5
+                    width: label.contentWidth + 2 * pad
+                    height: label.contentHeight + pad
+                    radius: 14
+                    color: holder.modelData.scrimColor || "#000000"
+                    opacity: holder.modelData.scrimOpacity || 0
+                }
+
+                // Contour : le même texte, décalé tout autour, sous le texte lui-même.
+                Repeater {
+                    model: holder.textual && (holder.modelData.outlineWidth || 0) > 0 ? 8 : 0
+
+                    Text {
+                        required property int index
+                        readonly property real spread: holder.modelData.outlineWidth || 0
+                        x: Math.cos(index * Math.PI / 4) * spread
+                        y: Math.sin(index * Math.PI / 4) * spread
+                        width: inner.width
+                        height: inner.height
+                        // Le contour ne reprend pas les couleurs des morceaux : il garde la sienne.
+                        text: label.rich ? holder.modelData.richOutline : label.text
+                        textFormat: label.textFormat
+                        color: holder.modelData.outlineColor || "#000000"
+                        font: label.font
+                        horizontalAlignment: label.horizontalAlignment
+                        verticalAlignment: label.verticalAlignment
+                        wrapMode: label.wrapMode
+                        lineHeight: label.lineHeight
+                        fontSizeMode: Text.FixedSize
+                    }
+                }
+
+                Text {
+                    id: label
+                    anchors.fill: parent
+                    visible: holder.textual
+                    readonly property string plain: holder.modelData.type === "countdown" ? root.countdownText(holder.modelData.seconds || 0)
+                                                                                       : (holder.modelData.text || "")
+                    readonly property bool revealing: holder.effect === "words" || holder.effect === "lines"
+                    // Une partie du texte mise en forme : texte stylé ; le style de base reste neutre, chaque
+                    // morceau porte le sien (gras, italique, souligné, couleur).
+                    readonly property bool rich: !revealing && (holder.modelData.richText || "").length > 0
+                    textFormat: revealing || rich ? Text.StyledText : Text.PlainText
+                    text: revealing ? root.revealedText(plain, holder.effect, holder.reveal) : (rich ? holder.modelData.richText : plain)
+                    color: holder.modelData.color || "#ffffff"
+                    font.family: holder.modelData.font && holder.modelData.font.length > 0 ? holder.modelData.font
+                                                                                          : Qt.application.font.family
+                    font.pixelSize: Math.max(8, holder.modelData.size || 72)
+                    font.weight: rich ? holder.modelData.richWeight : (holder.modelData.weight || 600)
+                    font.capitalization: holder.modelData.uppercase === true ? Font.AllUppercase : Font.MixedCase
+                    font.italic: !rich && holder.modelData.italic === true
+                    font.underline: !rich && holder.modelData.underline === true
+                    font.letterSpacing: holder.modelData.letterSpacing || 0
+                    horizontalAlignment: root.alignment(holder.modelData.align)
+                    verticalAlignment: root.verticalAlignment(holder.modelData.valign)
+                    wrapMode: Text.WordWrap
+                    lineHeight: holder.modelData.lineHeight || 1.2
+                    // Un texte trop long rétrécit pour tenir dans sa zone au lieu de déborder.
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: 18
+                    style: holder.modelData.shadow ? Text.Raised : Text.Normal
+                    styleColor: "#99000000"
+                }
             }
+        }
+    }
+
+    // Images et vidéos posées sur la diapositive : avec le fond, sous tout texte.
+    Repeater {
+        model: root.objects.filter(object => root.isMediaObject(object))
+        ObjectHolder { }
+    }
+
+    // --- Le texte et son habillage, au-dessus de tout média -------------------------------------------
+    // Cadres du thème, bandeau, textes, zones libres, calques posés sur le texte. Une vue qui glisse des incrustations
+    // (PiP) entre le fond et le texte donne un hôte placé au-dessus d'elles (textParent) : le groupe y est dessiné,
+    // sans seconde diapositive ; sinon il reste ici, au-dessus du fond.
+    property Item textParent: null
+    Item {
+        id: textGroup
+        objectName: "slideText"
+        parent: root.textParent ? root.textParent : root
+        x: 0
+        y: 0
+        width: root.width
+        height: root.height
+        z: 2
+
+        Repeater {
+            model: root.themeLayers.filter(l => !l.overText && l.type !== "image")
+            ThemeLayer { z: 2 }
+        }
+
+        // --- Bandeau ------------------------------------------------------------------
+        Rectangle {
+            z: 2
+            visible: root.band.present === true
+            x: 0
+            y: (root.band.y || 0) * root.height
+            width: root.width
+            height: (root.band.height || 0) * root.height
+            color: root.band.color || "#000000"
+            opacity: root.band.opacity === undefined ? 1 : root.band.opacity
+        }
+
+        Repeater {
+            model: root.objects.filter(object => !root.isMediaObject(object))
+            ObjectHolder { }
+        }
+
+        // --- Zones libres du thème (référence, date, texte fixe) : du texte, effacé avec le texte ----------------
+        Repeater {
+            model: root.themeTexts
+            Text {
+                required property var modelData
+                z: 4
+                objectName: "themeText-" + modelData.id
+                visible: !root.hideText
+                x: modelData.x * root.width
+                y: modelData.y * root.height
+                width: modelData.w * root.width
+                height: modelData.h * root.height
+                opacity: modelData.opacity
+                text: modelData.text
+                textFormat: Text.PlainText
+                color: modelData.color
+                font.family: modelData.font && modelData.font.length > 0 ? modelData.font : Qt.application.font.family
+                font.pixelSize: Math.max(6, modelData.size * root.width / 1920)
+                font.weight: modelData.weight
+                font.capitalization: modelData.uppercase ? Font.AllUppercase : Font.MixedCase
+                font.letterSpacing: modelData.letterSpacing * root.width / 1920
+                horizontalAlignment: root.alignment(modelData.align)
+                verticalAlignment: root.verticalAlignment(modelData.valign)
+                wrapMode: Text.WordWrap
+                elide: Text.ElideRight
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 6
+            }
+        }
+
+        // --- Calques du thème, au-dessus du texte (logo, cadre posé sur le texte) -----------------------
+        Repeater {
+            model: root.themeLayers.filter(l => l.overText)
+            ThemeLayer { z: 5 }
         }
     }
 
     Component.onCompleted: play()
-
-    // --- Zones libres du thème (référence, date, texte fixe) : du texte, effacé avec le texte ----------------
-    Repeater {
-        model: root.themeTexts
-        Text {
-            required property var modelData
-            z: 4
-            objectName: "themeText-" + modelData.id
-            visible: !root.hideText
-            x: modelData.x * root.width
-            y: modelData.y * root.height
-            width: modelData.w * root.width
-            height: modelData.h * root.height
-            opacity: modelData.opacity
-            text: modelData.text
-            textFormat: Text.PlainText
-            color: modelData.color
-            font.family: modelData.font && modelData.font.length > 0 ? modelData.font : Qt.application.font.family
-            font.pixelSize: Math.max(6, modelData.size * root.width / 1920)
-            font.weight: modelData.weight
-            font.capitalization: modelData.uppercase ? Font.AllUppercase : Font.MixedCase
-            font.letterSpacing: modelData.letterSpacing * root.width / 1920
-            horizontalAlignment: root.alignment(modelData.align)
-            verticalAlignment: root.verticalAlignment(modelData.valign)
-            wrapMode: Text.WordWrap
-            elide: Text.ElideRight
-            fontSizeMode: Text.Fit
-            minimumPixelSize: 6
-        }
-    }
-
-    // --- Calques du thème, au-dessus du texte (logo, cadre posé sur le texte) -----------------------
-    Repeater {
-        model: root.themeLayers.filter(l => l.overText)
-        ThemeLayer { z: 5 }
-    }
 
     Component.onDestruction: {
         if (player.running && root.reportsFrames)

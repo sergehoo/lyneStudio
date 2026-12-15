@@ -92,7 +92,9 @@ set(LYNE_CORE_SOURCES
     src/media/MediaCapabilities.h
     src/media/MediaCapabilities.cpp
     src/media/MediaProbe.h
+    src/media/SourcePool.h
     src/media/MediaProbe.cpp
+    src/media/SourcePool.cpp
     src/media/MediaEngine.h
     src/media/MediaEngine.cpp
     src/media/MediaLab.h
@@ -247,6 +249,7 @@ set(LYNE_QML_FILES
     qml/MediaFrame.qml
     qml/MediaFraming.qml
     qml/PresentationImportDialog.qml
+    qml/PipLayer.qml
     qml/ProgramBadge.qml
     qml/RegiePanel.qml
     qml/RundownPanel.qml

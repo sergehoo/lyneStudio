@@ -39,6 +39,8 @@ Item {
     property var band: ({})
     readonly property bool banded: (band.id || "").length > 0
     property var lastBand: ({})
+    // Incrustation (PiP) : entre le fond de la base et son texte.
+    property var pip: ({})
     onBandChanged: if (root.banded) root.lastBand = root.band
     readonly property bool pinned: (pinnedBackground.kind || "").length > 0
     onPinnedChanged: show()
@@ -110,6 +112,7 @@ Item {
         // La diapositive qui s'efface pendant un fondu : immobile, sans vidéo.
         SlideLayer {
             id: back
+            textParent: backText
             visible: opacity > 0
             opacity: 0
             hideText: root.textCleared
@@ -118,6 +121,7 @@ Item {
 
         SlideLayer {
             id: front
+            textParent: frontText
             hideText: root.textCleared
             hideMedia: root.mediaCleared
             showVideo: root.showVideo
@@ -151,6 +155,26 @@ Item {
                 back.opacity = 0
                 back.slide = ({})
             }
+        }
+
+        // Incrustation, puis le texte de la base par-dessus (dessiné ici par ses diapositives, voir SlideLayer.textParent) :
+        // aucun média ne passe au-dessus d'un texte.
+        PipLayer {
+            objectName: "pipLayer"
+            pip: root.pip
+        }
+        Item {
+            id: backText
+            width: 1920
+            height: 1080
+            opacity: back.opacity
+            visible: back.visible
+        }
+        Item {
+            id: frontText
+            width: 1920
+            height: 1080
+            opacity: front.opacity
         }
 
         SlideLayer {

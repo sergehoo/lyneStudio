@@ -80,6 +80,10 @@ class LiveSession : public QObject
     Q_PROPERTY(QString bandLabel READ bandLabel NOTIFY changed)
     // Le dernier bandeau montré (à l'antenne ou non) : ce que la Piste 2 rallume.
     Q_PROPERTY(QString bandSourceLabel READ bandSourceLabel NOTIFY changed)
+    // Incrustation (PiP) à l'antenne : { id, mediaId, kind, source, name, x, y, w, h } (vide si retirée) ; le nom du
+    // dernier média incrusté, à l'antenne ou non.
+    Q_PROPERTY(QVariantMap pip READ pipMap NOTIFY changed)
+    Q_PROPERTY(QString pipSourceLabel READ pipSourceLabel NOTIFY changed)
     Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
     Q_PROPERTY(QVariantMap previewScene READ previewSceneMap NOTIFY changed)
     Q_PROPERTY(bool previewPrepared READ isPreviewPrepared NOTIFY changed)
@@ -208,6 +212,15 @@ public:
     // Montre une diapositive du déroulé en bandeau (refusé pour une section ou une diapositive absente) ; la base,
     // le déroulé et la position ne bougent pas.
     Q_INVOKABLE bool showBand(int item, int slide);
+    QVariantMap pipMap() const;
+    QString pipSourceLabel() const;
+    // Incruste une image ou une vidéo de la bibliothèque (refusé : média absent, son seul, fichier introuvable) ; la
+    // base et le texte ne bougent pas. Le cadre est une fraction de l'image, ramenée dedans.
+    Q_INVOKABLE bool showPip(const QString &mediaId);
+    Q_INVOKABLE void hidePip();
+    Q_INVOKABLE bool setPipRect(double x, double y, double w, double h);
+    // Les médias incrustables : { id, name, kind }, images et vidéos présentes.
+    Q_INVOKABLE QVariantList pipChoices() const;
     Q_INVOKABLE void hideBand();
 
     Scene liveScene() const;
@@ -279,10 +292,14 @@ private:
     Position nextPosition() const;
     Position upcomingPosition() const;         // ce que montre PREVIEW : la base préparée, sinon la suivante
     Position positionOfBase(const SceneBase &base) const;
-    std::optional<SceneChanges> changesFromRef(const QVariantMap &ref, QString *why) const;
+    // forPreview : une superposition nommée seulement par son identifiant est reprise telle que PREVIEW la montre
+    // (préparation comprise) ; sinon telle qu'elle est à l'antenne.
+    std::optional<SceneChanges> changesFromRef(const QVariantMap &ref, QString *why, bool forPreview) const;
     bool applyToLive(const Scene &target);
     void applyTickerOverlay(const SceneOverlay &overlay);
     QVariantMap sceneMap(const Scene &scene) const;
+    QVariantMap pipDescription(const QString &mediaId, const QJsonObject &rect) const;
+    QString pipRefusal(const QString &mediaId) const;
     Position previousPosition() const;
     bool movePointer(const Position &position);
     void applyProgram(const Position &position);
