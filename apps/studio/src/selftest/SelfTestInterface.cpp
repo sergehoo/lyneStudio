@@ -248,9 +248,13 @@ bool SelfTest::uiClick(QQuickItem *item, int times)
         if (!parent->inherits("QQuickFlickable"))
             continue;
         QQuickItem *content = parent->property("contentItem").value<QQuickItem *>();
+        const QPointF centre = item->mapToItem(content ? content : parent, QPointF(item->width() / 2, item->height() / 2));
         const double maxY = qMax(0.0, parent->property("contentHeight").toDouble() - parent->height());
-        const double y = item->mapToItem(content ? content : parent, QPointF(0, item->height() / 2)).y();
-        parent->setProperty("contentY", qBound(0.0, y - parent->height() / 2, maxY));
+        if (maxY > 0)
+            parent->setProperty("contentY", qBound(0.0, centre.y() - parent->height() / 2, maxY));
+        const double maxX = qMax(0.0, parent->property("contentWidth").toDouble() - parent->width());
+        if (maxX > 0)
+            parent->setProperty("contentX", qBound(0.0, centre.x() - parent->width() / 2, maxX));
         settle(150);
         if (onScreen(item, m_ctx.mainWindow))
             break;
@@ -1881,6 +1885,77 @@ void SelfTest::stepInterface()
     }
     end(QStringLiteral("Interface : bande défilante — réglages ouverts, « Afficher » expliqué sans message, messages tapés, affichée, "
                        "vitesse et place à la souris, « Défilant ✕ » dans la barre pendant le passage, retirée"));
+
+    // --- Régie à deux pistes : PREVIEW et LIVE en haut, Piste 2 et Piste 1 à la souris -----------------------------
+    begin();
+    {
+        const int song = itemIndexOfKind(QStringLiteral("song"));
+        const int liveItemBefore = live->liveItem();
+        const int liveSlideBefore = live->liveSlide();
+        const auto disabledWithReason = [&](const char *name) {
+            QQuickItem *item = uiItem(QString::fromLatin1(name));
+            return item && !item->isEnabled() && !item->property("disabledReason").toString().isEmpty();
+        };
+        check(QStringLiteral("onglet Régie"), uiClick(uiItem(QStringLiteral("workspace-regie")))
+                                              && (settle(500), uiItem(QStringLiteral("regiePanel"))->isVisible()));
+        QQuickItem *monitors = uiItem(QStringLiteral("monitorsPanel"));
+        QQuickItem *regie = uiItem(QStringLiteral("regiePanel"));
+        check(QStringLiteral("moniteurs PREVIEW et LIVE au-dessus des pistes"),
+              monitors && regie && monitors->mapToScene(QPointF(0, 0)).y() < regie->mapToScene(QPointF(0, 0)).y());
+        check(QStringLiteral("le moniteur de préparation s'appelle PREVIEW"), uiShowsText(QStringLiteral("PREVIEW")));
+        check(QStringLiteral("« Clic = direct » éteint au départ"), !uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());
+        check(QStringLiteral("PiP grisée, avec sa raison"), disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip"));
+        // Piste 1 : « Aperçu » prépare sans toucher l'antenne ; un clic sur une vignette choisit la diapositive préparée.
+        check(QStringLiteral("Piste 1 : « Aperçu » sur le chant, l'antenne ne bouge pas"),
+              song >= 0 && uiClick(uiItem(QStringLiteral("regieItemPreview-%1").arg(song)))
+                  && (settle(400), live->previewScene().base.itemId == service.items.at(song).id) && live->liveItem() == liveItemBefore);
+        check(QStringLiteral("ses diapositives paraissent"), waitFor([&] { return uiItem(QStringLiteral("regieSlide-1")) != nullptr; }, 2000));
+        check(QStringLiteral("clic sur la 2e diapositive : préparée"), uiClick(uiItem(QStringLiteral("regieSlide-1")))
+                                                                       && (settle(400), live->previewScene().base.slide == 1)
+                                                                       && live->liveItem() == liveItemBefore);
+        check(QStringLiteral("transition « Cut »"), uiClick(uiItem(QStringLiteral("regieTransition-cut"))) && live->takeTransition() == QLatin1String("cut"));
+        // Piste 2 : la diapositive choisie en bandeau, préparée.
+        check(QStringLiteral("Piste 2 : « Diapositive choisie » prépare le bandeau"),
+              uiClick(uiItem(QStringLiteral("bandFromSelection"))) && (settle(400), live->previewScene().overlay(Scenes::kBandId) != nullptr)
+                  && live->previewScene().overlay(Scenes::kBandId)->on && live->bandItem() < 0);
+        settle(500);
+        capture(window, QStringLiteral("i49-regie-preparation.png"), &scratch);
+        clean(QStringLiteral("régie : préparation"), uiAudit());
+        check(QStringLiteral("« Prendre » : PREVIEW passe à l'antenne en Cut, bandeau compris"),
+              uiClick(uiItem(QStringLiteral("regieTake"))) && (settle(500), live->liveItem() == song && live->liveSlide() == 1)
+                  && live->bandItem() == song && live->programSlide().value(QStringLiteral("transition")).toMap().value(QStringLiteral("type")).toString() == QLatin1String("cut")
+                  && !live->isPreviewPrepared());
+        check(QStringLiteral("bandeau : « Direct » le retire, la base reste"), uiClick(uiItem(QStringLiteral("overlayLive-bandeau")))
+                                                                              && (settle(400), live->bandItem() < 0) && live->liveItem() == song);
+        // « Clic = direct » : la vignette part tout de suite, PREVIEW ne bouge pas.
+        check(QStringLiteral("« Clic = direct » allumé"), uiClick(uiItem(QStringLiteral("regieClickLive")))
+                                                          && uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());
+        check(QStringLiteral("clic sur la 1re diapositive : à l'antenne, rien de préparé"),
+              uiClick(uiItem(QStringLiteral("regieSlide-0"))) && (settle(500), live->liveSlide() == 0 && live->liveItem() == song)
+                  && !live->isPreviewPrepared());
+        check(QStringLiteral("« Vider la préparation » grisée et expliquée"), disabledWithReason("regieClearPreview"));
+        // Rien de coupé, à d'autres tailles de fenêtre.
+        for (const QSize wanted : { QSize(1280, 800), QSize(1920, 1080) }) {
+            uiResize(wanted.width(), wanted.height());
+            settle(400);
+            clean(QStringLiteral("régie, fenêtre %1 x %2").arg(window->width()).arg(window->height()), uiAudit());
+        }
+        uiResize(1470, 880);
+        settle(400);
+        capture(window, QStringLiteral("i50-regie.png"), &scratch);
+        // Remise en état pour la suite du parcours.
+        uiClick(uiItem(QStringLiteral("regieClickLive")));
+        uiClick(uiItem(QStringLiteral("regieTransition-slide")));
+        live->clearPreview();
+        if (liveItemBefore >= 0)
+            live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+        check(QStringLiteral("retour à la zone Édition, moniteurs dessous"),
+              uiClick(uiItem(QStringLiteral("workspace-edition"))) && (settle(400), uiItem(QStringLiteral("editionPanel"))->isVisible())
+                  && monitors->mapToScene(QPointF(0, 0)).y() > uiItem(QStringLiteral("editionPanel"))->mapToScene(QPointF(0, 0)).y()
+                  && live->takeTransition() == QLatin1String("slide"));
+    }
+    end(QStringLiteral("Interface : régie à deux pistes — moniteurs PREVIEW et LIVE en haut, Aperçu et Direct sur les deux pistes, "
+                       "bandeau de la diapositive choisie, Prendre en Cut, Clic = direct, rien de coupé à trois tailles"));
 
     // --- Fonds Lyne : galerie, ajout à la bibliothèque à la souris, pas de doublon -----------------------------------
     begin();

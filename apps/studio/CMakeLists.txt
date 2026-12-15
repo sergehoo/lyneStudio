@@ -248,6 +248,7 @@ set(LYNE_QML_FILES
     qml/MediaFraming.qml
     qml/PresentationImportDialog.qml
     qml/ProgramBadge.qml
+    qml/RegiePanel.qml
     qml/RundownPanel.qml
     qml/SceneEditor.qml
     qml/ScreenConfigDialog.qml

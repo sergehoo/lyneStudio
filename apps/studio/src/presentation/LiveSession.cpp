@@ -247,7 +247,8 @@ int LiveSession::liveSlide() const
 
 bool LiveSession::hasNext() const
 {
-    return upcomingPosition().isValid();
+    // Une préparation de la Piste 2 seule (bandeau, défilant) se prend aussi, même en fin de déroulé.
+    return upcomingPosition().isValid() || !m_prepared.isEmpty();
 }
 
 bool LiveSession::hasPrevious() const
@@ -343,7 +344,10 @@ QVariantMap LiveSession::currentSlide() const
 
 QVariantMap LiveSession::nextSlide() const
 {
-    return resolveAt(upcomingPosition());
+    const Position upcoming = upcomingPosition();
+    if (!upcoming.isValid() && !m_prepared.isEmpty())
+        return m_programResolved;   // préparation sans autre base : PREVIEW garde celle de l'antenne
+    return resolveAt(upcoming);
 }
 
 QVariantMap LiveSession::safetySlide() const
@@ -795,6 +799,18 @@ QString LiveSession::bandLabel() const
     return item < 0 ? QString() : service().items.at(item).slides.at(m_mix.band.slide).label;
 }
 
+QString LiveSession::bandSourceLabel() const
+{
+    SceneBase source;
+    source.kind = SceneBase::Kind::Slide;
+    source.itemId = m_mix.band.itemId;
+    source.slide = m_mix.band.slide;
+    const Position position = positionOfBase(source);
+    return position.isValid() ? tr("%1 — %2").arg(service().items.at(position.item).title,
+                                                  service().items.at(position.item).slides.at(position.slide).label)
+                              : QString();
+}
+
 bool LiveSession::showBand(int item, int slide)
 {
     if (item < 0 || item >= service().items.size()) {
@@ -912,6 +928,25 @@ QVariantMap LiveSession::previewSceneMap() const
     QVariantMap map = sceneMap(scene);
     map.insert(QStringLiteral("prepared"), !m_prepared.isEmpty());
     map.insert(QStringLiteral("slide"), resolveAt(positionOfBase(scene.base)));
+    // Ce que le moniteur PREVIEW dessine par-dessus la base : le bandeau résolu et la bande défilante.
+    const SceneOverlay *band = scene.overlay(Scenes::kBandId);
+    if (band && band->on) {
+        SceneBase source;
+        source.kind = SceneBase::Kind::Slide;
+        source.itemId = band->params.value(QStringLiteral("itemId")).toString();
+        source.slide = band->params.value(QStringLiteral("slide")).toInt(0);
+        const Position position = positionOfBase(source);
+        if (position.isValid()) {
+            const ServiceItem &item = service().items.at(position.item);
+            map.insert(QStringLiteral("bandSlide"), SlideResolver::resolveBand(item.slides.at(position.slide), themeStyleFor(item),
+                                                                               [this](const QString &mediaId) { return lookupMedia(mediaId); }));
+            map.insert(QStringLiteral("bandLabel"), tr("%1 — %2").arg(item.title, item.slides.at(position.slide).label));
+        }
+    }
+    const SceneOverlay *ticker = scene.overlay(Scenes::kTickerId);
+    map.insert(QStringLiteral("tickerShown"), ticker && ticker->on);
+    const SceneOverlay *announcements = scene.overlay(Scenes::kAnnouncementsId);
+    map.insert(QStringLiteral("announcementsShown"), announcements && announcements->on);
     return map;
 }
 

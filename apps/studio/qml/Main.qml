@@ -31,6 +31,13 @@ ApplicationWindow {
     property int copiedItem: -1
     // Espace de travail du centre : « edition » (diapositives de l'élément choisi) ou « bible ».
     property string workspace: "edition"
+    // En régie, les moniteurs PREVIEW et LIVE passent au-dessus des pistes ; ailleurs, sous l'espace de travail.
+    onWorkspaceChanged: arrangeCenter()
+    function arrangeCenter() {
+        const monitorsFirst = workspace === "regie"
+        if ((centerSplit.itemAt(0) === monitorsPanel) !== monitorsFirst)
+            centerSplit.moveItem(1, 0)
+    }
 
     function openBible() {
         window.workspace = "bible"
@@ -560,6 +567,7 @@ ApplicationWindow {
             }
 
             SplitView {
+                id: centerSplit
                 orientation: Qt.Vertical
                 SplitView.fillWidth: true
                 SplitView.minimumWidth: 360
@@ -590,13 +598,24 @@ ApplicationWindow {
                         visible: window.workspace === "bible"
                         onWorkspaceRequested: (name) => window.workspace = name
                     }
+
+                    RegiePanel {
+                        objectName: "regiePanel"
+                        anchors.fill: parent
+                        visible: window.workspace === "regie"
+                        onWorkspaceRequested: (name) => name === "bible" ? window.openBible() : window.workspace = name
+                    }
                 }
 
                 PreviewPanel {
+                    id: monitorsPanel
                     objectName: "monitorsPanel"
+                    regieMode: window.workspace === "regie"
                     // Les moniteurs prennent la place que leur laisse la fenêtre, sans jamais étouffer l'édition.
                     // La Bible et la timeline d'une séquence demandent de la hauteur : les moniteurs leur en cèdent.
-                    SplitView.preferredHeight: window.workspace === "bible" || (window.workspace === "edition" && Live.selectedItemKind === "sequence")
+                    // En régie, les moniteurs PREVIEW et LIVE passent en haut et prennent plus de place.
+                    SplitView.preferredHeight: window.workspace === "regie" ? Math.max(220, Math.min(420, window.height * 0.34))
+                                             : window.workspace === "bible" || (window.workspace === "edition" && Live.selectedItemKind === "sequence")
                                                ? Math.max(190, Math.min(260, window.height * 0.24))
                                                                            : Math.max(200, Math.min(380, window.height * 0.3))
                     SplitView.minimumHeight: 180

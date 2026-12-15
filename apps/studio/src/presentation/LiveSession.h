@@ -78,6 +78,8 @@ class LiveSession : public QObject
     // Bandeau à l'antenne : la diapositive résolue en bandeau (vide s'il est retiré), dessinée par-dessus la base.
     Q_PROPERTY(QVariantMap bandSlide READ bandSlide NOTIFY changed)
     Q_PROPERTY(QString bandLabel READ bandLabel NOTIFY changed)
+    // Le dernier bandeau montré (à l'antenne ou non) : ce que la Piste 2 rallume.
+    Q_PROPERTY(QString bandSourceLabel READ bandSourceLabel NOTIFY changed)
     Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
     Q_PROPERTY(QVariantMap previewScene READ previewSceneMap NOTIFY changed)
     Q_PROPERTY(bool previewPrepared READ isPreviewPrepared NOTIFY changed)
@@ -199,6 +201,7 @@ public:
 
     QVariantMap bandSlide() const;
     QString bandLabel() const;
+    QString bandSourceLabel() const;
     // Position du bandeau dans le déroulé ({-1, -1} s'il est retiré ou si sa diapositive a disparu).
     int bandItem() const;
     int bandSlideIndex() const;

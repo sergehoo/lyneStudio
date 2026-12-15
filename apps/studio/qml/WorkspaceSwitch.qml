@@ -15,7 +15,8 @@ Row {
     Repeater {
         model: [
             { name: "edition", label: qsTr("Édition"), hint: qsTr("Les diapositives de l'élément choisi dans le déroulé") },
-            { name: "bible", label: qsTr("Bible"), hint: qsTr("Chercher, parcourir et envoyer un passage (%1)").arg(Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B") }
+            { name: "bible", label: qsTr("Bible"), hint: qsTr("Chercher, parcourir et envoyer un passage (%1)").arg(Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B") },
+            { name: "regie", label: qsTr("Régie"), hint: qsTr("Deux pistes : la base et les superpositions, préparées dans PREVIEW ou envoyées en direct") }
         ]
 
         LButton {

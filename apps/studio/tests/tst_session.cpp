@@ -949,6 +949,10 @@ private slots:
         QVERIFY(m_live->sendToPreview({ { "track", "overlay" }, { "kind", "band" }, { "params", QVariantMap { { "item", 3 }, { "slide", 0 } } } }));
         QCOMPARE(m_live->bandItem(), -1);
         QVERIFY(m_live->previewScene().overlay(Scenes::kBandId)->on);
+        // Ce que reçoit le moniteur PREVIEW : le bandeau résolu, nommé.
+        QVERIFY(m_live->previewSceneMap().value("bandSlide").toMap().value("id").toString().startsWith("bandeau-"));
+        QVERIFY(!m_live->previewSceneMap().value("bandLabel").toString().isEmpty());
+        QVERIFY(m_live->hasNext());
         QVERIFY(m_live->takePreviewToLive());
         QCOMPARE(m_live->bandItem(), 3);
         QVERIFY(m_live->clearLayer(Scenes::kBandId));

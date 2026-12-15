@@ -18,6 +18,8 @@ QtObject {
     property var recentColors: []
     // Espace Bible : un clic sur un verset l'envoie à l'antenne (sinon il l'ouvre seul, pour préparer).
     property bool bibleClickLive: true
+    // Espace Régie : un clic sur une carte ou une vignette l'envoie à l'antenne (sinon il la prépare dans PREVIEW).
+    property bool regieClickLive: false
     // Ce qui joue au programme — un média (vidéo, son, fond vidéo) ou une séquence : un seul état, lu par la barre
     // de commande, le déroulé et le retour scène.
     readonly property bool sequenceOnAir: ProgramSequence.loaded

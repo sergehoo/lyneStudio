@@ -1,0 +1,451 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import Lyne.Backend
+
+// Espace Régie : deux pistes sous les moniteurs PREVIEW et LIVE.
+// Piste 2 : les superpositions, chacune allumée ou éteinte seule, sans toucher à la base.
+// Piste 1 : la base, un élément du déroulé et ses diapositives.
+// « Aperçu » prépare dans PREVIEW sans toucher l'antenne ; « Direct » agit tout de suite sans toucher PREVIEW ;
+// « Prendre » passe PREVIEW à l'antenne avec la transition choisie. Le texte reste toujours au-dessus des médias.
+Panel {
+    id: root
+
+    signal workspaceRequested(string name)
+
+    title: qsTr("Régie")
+    subtitle: Live.previewPrepared ? qsTr("préparation en cours") : ""
+    accent: Theme.live
+    tools: WorkspaceSwitch {
+        current: "regie"
+        onChosen: (name) => root.workspaceRequested(name)
+    }
+
+    // Un clic sur une carte ou une vignette : PREVIEW, ou l'antenne si « Clic = direct » est allumé.
+    function send(ref) {
+        return RegieView.regieClickLive ? Live.sendDirectToLive(ref) : Live.sendToPreview(ref)
+    }
+    function overlayOn(scene, id) {
+        return (scene.overlays || []).some(o => o.id === id && o.on === true)
+    }
+    function overlayKnown(scene, id) {
+        return (scene.overlays || []).some(o => o.id === id)
+    }
+    readonly property bool sectionChosen: Live.selectedItemKind === "section"
+
+    // Une superposition de la Piste 2 : son état à l'antenne et en PREVIEW, et deux gestes.
+    component OverlayCard: Rectangle {
+        id: card
+        required property string overlayId
+        required property string name
+        property string detail: ""
+        property bool available: true
+        property string reason: ""
+        readonly property bool liveOn: root.overlayOn(Live.liveScene, overlayId)
+        readonly property bool previewOn: root.overlayOn(Live.previewScene, overlayId)
+
+        objectName: "overlayCard-" + overlayId
+        width: 214
+        height: 80
+        radius: Theme.radius
+        color: Theme.panelAlt
+        border.width: liveOn || previewOn ? 2 : 1
+        border.color: liveOn ? Theme.live : (previewOn ? Theme.preview : Theme.border)
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 7
+            spacing: 3
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                FullText {
+                    Layout.fillWidth: true
+                    text: card.name
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSmall
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    objectName: "overlayState-" + card.overlayId
+                    text: card.liveOn ? qsTr("À L'ANTENNE") : (card.previewOn ? qsTr("EN PREVIEW") : qsTr("éteint"))
+                    color: card.liveOn ? Theme.live : (card.previewOn ? Theme.preview : Theme.textDim)
+                    font.pixelSize: Theme.fontSmall
+                    font.weight: Font.DemiBold
+                }
+            }
+            FullText {
+                Layout.fillWidth: true
+                text: card.available ? card.detail : card.reason
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSmall
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                LButton {
+                    objectName: "overlayPreview-" + card.overlayId
+                    Layout.fillWidth: true
+                    text: qsTr("Aperçu")
+                    implicitHeight: 24
+                    font.pixelSize: Theme.fontSmall
+                    active: card.previewOn
+                    accent: Theme.preview
+                    enabled: card.available && Live.serviceOpen
+                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : card.reason
+                    hint: card.previewOn ? qsTr("Éteindre dans PREVIEW (l'antenne ne bouge pas)")
+                                         : qsTr("Allumer dans PREVIEW (l'antenne ne bouge pas) ; « Prendre » l'enverra")
+                    onClicked: Live.sendToPreview({ track: "overlay", id: card.overlayId, on: !card.previewOn })
+                }
+                LButton {
+                    objectName: "overlayLive-" + card.overlayId
+                    Layout.fillWidth: true
+                    text: qsTr("Direct")
+                    implicitHeight: 24
+                    font.pixelSize: Theme.fontSmall
+                    active: card.liveOn
+                    accent: Theme.live
+                    enabled: card.available && Live.serviceOpen
+                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : card.reason
+                    hint: card.liveOn ? qsTr("Retirer de l'antenne tout de suite (la base et PREVIEW ne bougent pas)")
+                                      : qsTr("À l'antenne tout de suite, par-dessus la base (PREVIEW ne bouge pas)")
+                    onClicked: Live.sendDirectToLive({ track: "overlay", id: card.overlayId, on: !card.liveOn })
+                }
+            }
+        }
+    }
+
+    component TrackLabel: Text {
+        color: Theme.textDim
+        font.pixelSize: Theme.fontSmall
+        font.weight: Font.DemiBold
+        font.letterSpacing: 0.6
+    }
+
+    ScrollView {
+        id: scroll
+        anchors.fill: parent
+        clip: true
+        contentWidth: availableWidth
+
+        ColumnLayout {
+            width: scroll.availableWidth
+            height: Math.max(scroll.availableHeight, implicitHeight)
+            spacing: 6
+
+            // --- Prise, transition, clic direct ---------------------------------------------------------
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+
+                LButton {
+                    objectName: "regieTake"
+                    text: qsTr("Prendre ▶")
+                    implicitHeight: 28
+                    primary: enabled
+                    accent: Theme.live
+                    enabled: Live.serviceOpen && Live.hasNext
+                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
+                                                      : qsTr("Rien de préparé, et rien après dans le déroulé")
+                    hint: qsTr("PREVIEW passe à l'antenne avec la transition choisie (comme « Suivant », %1)").arg(Shortcuts.labels.next)
+                    onClicked: Live.takePreviewToLive()
+                }
+                Text {
+                    height: 28
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Transition :")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+                Repeater {
+                    model: [
+                        { key: "slide", label: qsTr("Diapositive"), hint: qsTr("Chaque diapositive arrive avec sa propre transition (réglée dans l'inspecteur)") },
+                        { key: "cut", label: qsTr("Cut"), hint: qsTr("Les envois de la régie passent d'un coup, sans fondu") },
+                        { key: "fade", label: qsTr("Fondu"), hint: qsTr("Les envois de la régie arrivent en fondu d'une demi-seconde") }
+                    ]
+                    LButton {
+                        required property var modelData
+                        objectName: "regieTransition-" + modelData.key
+                        text: modelData.label
+                        hint: modelData.hint
+                        implicitHeight: 28
+                        font.pixelSize: Theme.fontSmall
+                        active: Live.takeTransition === modelData.key
+                        onClicked: Live.takeTransition = modelData.key
+                    }
+                }
+                LButton {
+                    objectName: "regieClickLive"
+                    text: qsTr("Clic = direct")
+                    implicitHeight: 28
+                    font.pixelSize: Theme.fontSmall
+                    active: RegieView.regieClickLive
+                    accent: Theme.live
+                    hint: RegieView.regieClickLive
+                          ? qsTr("Un clic sur une vignette l'envoie à l'antenne. Cliquer ici pour qu'un clic la prépare dans PREVIEW")
+                          : qsTr("Un clic sur une vignette la prépare dans PREVIEW. Cliquer ici pour qu'un clic l'envoie à l'antenne")
+                    onClicked: RegieView.regieClickLive = !RegieView.regieClickLive
+                }
+                LButton {
+                    objectName: "regieClearPreview"
+                    text: qsTr("Vider PREVIEW")
+                    implicitHeight: 28
+                    font.pixelSize: Theme.fontSmall
+                    enabled: Live.previewPrepared
+                    disabledReason: qsTr("Rien de préparé : PREVIEW montre la diapositive suivante")
+                    hint: qsTr("Oublie ce qui est préparé : PREVIEW revient à la diapositive suivante")
+                    onClicked: Live.clearPreview()
+                }
+            }
+
+            // --- Piste 2 : superpositions ----------------------------------------------------------------
+            TrackLabel { text: qsTr("PISTE 2 — SUPERPOSITIONS, toujours au-dessus des médias") }
+            Flickable {
+                objectName: "regieTrack2"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 80
+                contentWidth: overlays.width
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Row {
+                    id: overlays
+                    spacing: 6
+
+                    OverlayCard {
+                        overlayId: "bandeau"
+                        name: qsTr("Bandeau")
+                        available: root.overlayKnown(Live.liveScene, "bandeau") || root.overlayKnown(Live.previewScene, "bandeau")
+                        // Le bandeau préparé s'il y en a un, sinon le dernier montré.
+                        detail: Live.previewScene.bandLabel || Live.bandSourceLabel
+                        reason: qsTr("Aucun bandeau encore : choisissez une diapositive (Piste 1) puis « Diapositive choisie en bandeau »")
+                    }
+                    OverlayCard {
+                        overlayId: "defilant"
+                        name: qsTr("Bande défilante")
+                        available: (Live.ticker.messages || []).length > 0
+                        detail: (Live.ticker.messages || []).join(" · ")
+                        reason: qsTr("Aucun message : Bibliothèque › Annonces › « Bande défilante… »")
+                    }
+                    OverlayCard {
+                        overlayId: "annonces"
+                        name: qsTr("Annonces")
+                        available: Live.announcementCount > 0
+                        detail: qsTr("%n annonce(s) en boucle", "", Live.announcementCount)
+                        reason: qsTr("Aucune annonce dans le déroulé")
+                    }
+                    OverlayCard {
+                        overlayId: "pip"
+                        name: qsTr("Incrustation (PiP)")
+                        available: false
+                        reason: qsTr("Arrive avec les sources vidéo (R5)")
+                    }
+                }
+            }
+
+            // --- Piste 1 : la base ------------------------------------------------------------------------
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                TrackLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("PISTE 1 — BASE, un élément à la fois")
+                    elide: Text.ElideRight
+                }
+                LButton {
+                    objectName: "bandFromSelection"
+                    text: qsTr("Diapositive choisie en bandeau")
+                    implicitHeight: 24
+                    font.pixelSize: Theme.fontSmall
+                    enabled: Live.serviceOpen && Live.selectedItem >= 0 && Live.selectedSlide >= 0 && !root.sectionChosen
+                    disabledReason: qsTr("Choisissez d'abord une diapositive dans la Piste 1")
+                    hint: RegieView.regieClickLive ? qsTr("La diapositive choisie passe en bandeau à l'antenne, par-dessus la base")
+                                                   : qsTr("La diapositive choisie se prépare en bandeau dans PREVIEW (Piste 2)")
+                    onClicked: root.send({ track: "overlay", kind: "band", on: true,
+                                           params: { item: Live.selectedItem, slide: Live.selectedSlide } })
+                }
+            }
+            ListView {
+                id: items
+                objectName: "regieTrack1"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 62
+                orientation: ListView.Horizontal
+                spacing: 6
+                clip: true
+                model: Live.rundown
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                    id: itemCard
+                    required property int index
+                    required property string title
+                    required property string kind
+                    required property string kindLabel
+                    required property int slideCount
+                    required property bool live
+                    required property bool next
+                    required property bool selected
+                    readonly property bool section: kind === "section"
+
+                    objectName: "regieItem-" + index
+                    width: section ? Math.min(240, sectionMetrics.width + 24) : 200
+                    height: items.height
+                    radius: Theme.radius
+                    color: selected ? Qt.rgba(0.24, 0.55, 0.99, 0.16) : Theme.panelAlt
+                    border.width: live || next ? 2 : 1
+                    border.color: live ? Theme.live : (next ? Theme.preview : (selected ? Theme.selection : Theme.border))
+
+                    TextMetrics {
+                        id: sectionMetrics
+                        text: itemCard.title.toUpperCase()
+                        font.pixelSize: Theme.fontSmall
+                        font.weight: Font.DemiBold
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Live.selectItem(itemCard.index)
+                    }
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            FullText {
+                                Layout.fillWidth: true
+                                text: itemCard.section ? itemCard.title.toUpperCase() : itemCard.title
+                                color: itemCard.section ? Theme.textDim : Theme.text
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                visible: !itemCard.section && (itemCard.live || itemCard.next)
+                                text: itemCard.live ? qsTr("PROGRAMME") : qsTr("PREVIEW")
+                                color: itemCard.live ? Theme.live : Theme.preview
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        FullText {
+                            Layout.fillWidth: true
+                            visible: itemCard.section
+                            text: qsTr("Section")
+                            color: Theme.textDim
+                            font.pixelSize: Theme.fontSmall
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !itemCard.section
+                            spacing: 4
+                            LButton {
+                                objectName: "regieItemPreview-" + itemCard.index
+                                Layout.fillWidth: true
+                                text: qsTr("Aperçu")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                accent: Theme.preview
+                                enabled: itemCard.slideCount > 0
+                                disabledReason: qsTr("Cet élément n'a pas de diapositive")
+                                hint: qsTr("%1 · %n diapo(s). Sa première diapositive se prépare dans PREVIEW (l'antenne ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
+                                onClicked: {
+                                    Live.selectItem(itemCard.index)
+                                    Live.sendToPreview({ track: "base", item: itemCard.index, slide: 0 })
+                                }
+                            }
+                            LButton {
+                                objectName: "regieItemLive-" + itemCard.index
+                                Layout.fillWidth: true
+                                text: qsTr("Direct")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                accent: Theme.live
+                                enabled: itemCard.slideCount > 0
+                                disabledReason: qsTr("Cet élément n'a pas de diapositive")
+                                hint: qsTr("%1 · %n diapo(s). Sa première diapositive passe à l'antenne tout de suite (PREVIEW ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
+                                onClicked: {
+                                    Live.selectItem(itemCard.index)
+                                    Live.sendDirectToLive({ track: "base", item: itemCard.index, slide: 0 })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Les diapositives de l'élément choisi : un clic prépare (ou envoie, si « Clic = direct »), un double-clic envoie.
+            ListView {
+                id: slides
+                objectName: "regieSlides"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 84
+                orientation: ListView.Horizontal
+                spacing: 8
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.sectionChosen ? null : Live.slides
+
+                delegate: Item {
+                    id: slideCell
+                    required property int index
+                    required property string label
+                    required property var slide
+                    required property bool live
+                    required property bool next
+                    required property bool selected
+
+                    objectName: "regieSlide-" + index
+                    width: Math.max(110, (slides.height - 20) * 16 / 9)
+                    height: slides.height
+
+                    Rectangle {
+                        id: frame
+                        width: parent.width
+                        height: parent.width * 9 / 16
+                        color: "black"
+                        border.width: slideCell.live || slideCell.next || slideCell.selected ? 2 : 1
+                        border.color: slideCell.live ? Theme.live : (slideCell.next ? Theme.preview
+                                                                                    : (slideCell.selected ? Theme.selection : Theme.border))
+                        SlideView {
+                            anchors.fill: parent
+                            anchors.margins: 2
+                            slide: slideCell.slide
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                Live.selectSlide(Live.selectedItem, slideCell.index)
+                                root.send({ track: "base", item: Live.selectedItem, slide: slideCell.index })
+                            }
+                            onDoubleClicked: Live.sendDirectToLive({ track: "base", item: Live.selectedItem, slide: slideCell.index })
+                        }
+                    }
+                    FullText {
+                        anchors.top: frame.bottom
+                        anchors.topMargin: 2
+                        width: parent.width
+                        text: (slideCell.live ? qsTr("PROGRAMME · ") : (slideCell.next ? qsTr("PREVIEW · ") : "")) + slideCell.label
+                        color: slideCell.live ? Theme.live : (slideCell.next ? Theme.preview : Theme.textDim)
+                        font.pixelSize: Theme.fontSmall
+                    }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: slides.count === 0
+                    width: parent.width - 20
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: !Live.serviceOpen ? qsTr("Aucun service ouvert.")
+                                            : (root.sectionChosen ? qsTr("Une section n'a pas de diapositive.")
+                                                                  : qsTr("Choisissez un élément de la Piste 1 pour voir ses diapositives."))
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+            }
+        }
+    }
+}

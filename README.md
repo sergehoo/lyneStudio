@@ -73,7 +73,7 @@ Tests de Lyne Studio (38 suites, 431 cas, environ une minute) :
 ctest --preset macos-debug
 ```
 
-Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (68 essais, dont un parcours de la régie par de vrais clics ; environ huit minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
+Autotest de bout en bout sur la vraie application, avec deux écrans virtuels et un simulateur OBS (69 essais, dont un parcours de la régie par de vrais clics ; environ huit minutes ; l'affichage peut clignoter et l'écran est rallumé s'il était en veille) :
 
 ```bash
 tools/selftest-macos.sh

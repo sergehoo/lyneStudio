@@ -26,6 +26,8 @@ Panel {
     readonly property string frameKey: RegieView.frameOutput
     readonly property var frameOutput: frameKey === "stage" ? StageOutput : (frameKey === "test" ? TestOutput : AudienceOutput)
     readonly property string frameState: frameOutput.state          // closed | opening | showing | lost
+    // Espace Régie : SUIVANT devient PREVIEW (la même chose : ce que « Prendre » ou « Suivant » enverra).
+    property bool regieMode: false
     readonly property bool frameIsAudience: frameKey === "audience"
     // Image réelle seulement si la sortie affiche (confirmation du moteur) et qu'une image a été relue.
     readonly property bool realImage: frameState === "showing" && outputMirror.hasFrame
@@ -387,17 +389,25 @@ Panel {
             // --- SUIVANT ------------------------------------------------------------
             Monitor {
                 objectName: "nextMonitor"
-                zone: qsTr("SUIVANT")
+                zone: root.regieMode ? qsTr("PREVIEW") : qsTr("SUIVANT")
                 tone: Theme.preview
                 ink: Theme.onBright
                 heading: Live.hasNext ? Live.nextLabel : qsTr("Fin du déroulé")
-                caption: Live.hasNext ? qsTr("Passera au programme avec « Suivant » (%1).").arg(Shortcuts.labels.next)
+                caption: Live.hasNext ? (root.regieMode ? qsTr("Passera à l'antenne avec « Prendre » ou « Suivant » (%1).").arg(Shortcuts.labels.next)
+                                                         : qsTr("Passera au programme avec « Suivant » (%1).").arg(Shortcuts.labels.next))
                                       : (Live.serviceOpen ? qsTr("Plus rien après la diapositive au programme.") : qsTr("Aucun service ouvert."))
 
+                // PREVIEW composé : la base préparée et ce qui passera par-dessus (bandeau, bande défilante).
                 SlideView {
+                    objectName: "previewComposed"
                     anchors.fill: parent
                     anchors.margins: 2
                     slide: Live.nextSlide
+                    pinnedBackground: Live.pinnedBackground
+                    band: Live.previewScene.bandSlide || ({})
+                    ticker: Live.previewScene.tickerShown === true ? Object.assign({}, Live.ticker, { shown: true }) : ({})
+                    textCleared: Live.previewScene.textCleared === true
+                    mediaCleared: Live.previewScene.mediaCleared === true
                     operatorView: true
                     guides: true
                 }
