@@ -17,6 +17,11 @@ Item {
     // Une vidéo ou une caméra : des images du pool des sources ; sinon une image fixe.
     readonly property bool isVideo: current.kind === "video" || current.kind === "camera"
     readonly property url videoUrl: shown && isVideo ? (pip.source || "") : ""
+    // Une source réseau perdue (téléphone coupé plus de 3 s) n'est plus montrée ; une coupure brève garde l'image figée.
+    readonly property bool sourceShown: {
+        Sources.revision
+        return !root.isVideo || Sources.stateOf(root.videoUrl).visible !== false
+    }
 
     width: 1920
     height: 1080
@@ -48,6 +53,8 @@ Item {
         Loader {
             anchors.fill: parent
             active: root.isVideo && root.visible
+            opacity: root.sourceShown ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 300 } }
             sourceComponent: VideoOutput {
                 id: video
                 fillMode: VideoOutput.PreserveAspectCrop

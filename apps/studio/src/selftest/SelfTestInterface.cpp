@@ -10,6 +10,8 @@
 #include "selftest/SelfTest.h"
 #include "media/SourcePool.h"
 
+#include <QUdpSocket>
+
 #include "media/MediaImporter.h"
 
 #include "app/AirStatus.h"
@@ -1918,6 +1920,33 @@ void SelfTest::stepInterface()
                 check(QStringLiteral("caméra sans autorisation : grisée avec sa raison, « Autoriser les caméras » proposé"),
                       disabledWithReason("regieCameraPreview-0") && disabledWithReason("regieCameraLive-0")
                           && uiItem(QStringLiteral("cameraPermissionButton")) != nullptr);
+        }
+        // Téléphones en SRT : ajouté par la fenêtre, sa carte attend (grisée, avec la raison), retiré.
+        if (m_ctx.sources && m_ctx.sources->srtAvailable()) {
+            const int before = int(m_ctx.sources->networkSources().size());
+            check(QStringLiteral("« Ajouter un téléphone… » ouvre la fenêtre des téléphones"),
+                  uiClick(uiItem(QStringLiteral("addPhoneSource"))) && (settle(400), uiItem(QStringLiteral("phonePopupContent"))->isVisible()));
+            QUdpSocket probe;
+            probe.bind(QHostAddress::Any, 0);
+            const int port = probe.localPort();
+            probe.close();
+            uiItem(QStringLiteral("phonePort"))->setProperty("text", QString::number(port));
+            check(QStringLiteral("« Ajouter » : le téléphone écoute, son adresse et son mot de passe s'affichent"),
+                  uiClick(uiItem(QStringLiteral("phoneAdd"))) && (settle(500), int(m_ctx.sources->networkSources().size()) == before + 1)
+                      && uiItem(QStringLiteral("phoneAddress-%1").arg(before)) != nullptr
+                      && uiItem(QStringLiteral("phoneAddress-%1").arg(before))->property("text").toString().contains(QStringLiteral(":%1").arg(port)));
+            capture(window, QStringLiteral("i52-regie-telephone.png"), &scratch);
+            clean(QStringLiteral("régie : fenêtre des téléphones"), uiAudit());
+            check(QStringLiteral("fenêtre des téléphones fermée"), uiClick(uiItem(QStringLiteral("phoneClose")))
+                                                                     && (settle(300), !uiItem(QStringLiteral("phonePopupContent"))->isVisible()));
+            const int card = int(m_ctx.sources->availableCameras().size()) - 1;
+            check(QStringLiteral("la carte du téléphone attend, grisée avec sa raison"),
+                  disabledWithReason(qPrintable(QStringLiteral("regieCameraPreview-%1").arg(card)))
+                      && uiItem(QStringLiteral("regieCameraPreview-%1").arg(card))->property("disabledReason").toString().contains(QStringLiteral("n'envoie rien")));
+            check(QStringLiteral("téléphone retiré"), uiClick(uiItem(QStringLiteral("addPhoneSource")))
+                                                       && (settle(400), uiClick(uiItem(QStringLiteral("phoneRemove-%1").arg(before))))
+                                                       && (settle(400), int(m_ctx.sources->networkSources().size()) == before)
+                                                       && uiClick(uiItem(QStringLiteral("phoneClose"))));
         }
         check(QStringLiteral("incrustation sans média : grisée, avec sa raison"),
               live->pipSourceLabel().isEmpty() ? (disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip")) : true);

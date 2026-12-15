@@ -393,6 +393,7 @@ int main(int argc, char *argv[])
     SourcePool sourcePool;
     qmlRegisterSingletonInstance(uri, 1, 0, "Sources", &sourcePool);
     live.setCameraDirectory(&sourcePool);   // les caméras du poste (et l'autorisation de macOS)
+    sourcePool.setLibrary(&library);        // les téléphones en SRT configurés : leur écoute s'ouvre
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);

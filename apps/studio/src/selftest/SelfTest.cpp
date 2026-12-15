@@ -48,6 +48,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QUdpSocket>
+#include <QStandardPaths>
 #include <QImage>
 #include <QJsonDocument>
 #include <QProcess>
@@ -346,6 +348,7 @@ void SelfTest::run()
     stepBand();
     stepPip();
     stepCamera();
+    stepPhone();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -2089,6 +2092,106 @@ void SelfTest::stepCamera()
         m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));   // une diapositive remplace la caméra
     pump(300);
     record(name, pip && pipFrames > 10 && based && baseShown && m_ctx.live->cameraBaseMap().isEmpty(), details);
+}
+
+// --- Téléphone en SRT (R7), simulé sur ce poste : reçu, coupé, repris, sur la vraie sortie -----------------------
+
+void SelfTest::stepPhone()
+{
+    const QString name = QStringLiteral("Téléphone en SRT sur la vraie sortie (simulé sur ce poste : ffmpeg du système et relais "
+                                        "srt-live-transmit) : reçu en incrustation, coupé (image figée puis retirée, fil principal "
+                                        "sans à-coup), repris");
+    QQuickWindow *output = audienceWindow();
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"), { QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin") });
+    const QString relayTool = QDir::homePath() + QStringLiteral("/Library/Caches/LyneStudio/media-deps/prefix/bin/srt-live-transmit");
+    if (!output || !m_ctx.sources || song < 0) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de chant dans le service d'essai"));
+        return;
+    }
+    if (!m_ctx.sources->srtAvailable() || ffmpeg.isEmpty() || !QFileInfo::exists(relayTool)) {
+        skip(name, QStringLiteral("réception SRT absente de cette construction, ou rien pour simuler un téléphone (tools/build-media-deps.sh)"));
+        return;
+    }
+    const auto freePort = [] {
+        QUdpSocket probe;
+        probe.bind(QHostAddress::LocalHost, 0);
+        return int(probe.localPort());
+    };
+    const int port = freePort();
+    const int udp = freePort();
+    const QString passphrase = m_ctx.sources->generatePassphrase();
+    const QVariantMap added = m_ctx.sources->addSrtSource(QStringLiteral("Téléphone d'essai"), port, 200, passphrase);
+    const QString id = added.value(QStringLiteral("id")).toString();
+    const QUrl source(QStringLiteral("srt:%1").arg(port));
+    const auto state = [&] { return m_ctx.sources->stateOf(source).value(QStringLiteral("state")).toString(); };
+    QProcess encoder;
+    encoder.start(ffmpeg, { "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "30", "-pix_fmt", "yuv420p",
+                            "-f", "mpegts", QStringLiteral("udp://127.0.0.1:%1?pkt_size=1316").arg(udp) });
+    const auto startRelay = [&](QProcess &relay) {
+        relay.start(relayTool, { QStringLiteral("udp://:%1").arg(udp),
+                                 QStringLiteral("srt://127.0.0.1:%1?mode=caller&latency=200&pbkeylen=16&passphrase=%2").arg(port).arg(passphrase) });
+    };
+    QJsonObject details;
+    QElapsedTimer timer;
+    timer.start();
+    QProcess relay;
+    startRelay(relay);
+    const bool received = added.value(QStringLiteral("ok")).toBool() && waitUntil([&] { return state() == QLatin1String("live"); }, 15000);
+    details.insert(QStringLiteral("firstLiveMs"), double(timer.elapsed()));
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    m_ctx.live->goTo(song, 0);
+    m_ctx.live->setPipRect(0.62, 0.06, 0.34, 0.34);
+    const bool shown = received && m_ctx.live->showPipCamera(id);
+    pump(500);
+    const int framesBefore = m_ctx.sources->framesOf(source);
+    pump(2000);
+    const int framesIn2s = m_ctx.sources->framesOf(source) - framesBefore;
+    capture(output, QStringLiteral("r7-telephone-incrustation.png"), &details);
+
+    // Coupure franche : l'image reste figée, puis l'incrustation se retire ; le fil principal ne s'arrête pas.
+    MainThreadWatchdog watchdog;
+    watchdog.start();
+    relay.kill();
+    relay.waitForFinished(3000);
+    timer.restart();
+    QQuickItem *pipLayer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("pipLayer"));
+    const bool hidden = waitUntil([&] { return pipLayer && !pipLayer->property("sourceShown").toBool(); }, 6000);
+    details.insert(QStringLiteral("hiddenAfterMs"), double(timer.elapsed()));
+    // Le téléphone revient.
+    QProcess again;
+    startRelay(again);
+    timer.restart();
+    const bool recovered = waitUntil([&] { return state() == QLatin1String("live"); }, 20000)
+                           && waitUntil([&] { return pipLayer && pipLayer->property("sourceShown").toBool(); }, 3000);
+    details.insert(QStringLiteral("recoveredMs"), double(timer.elapsed()));
+    watchdog.stop();
+    capture(output, QStringLiteral("r7-telephone-repris.png"), &details);
+    const MainThreadWatchdog::Stats stalls = watchdog.stats();
+    details.insert(QStringLiteral("received"), received);
+    details.insert(QStringLiteral("shown"), shown);
+    details.insert(QStringLiteral("framesIn2s"), framesIn2s);
+    details.insert(QStringLiteral("hidden"), hidden);
+    details.insert(QStringLiteral("recovered"), recovered);
+    details.insert(QStringLiteral("mainThread"), stalls.toJson());
+    for (const QVariant &network : m_ctx.sources->networkSources()) {
+        if (network.toMap().value(QStringLiteral("id")) == id)
+            details.insert(QStringLiteral("decoder"), network.toMap().value(QStringLiteral("decoder")).toString());
+    }
+
+    m_ctx.live->hidePip();
+    m_ctx.live->setPipRect(0.64, 0.06, 0.3, 0.3);
+    again.kill();
+    again.waitForFinished(3000);
+    encoder.kill();
+    encoder.waitForFinished(3000);
+    m_ctx.sources->removeNetworkSource(id);
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+    pump(300);
+    record(name, received && shown && framesIn2s > 40 && hidden && recovered && stalls.maxMs < 100, details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

@@ -30,6 +30,16 @@ cd apps/remote && pnpm install && pnpm build
 
 Cela télécharge React, TypeScript, Vite et leurs dépendances (environ 70 Mo dans `apps/remote/node_modules`) et produit `apps/remote/dist/`. Sans cette étape, Lyne Studio se compile et fonctionne ; sa fenêtre « Télécommande » indique alors que la page Lyne Remote n'est pas incluse.
 
+### Réception d'un téléphone en SRT (facultatif)
+
+Pour qu'un téléphone envoie sa caméra ou son écran sur le réseau local (SRT), Lyne a besoin de FFmpeg en version LGPL et de libsrt. Ce script télécharge leurs sources officielles (FFmpeg 8.1.1, 11,7 Mo ; libsrt 1.5.7, 1,8 Mo), vérifie leurs empreintes, et les construit hors du dépôt, dans `~/Library/Caches/LyneStudio/media-deps` (quelques minutes ; OpenSSL de Homebrew requis) :
+
+```bash
+tools/build-media-deps.sh
+```
+
+Sans cette étape, Lyne Studio se compile et fonctionne ; la carte « Téléphone » de l'espace Régie dit alors que la réception SRT n'est pas incluse. Après l'avoir lancée, reconfigurer CMake (`cmake --preset macos-debug`) pour qu'il la trouve.
+
 ### Compiler Lyne Studio
 
 ```bash
@@ -71,7 +81,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 39 suites, 434 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 41 suites, 442 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug
@@ -107,7 +117,7 @@ Autotest complet de Lyne Studio (vraie application, deux écrans virtuels, simul
 tools/selftest-macos.sh
 ```
 
-L'autotest (70 essais, dont deux « non essayés » : sans API d'essai, et la caméra réelle tant que macOS n'a pas donné son accord) dure environ huit minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
+L'autotest (71 essais, dont deux « non essayés » : sans API d'essai, et la caméra réelle tant que macOS n'a pas donné son accord) dure environ huit minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
 ### Essayer à la main sans matériel
 

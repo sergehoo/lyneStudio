@@ -985,7 +985,7 @@ QVariantMap LiveSession::cameraDescription(const QString &cameraId, double x, do
     if (!cameraRefusal(cameraId).isEmpty())
         return {};
     return { { QStringLiteral("id"), prefix + cameraId }, { QStringLiteral("cameraId"), cameraId }, { QStringLiteral("kind"), QStringLiteral("camera") },
-             { QStringLiteral("name"), cameraName(cameraId) }, { QStringLiteral("source"), CameraDirectory::sourceOf(cameraId) },
+             { QStringLiteral("name"), cameraName(cameraId) }, { QStringLiteral("source"), m_cameras ? m_cameras->sourceFor(cameraId) : CameraDirectory::sourceOf(cameraId) },
              { QStringLiteral("x"), x }, { QStringLiteral("y"), y }, { QStringLiteral("w"), w }, { QStringLiteral("h"), h } };
 }
 

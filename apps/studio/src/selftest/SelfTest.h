@@ -143,6 +143,7 @@ private:
     void stepBand();
     void stepPip();
     void stepCamera();
+    void stepPhone();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

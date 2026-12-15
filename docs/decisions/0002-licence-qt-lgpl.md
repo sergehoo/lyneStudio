@@ -25,8 +25,10 @@ Licences relevées le 14 décembre 2026 sur les paquets Qt 6.12.1 installés sur
 | `QSGTextNode` (Qt Quick, API publique depuis 6.7) | LGPL v3 au choix | Autorisé : texte cinétique (plan K3) |
 | **Qt Quick 3D** | **GPL v3 seulement** | **Exclu** : pas de vraie extrusion 3D par Qt Quick 3D ; le relief des titres se fera en « 2.5D » par shader |
 | **Qt Quick Timeline** | **GPL v3 seulement** | **Exclu** |
-| FFmpeg (bibliothèques) | LGPL v2.1+ **seulement si** construit sans `--enable-gpl` ni x264/x265 | Autorisé dans une construction LGPL à produire ; **le ffmpeg de Homebrew (construit en GPL avec x264) ne peut pas être lié à Lyne** |
+| FFmpeg (bibliothèques) | LGPL v2.1+ **seulement si** construit sans `--enable-gpl` ni x264/x265 | **Utilisé depuis R7** dans la construction LGPL de `tools/build-media-deps.sh` (FFmpeg 8.1.1, réception SRT, MPEG-TS, décodage H.264/HEVC par VideoToolbox ; le script refuse d'installer si FFmpeg n'annonce pas la LGPL) ; **le ffmpeg de Homebrew (construit en GPL avec x264) ne peut pas être lié à Lyne** |
 | `ffmpeg` en ligne de commande | GPL (construction Homebrew) | Toléré comme **programme externe présent sur le poste** (conversion hors direct, comme aujourd'hui) ; ne pas le livrer avec Lyne sans en fournir les sources |
+| libsrt (réception SRT) | MPL 2.0 (copyleft au niveau du fichier) | **Utilisée depuis R7** (téléphone en SRT), liée dynamiquement, construite par `tools/build-media-deps.sh` ; son relais `srt-live-transmit` ne sert qu'aux essais, jamais livré |
+| OpenSSL (chiffrement SRT) | Apache 2.0 | Autorisé (bibliothèque de Homebrew liée par libsrt) |
 | Syphon (macOS) | BSD | Autorisé (sortie vers OBS sur le même Mac) |
 | earcut.hpp | ISC | Autorisé |
 | SDK NDI | Propriétaire, gratuit, conditions propres | Hors de cette décision : téléchargement et conditions à accepter par le propriétaire |

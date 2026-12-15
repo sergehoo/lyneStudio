@@ -93,8 +93,14 @@ set(LYNE_CORE_SOURCES
     src/media/MediaCapabilities.cpp
     src/media/MediaProbe.h
     src/media/SourcePool.h
+    src/media/SourceState.h
+    src/media/FrameQueue.h
+    src/media/SrtReceiver.h
     src/media/MediaProbe.cpp
     src/media/SourcePool.cpp
+    src/media/SourceState.cpp
+    src/media/FrameQueue.cpp
+    src/media/SrtReceiver.cpp
     src/media/MediaEngine.h
     src/media/MediaEngine.cpp
     src/media/MediaLab.h
@@ -180,6 +186,23 @@ list(APPEND LYNE_CORE_SOURCES ${LYNE_NATIVE_SOURCES})
 qt_add_library(lyne_studio_core STATIC ${LYNE_CORE_SOURCES})
 target_include_directories(lyne_studio_core PUBLIC src)
 target_compile_definitions(lyne_studio_core PUBLIC LYNE_VERSION="${PROJECT_VERSION}")
+
+# --- Réception réseau (téléphone en SRT) --------------------------------------------------------------------
+# FFmpeg en version LGPL et libsrt, construits hors du dépôt par tools/build-media-deps.sh (décision 0002). Sans eux,
+# Lyne se construit quand même : la réception SRT est alors refusée, avec la raison.
+set(LYNE_MEDIA_DEPS "$ENV{HOME}/Library/Caches/LyneStudio/media-deps" CACHE PATH "Bibliothèques de réception réseau")
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND AND EXISTS "${LYNE_MEDIA_DEPS}/prefix/lib/pkgconfig/libavformat.pc")
+    set(ENV{PKG_CONFIG_PATH} "${LYNE_MEDIA_DEPS}/prefix/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+    pkg_check_modules(LYNE_FFMPEG IMPORTED_TARGET libavformat libavcodec libavutil)
+endif()
+if(LYNE_FFMPEG_FOUND)
+    target_link_libraries(lyne_studio_core PUBLIC PkgConfig::LYNE_FFMPEG)
+    target_compile_definitions(lyne_studio_core PUBLIC LYNE_HAS_FFMPEG=1)
+    message(STATUS "Réception SRT : FFmpeg ${LYNE_FFMPEG_libavformat_VERSION} (LGPL) de ${LYNE_MEDIA_DEPS}")
+else()
+    message(STATUS "Réception SRT absente : lancer tools/build-media-deps.sh")
+endif()
 target_link_libraries(lyne_studio_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Multimedia Qt6::SerialPort Qt6::WebSockets Qt6::Network Qt6::Sql Qt6::Concurrent
     # Relecture de l'image rendue par une sortie (QRhi : API de Qt Gui à compatibilité limitée, voir OutputTap).

@@ -20,8 +20,9 @@ public:
     virtual QList<Camera> availableCameras() const = 0;
     // Vide si la caméra est utilisable ; sinon la raison, en clair (absente, accès non autorisé…).
     virtual QString cameraRefusal(const QString &id) const = 0;
-    // L'adresse que les surfaces donnent au pool des sources pour afficher cette caméra.
+    // L'adresse que les surfaces donnent au pool des sources pour afficher cette caméra (une source réseau a la sienne).
     static QString sourceOf(const QString &id) { return QStringLiteral("camera:") + id; }
+    virtual QString sourceFor(const QString &id) const { return sourceOf(id); }
 };
 
 } // namespace lyne

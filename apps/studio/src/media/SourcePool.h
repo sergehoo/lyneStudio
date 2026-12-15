@@ -10,6 +10,7 @@
 #include <QVideoFrame>
 
 class QAudioOutput;
+class QTimer;
 class QCamera;
 class QMediaCaptureSession;
 class QMediaDevices;
@@ -18,6 +19,9 @@ class QTimer;
 class QVideoSink;
 
 namespace lyne {
+
+class Library;
+class SrtReceiver;
 
 // Les vidéos du direct autres que le média du programme (incrustations, PiP ; plus tard caméras et sources réseau) :
 // un lecteur par fichier, partagé par toutes les surfaces qui l'affichent (moniteurs, sorties). Muet, en boucle. Le
@@ -33,6 +37,12 @@ class SourcePool : public QObject, public CameraDirectory
     // Caméras proposées par le poste : [{ id, name, source }] ; « granted », « denied » ou « undetermined ».
     Q_PROPERTY(QVariantList cameras READ cameraList NOTIFY camerasChanged)
     Q_PROPERTY(QString cameraPermission READ cameraPermission NOTIFY camerasChanged)
+    // Téléphones en SRT : Lyne écoute sur un port du réseau local, le téléphone (appli comme Larix Broadcaster) s'y
+    // connecte. Gardés dans la bibliothèque ; leur écoute reste ouverte tant qu'ils sont configurés.
+    // [{ id, name, port, latencyMs, passphrase, address, source, state, label, visible, frames, decoder }]
+    Q_PROPERTY(QVariantList networkSources READ networkSources NOTIFY statesChanged)
+    Q_PROPERTY(bool srtAvailable READ srtAvailable CONSTANT)
+    Q_PROPERTY(int revision READ revision NOTIFY statesChanged)
 
 public:
     explicit SourcePool(QObject *parent = nullptr);
@@ -55,18 +65,33 @@ public:
     Q_INVOKABLE void requestCameraPermission();
     QList<Camera> availableCameras() const override;
     QString cameraRefusal(const QString &id) const override;
+    QString sourceFor(const QString &id) const override;
+
+    void setLibrary(Library *library);
+    bool srtAvailable() const;
+    QVariantList networkSources() const;
+    int revision() const { return m_revision; }
+    // Ajoute un téléphone : { ok, id, message }. Port libre (1024 à 65535), mot de passe vide ou de 10 à 79 caractères.
+    Q_INVOKABLE QVariantMap addSrtSource(const QString &name, int port, int latencyMs, const QString &passphrase);
+    Q_INVOKABLE bool removeNetworkSource(const QString &id);
+    Q_INVOKABLE QString generatePassphrase() const;
+    // État d'une source pour l'affichage : { state, label, visible } (une vidéo ou une caméra est toujours visible).
+    Q_INVOKABLE QVariantMap stateOf(const QUrl &source) const;
 
     static constexpr int kReleaseDelayMs = 1500;
 
 signals:
     void activeChanged();
     void camerasChanged();
+    void statesChanged();
 
 private:
     struct Source {
         QMediaPlayer *player = nullptr;
         QAudioOutput *audio = nullptr;
         QCamera *camera = nullptr;                  // caméra : capture au lieu d'un lecteur
+        SrtReceiver *receiver = nullptr;            // téléphone en SRT : réception au lieu d'un lecteur
+        bool pinned = false;                        // écoute permanente (téléphone configuré) : jamais relâchée
         QMediaCaptureSession *capture = nullptr;
         QVideoSink *master = nullptr;
         QTimer *release = nullptr;
@@ -80,7 +105,24 @@ private:
     void watchCameras() const;
     void close(const QString &key);
 
+    struct NetworkSource {
+        QString id;
+        QString name;
+        int port = 9000;
+        int latencyMs = 200;
+        QString passphrase;
+    };
+    const NetworkSource *networkSource(const QString &idOrKey) const;
+    void arm(const NetworkSource &source);
+    void saveNetwork();
+    QString lanAddress() const;
+
     QHash<QString, Source *> m_sources;
+    QList<NetworkSource> m_network;
+    Library *m_library = nullptr;
+    int m_revision = 0;
+    QTimer *m_watch = nullptr;                      // suit le passage « montrée » → « perdue » des téléphones
+    QHash<QString, bool> m_shown;
     QMediaDevices *m_devices = nullptr;
     mutable QList<Camera> m_cameraCache;
     mutable bool m_cameraCacheValid = false;

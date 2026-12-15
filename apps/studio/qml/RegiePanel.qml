@@ -69,6 +69,125 @@ Panel {
     }
     readonly property string pipCornerNow: (pipRect.x < 0.5 ? (pipRect.y < 0.5 ? "tl" : "bl") : (pipRect.y < 0.5 ? "tr" : "br"))
 
+    function networkChip(state) {
+        return ({ waiting: qsTr("ATTENTE"), live: qsTr("REÇU"), stalled: qsTr("FIGÉE"), lost: qsTr("PERDUE"),
+                  reconnecting: qsTr("RECONNEXION"), error: qsTr("ERREUR"), stopped: qsTr("ARRÊTÉ") })[state] || qsTr("TÉLÉPHONE")
+    }
+
+    // Les téléphones en SRT : ajouter (port, latence, mot de passe), l'adresse à saisir dans l'appli, retirer.
+    Popup {
+        id: phonePopup
+        parent: Overlay.overlay
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        width: Math.min(620, parent.width - 40)
+        padding: 14
+        modal: false
+        background: Rectangle { color: Theme.panel; border.color: Theme.border; radius: Theme.radius }
+
+        contentItem: ColumnLayout {
+            objectName: "phonePopupContent"
+            spacing: 8
+            Text {
+                text: qsTr("Téléphones en SRT (réseau local)")
+                color: Theme.text
+                font.pixelSize: Theme.fontBase
+                font.weight: Font.DemiBold
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSmall
+                text: qsTr("Le téléphone et ce poste sont sur le même réseau (même Wi-Fi). Dans l'appli du téléphone (par exemple Larix Broadcaster), "
+                           + "créez une connexion SRT en mode « caller » vers l'adresse ci-dessous, avec son mot de passe ; vidéo H.264 ou HEVC, une image "
+                           + "clé par seconde. Le son n'est pas repris. Au premier usage, macOS peut demander d'autoriser les connexions entrantes.")
+            }
+            Repeater {
+                model: Sources.networkSources
+                RowLayout {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        FullText {
+                            Layout.fillWidth: true
+                            text: modelData.name + " — " + modelData.label
+                            color: modelData.state === "live" ? Theme.ok : Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                        }
+                        TextEdit {
+                            objectName: "phoneAddress-" + index
+                            Layout.fillWidth: true
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            text: qsTr("%1   ·   mot de passe : %2   ·   latence : %3 ms").arg(modelData.address)
+                                  .arg(modelData.passphrase.length > 0 ? modelData.passphrase : qsTr("aucun")).arg(modelData.latencyMs)
+                        }
+                    }
+                    LButton {
+                        objectName: "phoneRemove-" + index
+                        text: qsTr("Retirer")
+                        implicitHeight: 26
+                        font.pixelSize: Theme.fontSmall
+                        hint: qsTr("Ferme l'écoute de ce téléphone (s'il est à l'antenne, il disparaît)")
+                        onClicked: Sources.removeNetworkSource(modelData.id)
+                    }
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 4
+                columnSpacing: 8
+                rowSpacing: 4
+                Text { text: qsTr("Nom"); color: Theme.textDim; font.pixelSize: Theme.fontSmall }
+                Text { text: qsTr("Port"); color: Theme.textDim; font.pixelSize: Theme.fontSmall }
+                Text { text: qsTr("Latence (ms)"); color: Theme.textDim; font.pixelSize: Theme.fontSmall }
+                Text { text: qsTr("Mot de passe"); color: Theme.textDim; font.pixelSize: Theme.fontSmall }
+                LField { id: phoneName; objectName: "phoneName"; Layout.fillWidth: true; placeholderText: qsTr("Téléphone") }
+                LField { id: phonePort; objectName: "phonePort"; Layout.preferredWidth: 80; text: "9000"; inputMethodHints: Qt.ImhDigitsOnly }
+                LField { id: phoneLatency; objectName: "phoneLatency"; Layout.preferredWidth: 80; text: "200"; inputMethodHints: Qt.ImhDigitsOnly }
+                LField { id: phonePassphrase; objectName: "phonePassphrase"; Layout.fillWidth: true }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                FullText {
+                    id: phoneMessage
+                    objectName: "phoneMessage"
+                    Layout.fillWidth: true
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+                LButton {
+                    objectName: "phoneAdd"
+                    text: qsTr("Ajouter")
+                    primary: true
+                    onClicked: {
+                        const result = Sources.addSrtSource(phoneName.text, parseInt(phonePort.text), parseInt(phoneLatency.text), phonePassphrase.text)
+                        phoneMessage.text = result.message
+                        if (result.ok) {
+                            phonePort.text = String(parseInt(phonePort.text) + 1)
+                            phonePassphrase.text = Sources.generatePassphrase()
+                        }
+                    }
+                }
+                LButton {
+                    objectName: "phoneClose"
+                    text: qsTr("Fermer")
+                    onClicked: phonePopup.close()
+                }
+            }
+        }
+    }
+
     Popup {
         id: pipFramePopup
         parent: Overlay.overlay
@@ -456,15 +575,59 @@ Panel {
                         }
                     }
 
+                    Rectangle {
+                        objectName: "regiePhoneCard"
+                        width: 190
+                        height: parent.height
+                        radius: Theme.radius
+                        color: Theme.panelAlt
+                        border.width: 1
+                        border.color: Theme.border
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            spacing: 4
+                            FullText {
+                                Layout.fillWidth: true
+                                text: qsTr("Téléphone (SRT, même Wi-Fi)")
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                            }
+                            LButton {
+                                objectName: "addPhoneSource"
+                                Layout.fillWidth: true
+                                text: Sources.networkSources.length > 0 ? qsTr("Téléphones…") : qsTr("Ajouter un téléphone…")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                enabled: Sources.srtAvailable
+                                disabledReason: qsTr("La réception SRT n'est pas dans cette construction de Lyne (tools/build-media-deps.sh)")
+                                hint: qsTr("Un téléphone sur le même réseau envoie sa caméra ou son écran en SRT (appli comme Larix Broadcaster)")
+                                onClicked: {
+                                    phonePassphrase.text = Sources.generatePassphrase()
+                                    phoneMessage.text = ""
+                                    phonePopup.open()
+                                }
+                            }
+                        }
+                    }
+
                     Repeater {
                         model: root.cameras
                         Rectangle {
                             id: cameraCard
                             required property var modelData
                             required property int index
+                            // Un téléphone (SRT) : son état de réception ; une caméra : l'autorisation de macOS.
+                            readonly property var network: {
+                                Sources.revision
+                                return modelData.network === true ? (Sources.networkSources.find(n => n.id === modelData.id) || null) : null
+                            }
+                            readonly property string refusal: network ? (network.visible ? "" : qsTr("« %1 » n'envoie rien pour l'instant : %2").arg(network.name).arg(network.label))
+                                                                      : root.cameraRefusal
                             readonly property bool onAir: (Live.cameraBase.cameraId || "") === modelData.id
                             readonly property bool prepared: !onAir && (root.preview.baseSource || {}).cameraId === modelData.id
-                            readonly property bool usable: Live.serviceOpen && Sources.cameraPermission === "granted"
+                            readonly property bool usable: Live.serviceOpen && (network ? network.visible : Sources.cameraPermission === "granted")
 
                             objectName: "regieCamera-" + index
                             width: 200
@@ -488,8 +651,10 @@ Panel {
                                         font.weight: Font.DemiBold
                                     }
                                     Text {
-                                        text: cameraCard.onAir ? qsTr("PROGRAMME") : (cameraCard.prepared ? qsTr("PREVIEW") : qsTr("CAMÉRA"))
-                                        color: cameraCard.onAir ? Theme.live : (cameraCard.prepared ? Theme.preview : Theme.textDim)
+                                        text: cameraCard.onAir ? qsTr("PROGRAMME") : (cameraCard.prepared ? qsTr("PREVIEW")
+                                              : (cameraCard.network ? root.networkChip(cameraCard.network.state) : qsTr("CAMÉRA")))
+                                        color: cameraCard.onAir ? Theme.live : (cameraCard.prepared ? Theme.preview
+                                               : (cameraCard.network && cameraCard.network.state === "live" ? Theme.ok : Theme.textDim))
                                         font.pixelSize: Theme.fontSmall
                                         font.weight: Font.DemiBold
                                     }
@@ -505,7 +670,7 @@ Panel {
                                         font.pixelSize: Theme.fontSmall
                                         accent: Theme.preview
                                         enabled: cameraCard.usable
-                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : root.cameraRefusal
+                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
                                         hint: qsTr("La caméra se prépare en base dans PREVIEW (l'antenne ne bouge pas)")
                                         onClicked: Live.sendToPreview({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
                                     }
@@ -517,7 +682,7 @@ Panel {
                                         font.pixelSize: Theme.fontSmall
                                         accent: Theme.live
                                         enabled: cameraCard.usable
-                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : root.cameraRefusal
+                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
                                         hint: qsTr("La caméra passe en base à l'antenne tout de suite : elle remplace la diapositive, ce qui passe par-dessus reste")
                                         onClicked: Live.sendDirectToLive({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
                                     }
