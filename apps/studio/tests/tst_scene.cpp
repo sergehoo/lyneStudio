@@ -347,6 +347,14 @@ private slots:
         QCOMPARE(Scenes::stack(old.scene).last().id, Scenes::kAnnouncementsId);   // bandeau sous le défilant et les annonces
         // La base vient de la position enregistrée, à part.
         QCOMPARE(Scenes::fromMix(mix, slideBase(QStringLiteral("chant"), 2)).base, slideBase(QStringLiteral("chant"), 2));
+        // Une caméra incrustée : source caméra.
+        ProgramMix camera;
+        camera.pip.shown = true;
+        camera.pip.cameraId = QStringLiteral("cam-1");
+        QCOMPARE(Scenes::fromMix(camera).overlay(Scenes::kPipId)->params.value(QStringLiteral("source")).toObject().value(QStringLiteral("kind")).toString(),
+                 QString("camera"));
+        QVERIFY(Scenes::fromMix(camera).overlay(Scenes::kPipId)->on);
+        QCOMPARE(ProgramMix::fromJson(camera.toJson()).pip.cameraId, QString("cam-1"));
         // Une bande réglée mais éteinte garde ses messages ; sans message, pas de bande.
         mix.ticker.shown = false;
         QVERIFY(!Scenes::fromMix(mix).overlay(Scenes::kTickerId)->on);

@@ -271,6 +271,8 @@ QString LiveSession::liveSlideLabel() const
 
 QString LiveSession::nextLabel() const
 {
+    if (cameraPrepared())
+        return cameraName(m_prepared.base->deviceId);
     const Position upcoming = upcomingPosition();
     if (!upcoming.isValid())
         return {};
@@ -346,6 +348,8 @@ QVariantMap LiveSession::currentSlide() const
 QVariantMap LiveSession::nextSlide() const
 {
     const Position upcoming = upcomingPosition();
+    if (cameraPrepared())
+        return SlideResolver::empty();   // une caméra préparée : PREVIEW la dessine par-dessus (baseSource)
     if (!upcoming.isValid() && !m_prepared.isEmpty())
         return m_programResolved;   // préparation sans autre base : PREVIEW garde celle de l'antenne
     return resolveAt(upcoming);
@@ -726,8 +730,12 @@ bool LiveSession::resume()
     m_resumeMix = ProgramMix();
     m_mix.band = saved.band;
     m_mix.pip = saved.pip;
-    if (m_mix.pip.shown && !pipRefusal(m_mix.pip.mediaId).isEmpty())
-        m_mix.pip.shown = false;   // le média incrusté a disparu
+    if (m_mix.pip.shown && !(m_mix.pip.cameraId.isEmpty() ? pipRefusal(m_mix.pip.mediaId) : cameraRefusal(m_mix.pip.cameraId)).isEmpty())
+        m_mix.pip.shown = false;   // le média ou la caméra incrustés ont disparu
+    if (!saved.background.cameraId.isEmpty() && cameraRefusal(saved.background.cameraId).isEmpty()) {
+        m_mix.background.cameraId = saved.background.cameraId;   // la caméra était en base : elle le redevient
+        updateMedia();
+    }
     if (m_mix.band.shown && bandItem() < 0)
         m_mix.band.shown = false;   // sa diapositive a disparu du déroulé
     if (saved.overlay.announcements)
@@ -881,12 +889,16 @@ QVariantMap LiveSession::pipMap() const
 {
     if (!m_mix.pip.shown)
         return {};
+    if (!m_mix.pip.cameraId.isEmpty())
+        return cameraDescription(m_mix.pip.cameraId, m_mix.pip.x, m_mix.pip.y, m_mix.pip.w, m_mix.pip.h, QStringLiteral("pip-camera-"));
     return pipDescription(m_mix.pip.mediaId, { { QStringLiteral("x"), m_mix.pip.x }, { QStringLiteral("y"), m_mix.pip.y },
                                                { QStringLiteral("w"), m_mix.pip.w }, { QStringLiteral("h"), m_mix.pip.h } });
 }
 
 QString LiveSession::pipSourceLabel() const
 {
+    if (!m_mix.pip.cameraId.isEmpty())
+        return cameraName(m_mix.pip.cameraId);
     return m_mix.pip.mediaId.isEmpty() ? QString() : lookupMedia(m_mix.pip.mediaId).name;
 }
 
@@ -897,10 +909,11 @@ bool LiveSession::showPip(const QString &mediaId)
         logWarning(kCategory, refusal);
         return false;
     }
-    if (m_mix.pip.shown && m_mix.pip.mediaId == mediaId)
+    if (m_mix.pip.shown && m_mix.pip.mediaId == mediaId && m_mix.pip.cameraId.isEmpty())
         return true;
     m_mix.pip.shown = true;
     m_mix.pip.mediaId = mediaId;
+    m_mix.pip.cameraId.clear();
     logInfo(kCategory, tr("Incrustation à l'antenne : %1.").arg(pipSourceLabel()));
     persistSession();
     notify();
@@ -935,7 +948,86 @@ QVariantList LiveSession::pipChoices() const
         if ((asset.kind == QLatin1String("image") || asset.kind == QLatin1String("video")) && QFileInfo::exists(asset.path))
             choices.append(QVariantMap { { QStringLiteral("id"), asset.id }, { QStringLiteral("name"), asset.name }, { QStringLiteral("kind"), asset.kind } });
     }
+    // Les caméras utilisables (présentes et autorisées).
+    if (m_cameras) {
+        for (const CameraDirectory::Camera &camera : m_cameras->availableCameras()) {
+            if (m_cameras->cameraRefusal(camera.id).isEmpty())
+                choices.append(QVariantMap { { QStringLiteral("id"), camera.id }, { QStringLiteral("name"), camera.name }, { QStringLiteral("kind"), QStringLiteral("camera") } });
+        }
+    }
     return choices;
+}
+
+// --- Caméras : en base (à la place de la diapositive) ou en incrustation ----------------------------------------
+
+QString LiveSession::cameraRefusal(const QString &cameraId) const
+{
+    if (cameraId.isEmpty())
+        return tr("Caméra : choisissez-en une.");
+    if (!m_cameras)
+        return tr("Caméra : ce poste n'en propose aucune.");
+    return m_cameras->cameraRefusal(cameraId);
+}
+
+QString LiveSession::cameraName(const QString &cameraId) const
+{
+    if (m_cameras) {
+        for (const CameraDirectory::Camera &camera : m_cameras->availableCameras()) {
+            if (camera.id == cameraId)
+                return camera.name;
+        }
+    }
+    return tr("Caméra absente");
+}
+
+QVariantMap LiveSession::cameraDescription(const QString &cameraId, double x, double y, double w, double h, const QString &prefix) const
+{
+    if (!cameraRefusal(cameraId).isEmpty())
+        return {};
+    return { { QStringLiteral("id"), prefix + cameraId }, { QStringLiteral("cameraId"), cameraId }, { QStringLiteral("kind"), QStringLiteral("camera") },
+             { QStringLiteral("name"), cameraName(cameraId) }, { QStringLiteral("source"), CameraDirectory::sourceOf(cameraId) },
+             { QStringLiteral("x"), x }, { QStringLiteral("y"), y }, { QStringLiteral("w"), w }, { QStringLiteral("h"), h } };
+}
+
+QVariantMap LiveSession::cameraBaseMap() const
+{
+    if (m_mix.background.cameraId.isEmpty() || m_mix.background.cleared)
+        return {};
+    return cameraDescription(m_mix.background.cameraId, 0, 0, 1, 1, QStringLiteral("base-camera-"));
+}
+
+bool LiveSession::showCameraBase(const QString &cameraId)
+{
+    const QString refusal = cameraRefusal(cameraId);
+    if (!refusal.isEmpty()) {
+        logWarning(kCategory, refusal);
+        return false;
+    }
+    m_mix.background.cameraId = cameraId;
+    m_mix.background.cleared = false;
+    logInfo(kCategory, tr("Caméra en base à l'antenne : %1 (la diapositive est masquée, ce qui passe par-dessus reste).").arg(cameraName(cameraId)));
+    updateMedia();
+    persistSession();
+    notify();
+    return true;
+}
+
+bool LiveSession::showPipCamera(const QString &cameraId)
+{
+    const QString refusal = cameraRefusal(cameraId);
+    if (!refusal.isEmpty()) {
+        logWarning(kCategory, refusal);
+        return false;
+    }
+    if (m_mix.pip.shown && m_mix.pip.cameraId == cameraId)
+        return true;
+    m_mix.pip.shown = true;
+    m_mix.pip.cameraId = cameraId;
+    m_mix.pip.mediaId.clear();
+    logInfo(kCategory, tr("Caméra en incrustation : %1.").arg(cameraName(cameraId)));
+    persistSession();
+    notify();
+    return true;
 }
 
 // --- Régie à deux pistes : PREVIEW et LIVE ----------------------------------------------------------------------
@@ -969,7 +1061,10 @@ Scene LiveSession::liveScene() const
 {
     SceneBase base;
     const Position program = positionOf(m_programItemId, m_programSlideId);
-    if (program.isValid()) {
+    if (!m_mix.background.cameraId.isEmpty()) {
+        base.kind = SceneBase::Kind::Camera;
+        base.deviceId = m_mix.background.cameraId;
+    } else if (program.isValid()) {
         base.kind = SceneBase::Kind::Slide;
         base.itemId = m_programItemId;
         base.slide = program.slide;
@@ -981,6 +1076,8 @@ Scene LiveSession::previewScene() const
 {
     SceneChanges changes = m_prepared;
     const Position upcoming = upcomingPosition();
+    if (cameraPrepared())
+        return Scenes::composed(liveScene(), changes);
     changes.base.reset();
     if (upcoming.isValid()) {
         SceneBase base;
@@ -1010,7 +1107,11 @@ QVariantMap LiveSession::sceneMap(const Scene &scene) const
 
 QVariantMap LiveSession::liveSceneMap() const
 {
-    QVariantMap map = sceneMap(liveScene());
+    if (m_liveSceneRevision == m_revision)
+        return m_liveSceneCache;
+    m_liveSceneRevision = m_revision;
+    QVariantMap &map = m_liveSceneCache;
+    map = sceneMap(liveScene());
     map.insert(QStringLiteral("safety"), m_mix.safety);
     map.insert(QStringLiteral("black"), m_mix.black);
     return map;
@@ -1018,10 +1119,16 @@ QVariantMap LiveSession::liveSceneMap() const
 
 QVariantMap LiveSession::previewSceneMap() const
 {
+    if (m_previewSceneRevision == m_revision)
+        return m_previewSceneCache;
+    m_previewSceneRevision = m_revision;
     const Scene scene = previewScene();
-    QVariantMap map = sceneMap(scene);
+    QVariantMap &map = m_previewSceneCache;
+    map = sceneMap(scene);
     map.insert(QStringLiteral("prepared"), !m_prepared.isEmpty());
     map.insert(QStringLiteral("slide"), resolveAt(positionOfBase(scene.base)));
+    if (scene.base.kind == SceneBase::Kind::Camera && !scene.mediaCleared)
+        map.insert(QStringLiteral("baseSource"), cameraDescription(scene.base.deviceId, 0, 0, 1, 1, QStringLiteral("base-camera-")));
     // Ce que le moniteur PREVIEW dessine par-dessus la base : le bandeau résolu et la bande défilante.
     const SceneOverlay *band = scene.overlay(Scenes::kBandId);
     if (band && band->on) {
@@ -1040,9 +1147,15 @@ QVariantMap LiveSession::previewSceneMap() const
     const SceneOverlay *ticker = scene.overlay(Scenes::kTickerId);
     map.insert(QStringLiteral("tickerShown"), ticker && ticker->on);
     const SceneOverlay *pip = scene.overlay(Scenes::kPipId);
-    if (pip && pip->on)
-        map.insert(QStringLiteral("pip"), pipDescription(pip->params.value(QStringLiteral("source")).toObject().value(QStringLiteral("mediaId")).toString(),
-                                                         pip->params.value(QStringLiteral("rect")).toObject()));
+    if (pip && pip->on) {
+        const QJsonObject source = pip->params.value(QStringLiteral("source")).toObject();
+        const QJsonObject rect = pip->params.value(QStringLiteral("rect")).toObject();
+        map.insert(QStringLiteral("pip"), source.value(QStringLiteral("kind")).toString() == QLatin1String("camera")
+                                              ? cameraDescription(source.value(QStringLiteral("deviceId")).toString(), rect.value(QStringLiteral("x")).toDouble(),
+                                                                  rect.value(QStringLiteral("y")).toDouble(), rect.value(QStringLiteral("w")).toDouble(),
+                                                                  rect.value(QStringLiteral("h")).toDouble(), QStringLiteral("pip-camera-"))
+                                              : pipDescription(source.value(QStringLiteral("mediaId")).toString(), rect));
+    }
     const SceneOverlay *announcements = scene.overlay(Scenes::kAnnouncementsId);
     map.insert(QStringLiteral("announcementsShown"), announcements && announcements->on);
     return map;
@@ -1064,8 +1177,16 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
     if (track == QLatin1String("base")) {
         const QString kind = ref.value(QStringLiteral("kind"), QStringLiteral("slide")).toString();
         if (kind == QLatin1String("camera")) {
-            *why = tr("Aucune caméra n'est encore gérée par Lyne : rien n'est envoyé.");
-            return std::nullopt;
+            SceneBase camera;
+            camera.kind = SceneBase::Kind::Camera;
+            camera.deviceId = ref.value(QStringLiteral("deviceId")).toString();
+            const QString refusal = cameraRefusal(camera.deviceId);
+            if (!refusal.isEmpty()) {
+                *why = refusal;
+                return std::nullopt;
+            }
+            changes.base = camera;
+            return changes;
         }
         if (kind == QLatin1String("media")) {
             *why = tr("Un média de la bibliothèque passe en base une fois ajouté au déroulé, ou épinglé en fond du direct.");
@@ -1145,11 +1266,9 @@ std::optional<SceneChanges> LiveSession::changesFromRef(const QVariantMap &ref, 
                 overlay.params.remove(QStringLiteral("mediaId"));
             }
             const QJsonObject source = overlay.params.value(QStringLiteral("source")).toObject();
-            if (source.value(QStringLiteral("kind")).toString() == QLatin1String("camera")) {
-                *why = tr("Aucune caméra n'est encore gérée par Lyne : rien n'est envoyé.");
-                return std::nullopt;
-            }
-            const QString refusal = pipRefusal(source.value(QStringLiteral("mediaId")).toString());
+            const bool camera = source.value(QStringLiteral("kind")).toString() == QLatin1String("camera");
+            const QString refusal = camera ? cameraRefusal(source.value(QStringLiteral("deviceId")).toString())
+                                           : pipRefusal(source.value(QStringLiteral("mediaId")).toString());
             if (!refusal.isEmpty()) {
                 *why = refusal;
                 return std::nullopt;
@@ -1264,7 +1383,10 @@ bool LiveSession::clearLayer(const QString &layer)
 bool LiveSession::applyToLive(const Scene &target)
 {
     const Scene live = liveScene();
-    if (target.base != live.base) {
+    if (target.base != live.base && target.base.kind == SceneBase::Kind::Camera) {
+        if (!showCameraBase(target.base.deviceId))
+            return false;
+    } else if (target.base != live.base) {
         const Position position = positionOfBase(target.base);
         if (!position.isValid())
             return false;
@@ -1289,10 +1411,13 @@ bool LiveSession::applyToLive(const Scene &target)
             const QJsonObject rect = overlay.params.value(QStringLiteral("rect")).toObject();
             setPipRect(rect.value(QStringLiteral("x")).toDouble(m_mix.pip.x), rect.value(QStringLiteral("y")).toDouble(m_mix.pip.y),
                        rect.value(QStringLiteral("w")).toDouble(m_mix.pip.w), rect.value(QStringLiteral("h")).toDouble(m_mix.pip.h));
-            if (overlay.on)
-                showPip(overlay.params.value(QStringLiteral("source")).toObject().value(QStringLiteral("mediaId")).toString());
-            else
+            const QJsonObject source = overlay.params.value(QStringLiteral("source")).toObject();
+            if (!overlay.on)
                 hidePip();
+            else if (source.value(QStringLiteral("kind")).toString() == QLatin1String("camera"))
+                showPipCamera(source.value(QStringLiteral("deviceId")).toString());
+            else
+                showPip(source.value(QStringLiteral("mediaId")).toString());
         } else if (overlay.kind == QLatin1String("band")) {
             SceneBase source;
             source.kind = SceneBase::Kind::Slide;
@@ -1412,7 +1537,7 @@ bool LiveSession::setChannelShown(const QString &channel, bool shown)
             hidePip();
             return true;
         }
-        return showPip(m_mix.pip.mediaId);
+        return m_mix.pip.cameraId.isEmpty() ? showPip(m_mix.pip.mediaId) : showPipCamera(m_mix.pip.cameraId);
     }
     else if (channel == QLatin1String("band")) {
         if (!shown) {
@@ -1636,7 +1761,8 @@ void LiveSession::updateMedia()
         playable = { { QStringLiteral("mediaId"), pinned.kind == QLatin1String("video") ? pinned.id : QString() },
                      { QStringLiteral("loop"), true }, { QStringLiteral("missing"), !pinned.exists() } };
     }
-    if (!m_mix.background.cleared && !playable.value(QStringLiteral("missing")).toBool())
+    // Une caméra en base remplace la diapositive : son média ne joue pas dessous.
+    if (!m_mix.background.cleared && m_mix.background.cameraId.isEmpty() && !playable.value(QStringLiteral("missing")).toBool())
         mediaId = playable.value(QStringLiteral("mediaId")).toString();
 
     if (mediaId == m_loadedMediaId) {

@@ -142,6 +142,7 @@ private:
     void stepTicker();
     void stepBand();
     void stepPip();
+    void stepCamera();
     void stepOutputFrame();
     void stepEditorMatchesOutput();
     void stepMediaOnOutput();

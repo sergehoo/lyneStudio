@@ -41,6 +41,9 @@ Item {
     property var lastBand: ({})
     // Incrustation (PiP) : entre le fond de la base et son texte.
     property var pip: ({})
+    // Caméra en base : elle remplace la diapositive (dont le texte est masqué) ; ce qui passe par-dessus reste.
+    property var baseSource: ({})
+    readonly property bool sourceBased: (baseSource.id || "").length > 0
     onBandChanged: if (root.banded) root.lastBand = root.band
     readonly property bool pinned: (pinnedBackground.kind || "").length > 0
     onPinnedChanged: show()
@@ -115,14 +118,14 @@ Item {
             textParent: backText
             visible: opacity > 0
             opacity: 0
-            hideText: root.textCleared
+            hideText: root.textCleared || root.sourceBased
             hideMedia: root.mediaCleared
         }
 
         SlideLayer {
             id: front
             textParent: frontText
-            hideText: root.textCleared
+            hideText: root.textCleared || root.sourceBased
             hideMedia: root.mediaCleared
             showVideo: root.showVideo
             liveSince: root.liveSince
@@ -159,6 +162,10 @@ Item {
 
         // Incrustation, puis le texte de la base par-dessus (dessiné ici par ses diapositives, voir SlideLayer.textParent) :
         // aucun média ne passe au-dessus d'un texte.
+        PipLayer {
+            objectName: "baseSourceLayer"
+            pip: root.baseSource
+        }
         PipLayer {
             objectName: "pipLayer"
             pip: root.pip

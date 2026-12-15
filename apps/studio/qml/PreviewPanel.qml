@@ -28,6 +28,7 @@ Panel {
     readonly property string frameState: frameOutput.state          // closed | opening | showing | lost
     // Espace Régie : SUIVANT devient PREVIEW (la même chose : ce que « Prendre » ou « Suivant » enverra).
     property bool regieMode: false
+    readonly property var preview: Live.previewScene   // lu une fois pour le moniteur PREVIEW
     readonly property bool frameIsAudience: frameKey === "audience"
     // Image réelle seulement si la sortie affiche (confirmation du moteur) et qu'une image a été relue.
     readonly property bool realImage: frameState === "showing" && outputMirror.hasFrame
@@ -298,6 +299,7 @@ Panel {
                     ticker: Live.rehearsal ? ({}) : Live.ticker
                     band: Live.rehearsal ? ({}) : Live.bandSlide
                     pip: Live.rehearsal ? ({}) : Live.pip
+                    baseSource: Live.rehearsal ? ({}) : Live.cameraBase
                     // En répétition, les sécurités du programme ne masquent pas ce qu'on répète.
                     black: !Live.rehearsal && Live.black
                     safety: !Live.rehearsal && Live.safety
@@ -405,11 +407,12 @@ Panel {
                     anchors.margins: 2
                     slide: Live.nextSlide
                     pinnedBackground: Live.pinnedBackground
-                    band: Live.previewScene.bandSlide || ({})
-                    pip: Live.previewScene.pip || ({})
-                    ticker: Live.previewScene.tickerShown === true ? Object.assign({}, Live.ticker, { shown: true }) : ({})
-                    textCleared: Live.previewScene.textCleared === true
-                    mediaCleared: Live.previewScene.mediaCleared === true
+                    band: root.preview.bandSlide || ({})
+                    pip: root.preview.pip || ({})
+                    baseSource: root.preview.baseSource || ({})
+                    ticker: root.preview.tickerShown === true ? Object.assign({}, Live.ticker, { shown: true }) : ({})
+                    textCleared: root.preview.textCleared === true
+                    mediaCleared: root.preview.mediaCleared === true
                     operatorView: true
                     guides: true
                 }

@@ -46,6 +46,7 @@ Item {
         ticker: Live.ticker
         band: Live.bandSlide
         pip: Live.pip
+        baseSource: Live.cameraBase
         black: Live.black
         safety: Live.safety
         safetySlide: Live.safetySlide

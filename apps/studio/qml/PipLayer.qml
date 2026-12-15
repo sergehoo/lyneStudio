@@ -14,7 +14,8 @@ Item {
     property var lastPip: ({})
     onPipChanged: if (shown) lastPip = pip
     readonly property var current: shown ? pip : lastPip
-    readonly property bool isVideo: current.kind === "video"
+    // Une vidéo ou une caméra : des images du pool des sources ; sinon une image fixe.
+    readonly property bool isVideo: current.kind === "video" || current.kind === "camera"
     readonly property url videoUrl: shown && isVideo ? (pip.source || "") : ""
 
     width: 1920
@@ -32,35 +33,41 @@ Item {
         color: "black"
         clip: true
 
-        Image {
+        // Rien n'est créé tant qu'il n'y a rien à montrer : chaque vue (vignettes comprises) porte cette couche.
+        Loader {
             anchors.fill: parent
-            visible: !root.isVideo
-            source: !root.isVideo ? (root.current.source || "") : ""
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            sourceSize.width: Math.min(1920, Math.ceil(width))
+            active: !root.isVideo && root.visible
+            sourceComponent: Image {
+                source: root.current.source || ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+                sourceSize.width: Math.min(1920, Math.ceil(width))
+            }
         }
-        VideoOutput {
-            id: video
+        Loader {
             anchors.fill: parent
-            visible: root.isVideo
-            fillMode: VideoOutput.PreserveAspectCrop
-            property url attached: ""
+            active: root.isVideo && root.visible
+            sourceComponent: VideoOutput {
+                id: video
+                fillMode: VideoOutput.PreserveAspectCrop
+                property url attached: ""
+                readonly property url wanted: root.videoUrl
+                // Abonnée au pool tant que l'incrustation est montrée ; pendant qu'elle s'efface, la dernière image reste.
+                function rebind() {
+                    if (video.attached.toString().length > 0)
+                        Sources.detach(video.attached, video.videoSink)
+                    video.attached = video.wanted
+                    if (video.wanted.toString().length > 0)
+                        Sources.attach(video.wanted, video.videoSink)
+                }
+                onWantedChanged: rebind()
+                Component.onCompleted: rebind()
+                Component.onDestruction: {
+                    if (video.attached.toString().length > 0)
+                        Sources.detach(video.attached, video.videoSink)
+                }
+            }
         }
-    }
-
-    function rebind() {
-        if (video.attached.toString().length > 0)
-            Sources.detach(video.attached, video.videoSink)
-        video.attached = root.videoUrl
-        if (root.videoUrl.toString().length > 0)
-            Sources.attach(root.videoUrl, video.videoSink)
-    }
-    onVideoUrlChanged: rebind()
-    Component.onCompleted: rebind()
-    Component.onDestruction: {
-        if (video.attached.toString().length > 0)
-            Sources.detach(video.attached, video.videoSink)
     }
 }

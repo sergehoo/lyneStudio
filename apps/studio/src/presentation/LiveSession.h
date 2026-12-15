@@ -4,6 +4,7 @@
 #include "data/Model.h"
 #include "presentation/ProgramMix.h"
 #include "presentation/Scene.h"
+#include "core/CameraDirectory.h"
 
 #include <QHash>
 #include <QJsonObject>
@@ -84,6 +85,8 @@ class LiveSession : public QObject
     // dernier média incrusté, à l'antenne ou non.
     Q_PROPERTY(QVariantMap pip READ pipMap NOTIFY changed)
     Q_PROPERTY(QString pipSourceLabel READ pipSourceLabel NOTIFY changed)
+    // Caméra en base (Piste 1) : { id, kind: "camera", source, name, x: 0, y: 0, w: 1, h: 1 }, vide sinon (ou effacée).
+    Q_PROPERTY(QVariantMap cameraBase READ cameraBaseMap NOTIFY changed)
     Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
     Q_PROPERTY(QVariantMap previewScene READ previewSceneMap NOTIFY changed)
     Q_PROPERTY(bool previewPrepared READ isPreviewPrepared NOTIFY changed)
@@ -221,6 +224,15 @@ public:
     Q_INVOKABLE bool setPipRect(double x, double y, double w, double h);
     // Les médias incrustables : { id, name, kind }, images et vidéos présentes.
     Q_INVOKABLE QVariantList pipChoices() const;
+
+    // Caméras : l'annuaire du poste (ou un annuaire simulé, dans les essais). Sans annuaire, toute caméra est refusée.
+    void setCameraDirectory(const CameraDirectory *directory) { m_cameras = directory; }
+    QVariantMap cameraBaseMap() const;
+    // La caméra remplace la diapositive en base : texte de la diapositive masqué, son média arrêté ; bandeau, titres,
+    // bande défilante et annonces restent par-dessus. Une diapositive envoyée ensuite la remplace.
+    Q_INVOKABLE bool showCameraBase(const QString &cameraId);
+    // Incruste une caméra (au lieu d'un média).
+    Q_INVOKABLE bool showPipCamera(const QString &cameraId);
     Q_INVOKABLE void hideBand();
 
     Scene liveScene() const;
@@ -300,6 +312,10 @@ private:
     QVariantMap sceneMap(const Scene &scene) const;
     QVariantMap pipDescription(const QString &mediaId, const QJsonObject &rect) const;
     QString pipRefusal(const QString &mediaId) const;
+    QString cameraRefusal(const QString &cameraId) const;
+    QString cameraName(const QString &cameraId) const;
+    QVariantMap cameraDescription(const QString &cameraId, double x, double y, double w, double h, const QString &prefix) const;
+    bool cameraPrepared() const { return m_prepared.base && m_prepared.base->kind == SceneBase::Kind::Camera; }
     Position previousPosition() const;
     bool movePointer(const Position &position);
     void applyProgram(const Position &position);
@@ -341,6 +357,12 @@ private:
     QString m_loadedMediaId;
     qint64 m_programSince = 0;
     int m_revision = 0;
+    // PREVIEW et LIVE décrits une fois par changement d'état : l'interface les lit à de nombreux endroits, et décrire
+    // PREVIEW résout une diapositive (mise en page du texte).
+    mutable QVariantMap m_previewSceneCache;
+    mutable QVariantMap m_liveSceneCache;
+    mutable int m_previewSceneRevision = -1;
+    mutable int m_liveSceneRevision = -1;
     bool m_rehearsal = false;
     bool m_programPending = false;
     bool m_mediaEnded = false;
@@ -349,6 +371,7 @@ private:
     // Le programme en canaux (fond, contenu, annonces, sécurité, noir) : chacun s'affiche et s'efface seul.
     ProgramMix m_mix;
     ProgramMix m_resumeMix;            // état des canaux à rendre avec la reprise
+    const CameraDirectory *m_cameras = nullptr;
     SceneChanges m_prepared;           // préparation de PREVIEW (non enregistrée : une reprise rend LIVE seulement)
     QString m_takeTransition = QStringLiteral("slide");
     QString m_transitionOverride;      // transition imposée au prochain envoi au programme par la régie

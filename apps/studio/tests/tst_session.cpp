@@ -5,6 +5,7 @@
 #include "content/SlideBuilder.h"
 #include "content/SongParser.h"
 #include "data/Library.h"
+#include "core/CameraDirectory.h"
 #include "core/SceneClock.h"
 #include "presentation/LiveSession.h"
 #include "presentation/ServiceDocument.h"
@@ -36,6 +37,26 @@ QVariantMap objectAt(const QVariantMap &resolved, int index)
 }
 
 } // namespace
+
+
+// Un annuaire de caméras simulé : la vraie caméra ne s'essaie que sur le matériel (autotest, avec l'accord de macOS).
+class FakeCameras : public lyne::CameraDirectory
+{
+public:
+    QList<Camera> cameras { { QStringLiteral("cam-1"), QStringLiteral("Caméra d'essai") } };
+    bool allowed = true;
+    QList<Camera> availableCameras() const override { return cameras; }
+    QString cameraRefusal(const QString &id) const override
+    {
+        if (!allowed)
+            return QStringLiteral("Accès aux caméras refusé (essai).");
+        for (const Camera &camera : cameras) {
+            if (camera.id == id)
+                return {};
+        }
+        return QStringLiteral("Caméra absente (essai).");
+    }
+};
 
 class SessionTest : public QObject
 {
@@ -1044,6 +1065,77 @@ private slots:
                                             { "params", QVariantMap { { "source", QVariantMap { { "kind", "camera" }, { "deviceId", "x" } } } } } }));
         QVERIFY(!m_live->sendDirectToLive({ { "track", "overlay" }, { "kind", "pip" }, { "params", QVariantMap { { "mediaId", missing } } } }));
         QVERIFY(m_live->pipMap().isEmpty());
+    }
+
+    // Une caméra en base remplace la diapositive (son texte masqué, son média arrêté) ; en incrustation, elle passe sous
+    // le texte ; une diapositive envoyée la remplace ; la régie la prépare et l'envoie ; refus en clair.
+    void aCameraBecomesTheBaseOrAPipAndASlideReplacesIt()
+    {
+        buildService();
+        const QString serviceId = m_document->service().id;
+        QVERIFY(m_live->goTo(1, 0));
+        QVERIFY(!m_live->showCameraBase("cam-1"));                              // aucun annuaire : aucune caméra
+        FakeCameras cameras;
+        m_live->setCameraDirectory(&cameras);
+        QVERIFY(!m_live->showCameraBase("autre"));
+        QVERIFY(m_live->showCameraBase("cam-1"));
+        const QVariantMap base = m_live->cameraBaseMap();
+        QCOMPARE(base.value("source").toString(), QString("camera:cam-1"));
+        QCOMPARE(base.value("name").toString(), QString("Caméra d'essai"));
+        QCOMPARE(base.value("w").toDouble(), 1.0);
+        QCOMPARE(m_live->liveScene().base.kind, SceneBase::Kind::Camera);
+        QVERIFY(!Scenes::stack(m_live->liveScene()).contains(Layer { "base-text", "slide", LayerClass::BaseText }));
+        // Ce qui passe par-dessus reste : un bandeau au-dessus de la caméra.
+        QVERIFY(m_live->showBand(3, 0));
+        QCOMPARE(Scenes::stack(m_live->liveScene()).last().id, Scenes::kBandId);
+        // « Effacer média » la masque ; « Média » la rend.
+        m_live->setMediaCleared(true);
+        QVERIFY(m_live->cameraBaseMap().isEmpty());
+        m_live->setMediaCleared(false);
+        QVERIFY(!m_live->cameraBaseMap().isEmpty());
+        QCoreApplication::processEvents();
+        {
+            // Reprise : la caméra revient en base si elle est encore là.
+            ServiceDocument document(m_library);
+            LiveSession live(&document, m_library);
+            live.setCameraDirectory(&cameras);
+            QVERIFY(document.open(serviceId));
+            QVERIFY(live.resume());
+            QCOMPARE(live.cameraBaseMap().value("cameraId").toString(), QString("cam-1"));
+        }
+        // Une diapositive envoyée remplace la caméra.
+        QVERIFY(m_live->goTo(1, 1));
+        QVERIFY(m_live->cameraBaseMap().isEmpty());
+        QCOMPARE(m_live->liveScene().base.kind, SceneBase::Kind::Slide);
+
+        // Par la régie : préparée (PREVIEW la montre, l'antenne ne bouge pas), puis prise.
+        QVERIFY(m_live->sendToPreview({ { "track", "base" }, { "kind", "camera" }, { "deviceId", "cam-1" } }));
+        QVERIFY(m_live->cameraBaseMap().isEmpty());
+        QCOMPARE(m_live->previewSceneMap().value("baseSource").toMap().value("cameraId").toString(), QString("cam-1"));
+        QCOMPARE(m_live->nextLabel(), QString("Caméra d'essai"));
+        QVERIFY(m_live->hasNext());
+        QVERIFY(m_live->takePreviewToLive());
+        QCOMPARE(m_live->cameraBaseMap().value("cameraId").toString(), QString("cam-1"));
+        QVERIFY(!m_live->isPreviewPrepared());
+
+        // En incrustation : sous le texte ; la liste des incrustations la propose.
+        bool listed = false;
+        for (const QVariant &choice : m_live->pipChoices())
+            listed = listed || (choice.toMap().value("kind") == "camera" && choice.toMap().value("id") == "cam-1");
+        QVERIFY(listed);
+        QVERIFY(m_live->goTo(1, 0));
+        QVERIFY(m_live->sendDirectToLive({ { "track", "overlay" }, { "kind", "pip" },
+                                           { "params", QVariantMap { { "source", QVariantMap { { "kind", "camera" }, { "deviceId", "cam-1" } } } } } }));
+        QCOMPARE(m_live->pipMap().value("kind").toString(), QString("camera"));
+        QCOMPARE(m_live->pipSourceLabel(), QString("Caméra d'essai"));
+        const QList<Layer> layers = Scenes::stack(m_live->liveScene());
+        QVERIFY(layers.indexOf(Layer { Scenes::kPipId, "pip", LayerClass::Picture }) < layers.indexOf(Layer { "base-text", "slide", LayerClass::BaseText }));
+        // Accès refusé : plus rien ne passe, et la raison est dite.
+        cameras.allowed = false;
+        QVERIFY(m_live->pipMap().isEmpty());
+        QVERIFY(!m_live->showCameraBase("cam-1"));
+        QVERIFY(!m_live->sendToPreview({ { "track", "base" }, { "kind", "camera" }, { "deviceId", "cam-1" } }));
+        m_live->setCameraDirectory(nullptr);
     }
 
     void snapshotDescribesTheSessionForRemotes()

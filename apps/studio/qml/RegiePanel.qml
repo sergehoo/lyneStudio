@@ -32,22 +32,32 @@ Panel {
         return (scene.overlays || []).some(o => o.id === id)
     }
     readonly property bool sectionChosen: Live.selectedItemKind === "section"
+    // Les caméras du poste, demandées seulement quand l'espace Régie est montré.
+    readonly property var cameras: root.visible ? Sources.cameras : []
+    // PREVIEW et LIVE lus une fois pour tout le panneau.
+    readonly property var preview: Live.previewScene
+    readonly property var onAir: Live.liveScene
 
     // --- Incrustation : le média et le cadre de PREVIEW s'il y est préparé, sinon de l'antenne -------------------
     property var pipChoices: {
         Live.revision
         return root.visible ? Live.pipChoices() : []
     }
-    readonly property var pipPrepared: Live.previewScene.pip || ({})
-    readonly property bool pipOnlyInPreview: (pipPrepared.mediaId || "").length > 0 && !root.overlayOn(Live.liveScene, "pip")
+    readonly property var pipPrepared: root.preview.pip || ({})
+    readonly property bool pipOnlyInPreview: (pipPrepared.mediaId || pipPrepared.cameraId || "").length > 0 && !root.overlayOn(root.onAir, "pip")
+    readonly property string cameraRefusal: Sources.cameraPermission === "denied"
+                                            ? qsTr("Accès aux caméras refusé : Réglages Système › Confidentialité et sécurité › Caméra")
+                                            : qsTr("Accès aux caméras pas encore autorisé : « Autoriser les caméras »")
     readonly property var pipShown: pipOnlyInPreview ? pipPrepared : (Live.pip.mediaId ? Live.pip : pipPrepared)
-    readonly property string pipMediaId: pipShown.mediaId || ""
+    readonly property string pipMediaId: pipShown.mediaId || pipShown.cameraId || ""
     readonly property var pipRect: ({ x: pipShown.x === undefined ? 0.64 : pipShown.x, y: pipShown.y === undefined ? 0.06 : pipShown.y,
                                       w: pipShown.w || 0.3, h: pipShown.h || 0.3 })
     // Le cadre se règle là où l'incrustation est : en PREVIEW si elle n'y est que préparée, sinon à l'antenne.
     function setPipRect(rect) {
         if (root.pipOnlyInPreview)
-            Live.sendToPreview({ track: "overlay", kind: "pip", on: true, params: { mediaId: root.pipMediaId, rect: rect } })
+            Live.sendToPreview({ track: "overlay", kind: "pip", on: true,
+                                 params: root.pipShown.kind === "camera" ? { source: { kind: "camera", deviceId: root.pipShown.cameraId }, rect: rect }
+                                                                         : { mediaId: root.pipMediaId, rect: rect } })
         else
             Live.setPipRect(rect.x, rect.y, rect.w, rect.h)
     }
@@ -127,8 +137,8 @@ Panel {
         // Facultatif : un choix à la place du détail (média de l'incrustation), un geste de plus à côté des deux autres.
         property Component chooser: null
         property Component action: null
-        readonly property bool liveOn: root.overlayOn(Live.liveScene, overlayId)
-        readonly property bool previewOn: root.overlayOn(Live.previewScene, overlayId)
+        readonly property bool liveOn: root.overlayOn(root.onAir, overlayId)
+        readonly property bool previewOn: root.overlayOn(root.preview, overlayId)
 
         objectName: "overlayCard-" + overlayId
         width: 214
@@ -312,9 +322,9 @@ Panel {
                     OverlayCard {
                         overlayId: "bandeau"
                         name: qsTr("Bandeau")
-                        available: root.overlayKnown(Live.liveScene, "bandeau") || root.overlayKnown(Live.previewScene, "bandeau")
+                        available: root.overlayKnown(root.onAir, "bandeau") || root.overlayKnown(root.preview, "bandeau")
                         // Le bandeau préparé s'il y en a un, sinon le dernier montré.
-                        detail: Live.previewScene.bandLabel || Live.bandSourceLabel
+                        detail: root.preview.bandLabel || Live.bandSourceLabel
                         reason: qsTr("Aucun bandeau encore : choisissez une diapositive (Piste 1) puis « Diapositive choisie en bandeau »")
                     }
                     OverlayCard {
@@ -334,7 +344,7 @@ Panel {
                     OverlayCard {
                         overlayId: "pip"
                         name: qsTr("Incrustation (PiP)")
-                        available: root.overlayKnown(Live.liveScene, "pip") || root.overlayKnown(Live.previewScene, "pip")
+                        available: root.overlayKnown(root.onAir, "pip") || root.overlayKnown(root.preview, "pip")
                         reason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
                         chooser: Component {
                             LComboBox {
@@ -343,13 +353,17 @@ Panel {
                                 font.pixelSize: Theme.fontSmall
                                 model: root.pipChoices
                                 textRole: "name"
-                                currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId)
+                                currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId || choice.id === root.pipShown.cameraId)
                                 displayText: currentIndex < 0 ? qsTr("Choisir une image ou une vidéo…") : currentText
                                 enabled: Live.serviceOpen && root.pipChoices.length > 0
                                 disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
                                                                   : qsTr("Aucune image ni vidéo dans la bibliothèque (onglet Médias)")
-                                onActivated: (index) => root.send({ track: "overlay", kind: "pip", on: true,
-                                                                    params: { mediaId: root.pipChoices[index].id, rect: root.pipRect } })
+                                onActivated: (index) => {
+                                    const choice = root.pipChoices[index]
+                                    root.send({ track: "overlay", kind: "pip", on: true,
+                                                params: choice.kind === "camera" ? { source: { kind: "camera", deviceId: choice.id }, rect: root.pipRect }
+                                                                                 : { mediaId: choice.id, rect: root.pipRect } })
+                                }
                             }
                         }
                         action: Component {
@@ -400,6 +414,118 @@ Panel {
                 clip: true
                 model: Live.rundown
                 boundsBehavior: Flickable.StopAtBounds
+
+                // En tête de la Piste 1 : les caméras du poste (elles remplacent la diapositive en base), et l'accès à
+                // demander à macOS tant qu'il n'est pas donné.
+                header: Row {
+                    spacing: 6
+                    rightPadding: 6
+                    height: items.height
+
+                    Rectangle {
+                        objectName: "regieCameraPermission"
+                        visible: root.cameras.length > 0 && Sources.cameraPermission !== "granted"
+                        width: 214
+                        height: parent.height
+                        radius: Theme.radius
+                        color: Theme.panelAlt
+                        border.width: 1
+                        border.color: Theme.border
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            spacing: 4
+                            FullText {
+                                Layout.fillWidth: true
+                                text: qsTr("Caméras : %n proposée(s) par le poste", "", root.cameras.length)
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                            }
+                            LButton {
+                                objectName: "cameraPermissionButton"
+                                Layout.fillWidth: true
+                                text: qsTr("Autoriser les caméras")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                enabled: Sources.cameraPermission === "undetermined"
+                                disabledReason: root.cameraRefusal
+                                hint: qsTr("macOS demande votre accord. Lyne montre les images sur les sorties, sans les enregistrer ni les envoyer ailleurs")
+                                onClicked: Sources.requestCameraPermission()
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: root.cameras
+                        Rectangle {
+                            id: cameraCard
+                            required property var modelData
+                            required property int index
+                            readonly property bool onAir: (Live.cameraBase.cameraId || "") === modelData.id
+                            readonly property bool prepared: !onAir && (root.preview.baseSource || {}).cameraId === modelData.id
+                            readonly property bool usable: Live.serviceOpen && Sources.cameraPermission === "granted"
+
+                            objectName: "regieCamera-" + index
+                            width: 200
+                            height: parent.height
+                            radius: Theme.radius
+                            color: Theme.panelAlt
+                            border.width: onAir || prepared ? 2 : 1
+                            border.color: onAir ? Theme.live : (prepared ? Theme.preview : Theme.border)
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    FullText {
+                                        Layout.fillWidth: true
+                                        text: cameraCard.modelData.name
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontSmall
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        text: cameraCard.onAir ? qsTr("PROGRAMME") : (cameraCard.prepared ? qsTr("PREVIEW") : qsTr("CAMÉRA"))
+                                        color: cameraCard.onAir ? Theme.live : (cameraCard.prepared ? Theme.preview : Theme.textDim)
+                                        font.pixelSize: Theme.fontSmall
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    LButton {
+                                        objectName: "regieCameraPreview-" + cameraCard.index
+                                        Layout.fillWidth: true
+                                        text: qsTr("Aperçu")
+                                        implicitHeight: 24
+                                        font.pixelSize: Theme.fontSmall
+                                        accent: Theme.preview
+                                        enabled: cameraCard.usable
+                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : root.cameraRefusal
+                                        hint: qsTr("La caméra se prépare en base dans PREVIEW (l'antenne ne bouge pas)")
+                                        onClicked: Live.sendToPreview({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
+                                    }
+                                    LButton {
+                                        objectName: "regieCameraLive-" + cameraCard.index
+                                        Layout.fillWidth: true
+                                        text: qsTr("Direct")
+                                        implicitHeight: 24
+                                        font.pixelSize: Theme.fontSmall
+                                        accent: Theme.live
+                                        enabled: cameraCard.usable
+                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : root.cameraRefusal
+                                        hint: qsTr("La caméra passe en base à l'antenne tout de suite : elle remplace la diapositive, ce qui passe par-dessus reste")
+                                        onClicked: Live.sendDirectToLive({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 delegate: Rectangle {
                     id: itemCard

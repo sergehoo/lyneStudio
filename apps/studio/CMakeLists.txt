@@ -299,6 +299,8 @@ set_target_properties(lyne-studio PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER "app.lynepresenter.studio"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    # Modèle de CMake, plus la raison donnée à macOS pour l'accès aux caméras.
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist.in"
     WIN32_EXECUTABLE TRUE
 )
 

@@ -17,6 +17,7 @@
 #include "media/MediaEngine.h"
 #include "content/BuiltinThemes.h"
 #include "core/MainThreadWatchdog.h"
+#include "core/CameraDirectory.h"
 #include "core/SceneClock.h"
 #include "media/SourcePool.h"
 #include "outputs/FrameClock.h"
@@ -344,6 +345,7 @@ void SelfTest::run()
     stepTicker();
     stepBand();
     stepPip();
+    stepCamera();
     stepShortcuts();
     stepShowPackage();
     stepControlServer();
@@ -2029,6 +2031,64 @@ void SelfTest::stepPip()
     // L'incrustation défile : sur la mire, seuls un trait et le minutage bougent (2,7 mesuré) ; une image figée donne 0.
     record(name, shownImage && redShare > 0.3 && whiteShare > 0.003 && shownVideo && framesAfter - framesBefore > 30 && change > 1
                      && stats.fps >= 45, details);
+}
+
+// --- Caméras (R6) : seulement avec une vraie caméra et l'accord déjà donné à macOS ------------------------------
+
+void SelfTest::stepCamera()
+{
+    const QString name = QStringLiteral("Caméra réelle sur la vraie sortie : en incrustation puis en base, ses images arrivent ; en base "
+                                        "elle remplace la diapositive et un bandeau reste par-dessus");
+    QQuickWindow *output = audienceWindow();
+    const int song = itemIndexOfKind(QStringLiteral("song"));
+    if (!output || !m_ctx.sources || song < 0) {
+        skip(name, QStringLiteral("sortie de l'Assemblée fermée, ou pas de chant dans le service d'essai"));
+        return;
+    }
+    const QList<CameraDirectory::Camera> cameras = m_ctx.sources->availableCameras();
+    const QString permission = m_ctx.sources->cameraPermission();
+    if (cameras.isEmpty()) {
+        skip(name, QStringLiteral("aucune caméra proposée par ce poste"));
+        return;
+    }
+    if (permission != QLatin1String("granted")) {
+        // L'autotest ne demande jamais l'accès : c'est à la personne de le donner (« Autoriser les caméras »).
+        skip(name, QStringLiteral("%1 caméra(s) proposée(s), mais accès %2 — l'autotest ne le demande jamais "
+                                  "(« Autoriser les caméras », espace Régie)")
+                       .arg(cameras.size())
+                       .arg(permission == QLatin1String("denied") ? QStringLiteral("refusé") : QStringLiteral("pas encore autorisé")));
+        return;
+    }
+    QJsonObject details;
+    const QString id = cameras.constFirst().id;
+    const QUrl source(CameraDirectory::sourceOf(id));
+    const int liveItemBefore = m_ctx.live->liveItem();
+    const int liveSlideBefore = m_ctx.live->liveSlide();
+    m_ctx.live->goTo(song, 0);
+    const bool pip = m_ctx.live->showPipCamera(id);
+    waitUntil([&] { return m_ctx.sources->framesOf(source) > 10; }, 6000);
+    const int pipFrames = m_ctx.sources->framesOf(source);
+    capture(output, QStringLiteral("r6-camera-incrustation.png"), &details);
+    m_ctx.live->hidePip();
+    const bool based = m_ctx.live->showCameraBase(id);
+    m_ctx.live->showBand(song, 0);
+    pump(1500);
+    QQuickItem *baseLayer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("baseSourceLayer"));
+    const bool baseShown = baseLayer && baseLayer->property("shown").toBool();
+    const int baseFrames = m_ctx.sources->framesOf(source);
+    capture(output, QStringLiteral("r6-camera-en-base.png"), &details);
+    details.insert(QStringLiteral("cameras"), int(cameras.size()));
+    details.insert(QStringLiteral("pip"), pip);
+    details.insert(QStringLiteral("pipFrames"), pipFrames);
+    details.insert(QStringLiteral("based"), based);
+    details.insert(QStringLiteral("baseShown"), baseShown);
+    details.insert(QStringLiteral("baseFrames"), baseFrames);
+    details.insert(QStringLiteral("error"), m_ctx.sources->errorOf(source));
+    m_ctx.live->hideBand();
+    if (liveItemBefore >= 0)
+        m_ctx.live->goTo(liveItemBefore, qMax(0, liveSlideBefore));   // une diapositive remplace la caméra
+    pump(300);
+    record(name, pip && pipFrames > 10 && based && baseShown && m_ctx.live->cameraBaseMap().isEmpty(), details);
 }
 
 // --- Cadre de sortie : l'image réelle de la sortie, et ce qu'elle coûte au direct ----------------------------

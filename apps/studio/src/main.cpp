@@ -392,6 +392,7 @@ int main(int argc, char *argv[])
     // Les vidéos du direct autres que le média du programme (incrustations) : un lecteur par fichier, partagé.
     SourcePool sourcePool;
     qmlRegisterSingletonInstance(uri, 1, 0, "Sources", &sourcePool);
+    live.setCameraDirectory(&sourcePool);   // les caméras du poste (et l'autorisation de macOS)
     qmlRegisterSingletonInstance(uri, 1, 0, "PreviewSequence", &previewSequence);
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);

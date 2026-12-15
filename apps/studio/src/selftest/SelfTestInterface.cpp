@@ -8,6 +8,7 @@
 // disent pas pourquoi.
 
 #include "selftest/SelfTest.h"
+#include "media/SourcePool.h"
 
 #include "media/MediaImporter.h"
 
@@ -248,13 +249,16 @@ bool SelfTest::uiClick(QQuickItem *item, int times)
         if (!parent->inherits("QQuickFlickable"))
             continue;
         QQuickItem *content = parent->property("contentItem").value<QQuickItem *>();
+        // Une liste avec un en-tête (cartes caméra de la Piste 1) commence avant 0 : originX/originY en tiennent compte.
         const QPointF centre = item->mapToItem(content ? content : parent, QPointF(item->width() / 2, item->height() / 2));
-        const double maxY = qMax(0.0, parent->property("contentHeight").toDouble() - parent->height());
-        if (maxY > 0)
-            parent->setProperty("contentY", qBound(0.0, centre.y() - parent->height() / 2, maxY));
-        const double maxX = qMax(0.0, parent->property("contentWidth").toDouble() - parent->width());
-        if (maxX > 0)
-            parent->setProperty("contentX", qBound(0.0, centre.x() - parent->width() / 2, maxX));
+        const double originY = parent->property("originY").toDouble();
+        const double originX = parent->property("originX").toDouble();
+        const double maxY = originY + qMax(0.0, parent->property("contentHeight").toDouble() - parent->height());
+        if (maxY > originY)
+            parent->setProperty("contentY", qBound(originY, centre.y() - parent->height() / 2, maxY));
+        const double maxX = originX + qMax(0.0, parent->property("contentWidth").toDouble() - parent->width());
+        if (maxX > originX)
+            parent->setProperty("contentX", qBound(originX, centre.x() - parent->width() / 2, maxX));
         settle(150);
         if (onScreen(item, m_ctx.mainWindow))
             break;
@@ -1904,8 +1908,24 @@ void SelfTest::stepInterface()
               monitors && regie && monitors->mapToScene(QPointF(0, 0)).y() < regie->mapToScene(QPointF(0, 0)).y());
         check(QStringLiteral("le moniteur de préparation s'appelle PREVIEW"), uiShowsText(QStringLiteral("PREVIEW")));
         check(QStringLiteral("« Clic = direct » éteint au départ"), !uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());
+        // Les caméras du poste, en tête de la Piste 1. Sans l'accord de macOS : grisées avec la raison ; « Autoriser les
+        // caméras » est proposé, et l'essai ne le clique jamais (c'est à la personne de répondre à macOS).
+        if (m_ctx.sources && !m_ctx.sources->availableCameras().isEmpty()) {
+            details.insert(QStringLiteral("cameraCount"), int(m_ctx.sources->availableCameras().size()));
+            details.insert(QStringLiteral("cameraPermission"), m_ctx.sources->cameraPermission());
+            check(QStringLiteral("caméras du poste en tête de la Piste 1"), uiItem(QStringLiteral("regieCamera-0")) != nullptr);
+            if (m_ctx.sources->cameraPermission() != QLatin1String("granted"))
+                check(QStringLiteral("caméra sans autorisation : grisée avec sa raison, « Autoriser les caméras » proposé"),
+                      disabledWithReason("regieCameraPreview-0") && disabledWithReason("regieCameraLive-0")
+                          && uiItem(QStringLiteral("cameraPermissionButton")) != nullptr);
+        }
         check(QStringLiteral("incrustation sans média : grisée, avec sa raison"),
               live->pipSourceLabel().isEmpty() ? (disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip")) : true);
+        // La liste de la Piste 1 ne crée que les cartes proches de sa vue : on l'amène au chant, comme à la molette.
+        if (QQuickItem *track = uiItem(QStringLiteral("regieTrack1")); track && song >= 0) {
+            QMetaObject::invokeMethod(track, "positionViewAtIndex", Q_ARG(int, song), Q_ARG(int, 1));
+            settle(300);
+        }
         // Piste 1 : « Aperçu » prépare sans toucher l'antenne ; un clic sur une vignette choisit la diapositive préparée.
         check(QStringLiteral("Piste 1 : « Aperçu » sur le chant, l'antenne ne bouge pas"),
               song >= 0 && uiClick(uiItem(QStringLiteral("regieItemPreview-%1").arg(song)))

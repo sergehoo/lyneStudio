@@ -37,6 +37,8 @@ QJsonObject ProgramMix::toJson() const
     QJsonObject backgroundJson { { QStringLiteral("mode"), background.mode }, { QStringLiteral("cleared"), background.cleared } };
     if (!background.mediaId.isEmpty())
         backgroundJson.insert(QStringLiteral("mediaId"), background.mediaId);
+    if (!background.cameraId.isEmpty())
+        backgroundJson.insert(QStringLiteral("cameraId"), background.cameraId);
     json.insert(kBackground, backgroundJson);
     json.insert(kContent, QJsonObject { { QStringLiteral("cleared"), content.cleared } });
     json.insert(QStringLiteral("overlay"), QJsonObject { { kAnnouncements, overlay.announcements } });
@@ -46,6 +48,7 @@ QJsonObject ProgramMix::toJson() const
         { QStringLiteral("color"), ticker.color }, { QStringLiteral("background"), ticker.background },
         { QStringLiteral("backgroundOpacity"), ticker.backgroundOpacity } });
     json.insert(kPip, QJsonObject { { QStringLiteral("shown"), pip.shown }, { QStringLiteral("mediaId"), pip.mediaId },
+                                    { QStringLiteral("cameraId"), pip.cameraId },
                                     { QStringLiteral("rect"), QJsonObject { { QStringLiteral("x"), pip.x }, { QStringLiteral("y"), pip.y },
                                                                             { QStringLiteral("w"), pip.w }, { QStringLiteral("h"), pip.h } } } });
     json.insert(kBand, QJsonObject { { QStringLiteral("shown"), band.shown }, { QStringLiteral("itemId"), band.itemId },
@@ -65,6 +68,7 @@ ProgramMix ProgramMix::fromJson(const QJsonObject &json)
     if (!mix.background.isPinned())
         mix.background.mediaId.clear();
     mix.background.cleared = background.value(QStringLiteral("cleared")).toBool(false);
+    mix.background.cameraId = background.value(QStringLiteral("cameraId")).toString();
     mix.content.cleared = json.value(kContent).toObject().value(QStringLiteral("cleared")).toBool(false);
     mix.overlay.announcements = json.value(QStringLiteral("overlay")).toObject().value(kAnnouncements).toBool(false);
     const QJsonObject ticker = json.value(kTicker).toObject();
@@ -82,7 +86,8 @@ ProgramMix ProgramMix::fromJson(const QJsonObject &json)
     const QJsonObject pip = json.value(kPip).toObject();
     const QJsonObject rect = pip.value(QStringLiteral("rect")).toObject();
     mix.pip.mediaId = pip.value(QStringLiteral("mediaId")).toString();
-    mix.pip.shown = pip.value(QStringLiteral("shown")).toBool(false) && !mix.pip.mediaId.isEmpty();
+    mix.pip.cameraId = mix.pip.mediaId.isEmpty() ? pip.value(QStringLiteral("cameraId")).toString() : QString();
+    mix.pip.shown = pip.value(QStringLiteral("shown")).toBool(false) && (!mix.pip.mediaId.isEmpty() || !mix.pip.cameraId.isEmpty());
     mix.pip = Mix::withPipRect(mix.pip, rect.value(QStringLiteral("x")).toDouble(0.64), rect.value(QStringLiteral("y")).toDouble(0.06),
                                rect.value(QStringLiteral("w")).toDouble(0.3), rect.value(QStringLiteral("h")).toDouble(0.3));
     const QJsonObject band = json.value(kBand).toObject();
@@ -140,7 +145,7 @@ ProgramMix withChannel(ProgramMix mix, const QString &channel, bool shown)
     else if (channel == kBand)
         mix.band.shown = shown && !mix.band.itemId.isEmpty();
     else if (channel == kPip)
-        mix.pip.shown = shown && !mix.pip.mediaId.isEmpty();
+        mix.pip.shown = shown && (!mix.pip.mediaId.isEmpty() || !mix.pip.cameraId.isEmpty());
     else if (channel == kTicker)
         mix.ticker.shown = shown && !mix.ticker.messages.isEmpty();
     else if (channel == kAnnouncements)
@@ -201,6 +206,7 @@ ProgramMix after(ProgramMix mix, Event event)
     case Event::ProgramApplied:
         if (!mix.background.isPinned())
             mix.background.cleared = false;
+        mix.background.cameraId.clear();   // une diapositive envoyée remplace la caméra en base
         break;
     case Event::ServiceOpened:
         mix = ProgramMix();
@@ -218,6 +224,8 @@ QStringList summary(const ProgramMix &mix)
         parts << tr("sécurité");
     if (mix.background.isPinned())
         parts << tr("fond épinglé");
+    if (!mix.background.cameraId.isEmpty())
+        parts << tr("caméra en base");
     if (mix.content.cleared)
         parts << tr("texte effacé");
     if (mix.background.cleared)

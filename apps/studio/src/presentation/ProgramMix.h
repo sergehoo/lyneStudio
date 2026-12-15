@@ -16,6 +16,7 @@ struct ProgramMix {
         // diapositives changent (seul leur texte change par-dessus).
         QString mode = QStringLiteral("slide");
         QString mediaId;                           // média épinglé (mode « pinned »)
+        QString cameraId;                          // caméra en base : elle remplace la diapositive (texte masqué)
         bool cleared = false;                      // « Effacer média » : média retiré et arrêté
         bool isPinned() const { return mode == QLatin1String("pinned") && !mediaId.isEmpty(); }
     };
@@ -30,6 +31,7 @@ struct ProgramMix {
     struct Pip {
         bool shown = false;
         QString mediaId;
+        QString cameraId;                          // une caméra au lieu d'un média
         double x = 0.64;
         double y = 0.06;
         double w = 0.3;
