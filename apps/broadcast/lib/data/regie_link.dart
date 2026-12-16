@@ -1,0 +1,98 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../domain/broadcast_state.dart';
+import '../domain/lyne_config.dart';
+import 'pinned_http.dart';
+
+/// Canal de contrôle avec la régie (§5 du protocole) : tally reçu, ordres reçus, télémétrie envoyée chaque seconde.
+/// Se reconnecte seul ; sans régie, le tally retombe à « off » (jamais un faux « à l'antenne »).
+class RegieLink {
+  RegieLink(this._config);
+
+  final LyneConfig _config;
+  final _tally = StreamController<TallyState>.broadcast();
+  final _commands = StreamController<String>.broadcast();
+  final _connected = StreamController<bool>.broadcast();
+  final _policy = ReconnectPolicy();
+  WebSocket? _socket;
+  Timer? _retry;
+  bool _running = false;
+
+  Stream<TallyState> get tally => _tally.stream;
+  Stream<String> get commands => _commands.stream; // « start », « stop »
+  Stream<bool> get connected => _connected.stream;
+
+  void start() {
+    if (_running) return;
+    _running = true;
+    _connect();
+  }
+
+  Future<void> _connect() async {
+    final grant = _config.grant;
+    if (!_running || grant == null) return;
+    try {
+      final socket = await WebSocket.connect(
+        grant.controlUrl.toString(),
+        headers: {HttpHeaders.authorizationHeader: 'Bearer ${grant.controlToken}'},
+        customClient: pinnedHttpClient(_config.regieFingerprint),
+      ).timeout(const Duration(seconds: 8));
+      _socket = socket;
+      _policy.reset();
+      _connected.add(true);
+      socket.add(jsonEncode({'type': 'hello', 'phone_id': grant.phoneId, 'app_version': '0.1.0'}));
+      socket.listen(_onMessage, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
+    } on Object {
+      _onClosed();
+    }
+  }
+
+  void _onMessage(dynamic data) {
+    if (data is! String) return;
+    final Object? message;
+    try {
+      message = jsonDecode(data);
+    } on FormatException {
+      return;
+    }
+    if (message is! Map<String, dynamic>) return;
+    switch (message['type']) {
+      case 'tally':
+        _tally.add(switch (message['state']) { 'program' => TallyState.program, 'preview' => TallyState.preview, _ => TallyState.off });
+      case 'command':
+        final action = message['action'];
+        if (action is String) _commands.add(action);
+    }
+  }
+
+  void _onClosed() {
+    _socket = null;
+    _connected.add(false);
+    _tally.add(TallyState.off);
+    if (!_running) return;
+    _retry?.cancel();
+    _retry = Timer(_policy.next(), _connect);
+  }
+
+  void sendTelemetry(Telemetry telemetry, StreamStatus status) {
+    final socket = _socket;
+    if (socket == null) return;
+    socket.add(jsonEncode(telemetry.toJson(status)));
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    _retry?.cancel();
+    await _socket?.close();
+    _socket = null;
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _tally.close();
+    await _commands.close();
+    await _connected.close();
+  }
+}

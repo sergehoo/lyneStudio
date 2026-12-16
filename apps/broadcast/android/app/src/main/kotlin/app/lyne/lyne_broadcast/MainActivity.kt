@@ -1,0 +1,33 @@
+package app.lyne.lyne_broadcast
+
+import android.os.Build
+import android.os.PowerManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        // État thermique du système, lu par l'écran de diffusion (Android 10 et plus ; sinon « inconnu »).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.lyne.broadcast/thermal").setMethodCallHandler { call, result ->
+            if (call.method != "state") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                result.success("inconnu")
+                return@setMethodCallHandler
+            }
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            result.success(
+                when (power.currentThermalStatus) {
+                    PowerManager.THERMAL_STATUS_NONE, PowerManager.THERMAL_STATUS_LIGHT -> "nominal"
+                    PowerManager.THERMAL_STATUS_MODERATE -> "fair"
+                    PowerManager.THERMAL_STATUS_SEVERE -> "serious"
+                    else -> "critical"
+                }
+            )
+        }
+    }
+}

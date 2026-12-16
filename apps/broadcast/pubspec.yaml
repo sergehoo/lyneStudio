@@ -1,0 +1,38 @@
+name: lyne_broadcast
+description: "Lyne Broadcast : un téléphone devient une caméra sans fil de la régie Lyne."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+# Plages larges : pub choisit la version la plus récente compatible avec le Dart du poste (3.11 au 16 décembre 2026 ;
+# wakelock_plus 1.8 demande Dart 3.12). Versions retenues : pubspec.lock.
+dependencies:
+  flutter:
+    sdk: flutter
+  # Transmission : WebRTC, publié en WHIP vers la passerelle de la régie (MediaMTX). MIT.
+  flutter_webrtc: ">=1.0.0 <2.0.0"
+  # Appairage : scan du QR code de la régie. BSD-3.
+  mobile_scanner: ">=7.0.0 <8.0.0"
+  # Écran allumé pendant la diffusion.
+  wakelock_plus: ">=1.2.0 <2.0.0"
+  # Télémétrie et poignée de main : batterie, appareil, adresse locale, type de réseau.
+  battery_plus: ">=6.0.0 <8.0.0"
+  device_info_plus: ">=11.0.0 <14.0.0"
+  network_info_plus: ">=6.0.0 <9.0.0"
+  connectivity_plus: ">=6.0.0 <8.0.0"
+  # Profil gardé sur le téléphone.
+  shared_preferences: ^2.3.0
+  # Poignée de main (HTTPS) et canal de contrôle (WebSocket) : par dart:io, certificat de la régie épinglé.
+  # Empreinte du certificat de la régie (épinglage sur le réseau local).
+  crypto: ^3.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ">=5.0.0 <7.0.0"
+
+flutter:
+  uses-material-design: true
