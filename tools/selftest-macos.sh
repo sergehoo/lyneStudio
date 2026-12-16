@@ -25,7 +25,8 @@ case "$BUILD" in /*) ;; *) BUILD="$ROOT/$BUILD" ;; esac
 OUT=${1:-$ROOT/out/autotest}
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 
-APP="$BUILD/apps/studio/lyne-studio.app/Contents/MacOS/lyne-studio"
+# LYNE_APP : un autre binaire à essayer, par exemple celui de l'application livrée (tools/package-macos.sh).
+APP="${LYNE_APP:-$BUILD/apps/studio/lyne-studio.app/Contents/MacOS/lyne-studio}"
 OBS_SIM="$BUILD/tools/simulators/lyne-obs-sim"
 DISPLAY_SIM="$BUILD/tools/simulators/lyne-virtual-display"
 SAMPLES="$ROOT/samples"

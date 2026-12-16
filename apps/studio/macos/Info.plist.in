@@ -32,5 +32,7 @@
 	<string>${MACOSX_BUNDLE_COPYRIGHT}</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Lyne Studio montre les caméras choisies par la régie (incrustation ou image principale) sur les sorties de projection. Aucune image n'est enregistrée ni envoyée ailleurs.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Lyne Studio reçoit sur le réseau local les téléphones caméras (Lyne Broadcast, SRT) et les télécommandes Lyne Remote. Rien ne sort de ce réseau.</string>
 </dict>
 </plist>

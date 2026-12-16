@@ -2,6 +2,7 @@
 
 #include "core/Journal.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -63,6 +64,11 @@ BroadcastGateway::~BroadcastGateway()
 
 QString BroadcastGateway::defaultBinary()
 {
+    // L'application livrée (tools/package-macos.sh) embarque MediaMTX dans ses ressources : il est pris en premier.
+    const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/../Resources/mediamtx/mediamtx");
+    if (QFileInfo(bundled).isExecutable())
+        return QFileInfo(bundled).canonicalFilePath();
+    // Poste de développement : installé par tools/fetch-mediamtx.sh.
     const QString deps = qEnvironmentVariableIsSet("LYNE_MEDIA_DEPS") ? qEnvironmentVariable("LYNE_MEDIA_DEPS")
                                                                       : QDir::homePath() + QStringLiteral("/Library/Caches/LyneStudio/media-deps");
     return deps + QStringLiteral("/mediamtx/mediamtx");

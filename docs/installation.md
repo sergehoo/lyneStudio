@@ -129,6 +129,25 @@ tools/selftest-macos.sh
 
 L'autotest (71 essais, dont deux « non essayés » : sans API d'essai, et la caméra réelle tant que macOS n'a pas donné son accord) dure environ huit minutes ; sa dernière partie parcourt la régie par de vrais clics de souris (pendant ce parcours, la fenêtre d'essai n'écoute plus la souris ni le clavier réels). Il rallume l'écran s'il est en veille et le garde allumé, ouvre brièvement des fenêtres et fait apparaître puis disparaître deux écrans virtuels : l'affichage peut clignoter. Il travaille dans sa propre bibliothèque, jamais dans celle du compte. Résultats dans `out/autotest/` : captures PNG, `rapport.json`, et `redemarrage/` pour la phase de relance.
 
+### Livrer Lyne Studio (application autonome et image disque)
+
+```bash
+tools/package-macos.sh
+```
+
+Le script compile la version de publication, puis produit dans `build/dist/` une application **« Lyne Studio.app » autonome** et son image disque **`Lyne-Studio-<version>-macOS-arm64.dmg`** (glisser l'application vers *Applications*) :
+
+- Qt (bibliothèques, greffons, modules QML), FFmpeg et libsrt (réception SRT), OpenSSL et MediaMTX (passerelle de Lyne Broadcast) sont copiés dans l'application ; Lyne prend MediaMTX dans ses ressources ;
+- seuls les modules QML que Lyne importe sont gardés ; **aucun composant sous GPL seulement** (Qt Quick Timeline, Qt Quick 3D) : le script s'arrête s'il en trouve un (décision 0002) ;
+- les licences des composants tiers sont dans `Contents/Resources/licences` (et « Composants tiers.txt » dans l'image disque) ; les bibliothèques LGPL restent des bibliothèques dynamiques, remplaçables ;
+- vérifications : aucun binaire de l'application ne renvoie hors d'elle (`build/dist/verification.txt`) ; lancée, elle ne charge rien hors d'elle et du système (vérifié avec `DYLD_PRINT_LIBRARIES`) ; l'autotest tourne sur elle : `LYNE_APP="$PWD/build/dist/Lyne Studio.app/Contents/MacOS/lyne-studio" tools/selftest-macos.sh out/selftest-paquet`.
+
+**Limites actuelles** (phase B) :
+
+- **version de macOS** : l'application exige la version de macOS pour laquelle ses composants ont été compilés (le rapport l'écrit ; Qt de Homebrew compile pour le système du poste : macOS 27 sur le poste de développement). Pour des macOS plus anciens et les Mac Intel, il faut le Qt de l'installateur officiel ;
+- **signature** : signature « ad hoc » seulement, sans notarisation. Au premier lancement, macOS refuse d'ouvrir une application téléchargée : Réglages Système › Confidentialité et sécurité › « Ouvrir quand même » (une fois). La signature Developer ID et la notarisation demandent le compte Apple de l'éditeur ;
+- **conversion de médias** : la commande `ffmpeg` (construction GPL de Homebrew) n'est pas livrée ; sans elle, Lyne dit que la conversion n'est pas disponible.
+
 ### Essayer à la main sans matériel
 
 Simulateur OBS (puis onglet **OBS** de Lyne Studio, adresse `127.0.0.1`, port `4455`) :
