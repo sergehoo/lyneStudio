@@ -9,6 +9,10 @@
 
 #include "selftest/SelfTest.h"
 #include "media/SourcePool.h"
+#include "control/BroadcastHub.h"
+#include <QSslConfiguration>
+#include <QUrlQuery>
+#include <QWebSocket>
 
 #include <QUdpSocket>
 
@@ -1947,6 +1951,75 @@ void SelfTest::stepInterface()
                                                        && (settle(400), uiClick(uiItem(QStringLiteral("phoneRemove-%1").arg(before))))
                                                        && (settle(400), int(m_ctx.sources->networkSources().size()) == before)
                                                        && uiClick(uiItem(QStringLiteral("phoneClose"))));
+        }
+        // Lyne Broadcast : un QR à usage unique s'affiche, avec son compte à rebours, puis s'annule.
+        if (m_ctx.broadcast) {
+            m_ctx.broadcast->setPreferredPort(0);   // un port libre : une autre Lyne peut tenir le 9443 sur ce poste
+            check(QStringLiteral("« Appairer par QR… » ouvre la fenêtre Lyne Broadcast"),
+                  uiClick(uiItem(QStringLiteral("addLynePhone"))) && (settle(400), uiItem(QStringLiteral("lynePopupContent"))->isVisible()));
+            check(QStringLiteral("« Créer le QR » : un QR à usage unique, avec son compte à rebours"),
+                  uiClick(uiItem(QStringLiteral("lyneInviteCreate"))) && (settle(600), m_ctx.broadcast->isListening())
+                      && !m_ctx.broadcast->invite().value(QStringLiteral("link")).toString().isEmpty()
+                      && uiItem(QStringLiteral("lyneQr"))->isVisible()
+                      && uiItem(QStringLiteral("lyneCountdown"))->property("text").toString().contains(QStringLiteral("une seule fois")));
+            capture(window, QStringLiteral("i53-lyne-broadcast-qr.png"), &scratch);
+            clean(QStringLiteral("régie : fenêtre Lyne Broadcast"), uiAudit());
+
+            // Un téléphone simulé scanne ce QR et s'appaire (épinglage de la clé : essayé dans tst_broadcast_hub).
+            const QUrlQuery invite(QUrl(m_ctx.broadcast->invite().value(QStringLiteral("link")).toString()));
+            QWebSocket phone;
+            QSslConfiguration tls = QSslConfiguration::defaultConfiguration();
+            tls.setPeerVerifyMode(QSslSocket::VerifyNone);
+            phone.setSslConfiguration(tls);
+            QJsonObject paired;
+            connect(&phone, &QWebSocket::textMessageReceived, this, [&paired](const QString &text) {
+                const QJsonObject message = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (message.value(QStringLiteral("type")).toString() == QLatin1String("paired"))
+                    paired = message;
+            });
+            connect(&phone, &QWebSocket::connected, this, [&phone, &invite] {
+                phone.sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject {
+                    { QStringLiteral("type"), QStringLiteral("pair") }, { QStringLiteral("v"), 1 },
+                    { QStringLiteral("pairing_token"), invite.queryItemValue(QStringLiteral("t")) },
+                    { QStringLiteral("device"), QJsonObject { { QStringLiteral("name"), QStringLiteral("Téléphone simulé") },
+                                                              { QStringLiteral("model"), QStringLiteral("simulateur") } } } }).toJson(QJsonDocument::Compact)));
+            });
+            const QString port = invite.queryItemValue(QStringLiteral("h")).section(QLatin1Char(':'), -1);
+            phone.open(QUrl(QStringLiteral("wss://127.0.0.1:%1/broadcast").arg(port)));
+            const bool gateway = uiItem(QStringLiteral("lyneGatewayState"))->property("text").toString().contains(QStringLiteral("prête"));
+            check(QStringLiteral("un téléphone scanne le QR : appairé, listé dans la fenêtre, le QR a servi"),
+                  waitFor([&] { return !paired.isEmpty(); }, 8000) && m_ctx.broadcast->invite().isEmpty()
+                      && (settle(400), uiItem(QStringLiteral("lynePhoneRemove-0")) && uiItem(QStringLiteral("lynePhoneRemove-0"))->isVisible()));
+            const QString phoneSource = BroadcastHub::sourceIdOf(paired.value(QStringLiteral("phone_id")).toString());
+            const auto offered = [&] {
+                for (const CameraDirectory::Camera &camera : m_ctx.sources->availableCameras())
+                    if (camera.id == phoneSource)
+                        return true;
+                return false;
+            };
+            if (gateway) {
+                // Passerelle installée : elle démarre, le téléphone reçoit où publier, et la Piste 1 le propose comme caméra.
+                check(QStringLiteral("la passerelle vidéo démarre et donne au téléphone où publier ; la Piste 1 le propose"),
+                      paired.value(QStringLiteral("ingest")).toObject().value(QStringLiteral("whip_url")).toString().startsWith(QStringLiteral("https://"))
+                          && uiItem(QStringLiteral("lyneGatewayState"))->property("text").toString().contains(QStringLiteral("en marche"))
+                          && offered());
+            } else {
+                details.insert(QStringLiteral("passerelleLyneBroadcastNonEssayee"), QStringLiteral("MediaMTX absent sur ce poste (tools/fetch-mediamtx.sh)"));
+            }
+            capture(window, QStringLiteral("i54-lyne-broadcast-appaire.png"), &scratch);
+            check(QStringLiteral("« Retirer » demande confirmation, puis le téléphone n'est plus appairé ni proposé"),
+                  uiClick(uiItem(QStringLiteral("lynePhoneRemove-0"))) && (settle(200), m_ctx.broadcast->phones().size() == 1)
+                      && uiItem(QStringLiteral("lynePhoneRemove-0"))->property("text").toString().contains(QStringLiteral("Confirmer"))
+                      && uiClick(uiItem(QStringLiteral("lynePhoneRemove-0")))
+                      && waitFor([&] { return m_ctx.broadcast->phones().isEmpty() && !offered(); }, 4000)
+                      && waitFor([&] { return phone.state() == QAbstractSocket::UnconnectedState; }, 4000)
+                      && (!gateway || uiItem(QStringLiteral("lyneGatewayState"))->property("text").toString().contains(QStringLiteral("prête"))));
+
+            check(QStringLiteral("nouveau QR puis « Annuler le QR » : il ne sert plus"),
+                  uiClick(uiItem(QStringLiteral("lyneInviteCreate"))) && (settle(400), !m_ctx.broadcast->invite().isEmpty())
+                      && uiClick(uiItem(QStringLiteral("lyneInviteCancel"))) && (settle(300), m_ctx.broadcast->invite().isEmpty()));
+            check(QStringLiteral("fenêtre Lyne Broadcast fermée"), uiClick(uiItem(QStringLiteral("lyneClose")))
+                                                                   && (settle(300), !uiItem(QStringLiteral("lynePopupContent"))->isVisible()));
         }
         check(QStringLiteral("incrustation sans média : grisée, avec sa raison"),
               live->pipSourceLabel().isEmpty() ? (disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip")) : true);

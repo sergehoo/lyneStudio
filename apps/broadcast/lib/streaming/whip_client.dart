@@ -17,6 +17,7 @@ class WhipException implements Exception {
 class WhipClient {
   WhipClient(this.endpoint, this.authorization, {this.fingerprint});
 
+
   final Uri endpoint;
   final String authorization;
   final String? fingerprint;

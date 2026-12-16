@@ -12,6 +12,7 @@ class QQuickWindow;
 namespace lyne {
 
 class SourcePool;
+class BroadcastHub;
 
 class AirStatus;
 class CloudSync;
@@ -93,6 +94,7 @@ public:
         SequencePlayer *programSequence = nullptr;
         SequencePlayer *previewSequence = nullptr;
         SourcePool *sources = nullptr;     // incrustations (PiP)
+        BroadcastHub *broadcast = nullptr; // téléphones Lyne Broadcast
     };
 
     SelfTest(const Context &context, const Options &options, QObject *parent = nullptr);

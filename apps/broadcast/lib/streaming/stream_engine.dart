@@ -27,6 +27,7 @@ abstract class StreamEngine {
   CameraControls get camera;
 
   Future<void> prepare(); // ouvre caméra et micro (demande l'autorisation au système)
+  void updateAccess(Uri? whipUrl, String authorization); // la régie redonne la passerelle et l'accès
   Future<void> goLive();
   Future<void> stopLive();
   Future<void> dispose();

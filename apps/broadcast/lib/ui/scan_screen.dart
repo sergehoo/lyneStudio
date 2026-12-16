@@ -30,9 +30,9 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Future<void> _onScanned(String raw) async {
     if (_busy) return;
-    final LyneConfig config;
+    final PairingInvite invite;
     try {
-      config = _pairing.parse(raw);
+      invite = _pairing.parse(raw);
     } on ConfigException catch (e) {
       setState(() => _error = e.message);
       return;
@@ -43,14 +43,14 @@ class _ScanScreenState extends State<ScanScreen> {
     });
     await _scanner.stop();
     if (!mounted) return;
-    final confirmed = await showModalBottomSheet<bool>(context: context, builder: (_) => _Confirm(config: config));
+    final confirmed = await showModalBottomSheet<bool>(context: context, builder: (_) => _Confirm(invite: invite));
     if (confirmed != true) {
       setState(() => _busy = false);
       await _scanner.start();
       return;
     }
     try {
-      final paired = await _pairing.handshake(config);
+      final paired = await _pairing.pair(invite);
       await widget.store.save(paired);
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(
@@ -74,7 +74,7 @@ class _ScanScreenState extends State<ScanScreen> {
         content: TextField(
           controller: controller,
           maxLines: 6,
-          decoration: const InputDecoration(hintText: 'Collez le texte du QR ou le lien lynebroadcast://pair?d=…'),
+          decoration: const InputDecoration(hintText: 'Collez le lien lynebroadcast://pair?… affiché par la régie'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
@@ -134,8 +134,8 @@ class _ScanScreenState extends State<ScanScreen> {
 }
 
 class _Confirm extends StatelessWidget {
-  const _Confirm({required this.config});
-  final LyneConfig config;
+  const _Confirm({required this.invite});
+  final PairingInvite invite;
 
   @override
   Widget build(BuildContext context) {
@@ -145,10 +145,10 @@ class _Confirm extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(config.slot.label, style: Theme.of(context).textTheme.headlineSmall),
+          Text('Régie Lyne', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
-          Text('Régie : ${config.regieHost} · ${config.mode == BroadcastMode.local ? 'réseau local' : 'Internet'}'),
-          Text('Vidéo : ${config.videoProfile.label}${config.audioEnabled ? ' · avec le son' : ''}'),
+          Text('Adresse : ${invite.regieUrl.host}:${invite.regieUrl.port}'),
+          const Text('La régie donnera à ce téléphone son nom de caméra et son profil vidéo.'),
           const SizedBox(height: 20),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Se connecter à la régie')),
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),

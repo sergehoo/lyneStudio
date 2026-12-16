@@ -146,7 +146,11 @@ set(LYNE_CORE_SOURCES
     src/app/CommandHelp.h
     src/app/CommandHelp.cpp
     src/control/LocalControlServer.h
+    src/control/BroadcastHub.h
+    src/control/BroadcastGateway.h
     src/control/LocalControlServer.cpp
+    src/control/BroadcastHub.cpp
+    src/control/BroadcastGateway.cpp
     src/control/RemoteHttpServer.h
     src/control/RemoteHttpServer.cpp
     src/control/TlsIdentity.h

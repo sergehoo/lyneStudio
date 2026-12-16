@@ -1,0 +1,165 @@
+#include "control/BroadcastGateway.h"
+
+#include "core/Journal.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QTimer>
+
+namespace lyne {
+
+namespace {
+const QString kCategory = QStringLiteral("broadcast");
+
+QByteArray quoted(const QString &text)
+{
+    QString escaped = text;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return '"' + escaped.toUtf8() + '"';
+}
+} // namespace
+
+BroadcastGateway::BroadcastGateway(const QString &workDirectory, QObject *parent)
+    : QObject(parent)
+    , m_directory(workDirectory)
+    , m_binary(defaultBinary())
+{
+    m_process.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&m_process, &QProcess::readyRead, this, [this] {
+        m_lastOutput = QString::fromUtf8(m_process.readAll()).trimmed().right(400);
+    });
+    connect(&m_process, &QProcess::stateChanged, this, &BroadcastGateway::stateChanged);
+    connect(&m_process, &QProcess::finished, this, [this](int code) {
+        if (m_stopping)
+            return;
+        // Arrêt inattendu : la raison au journal, et une relance (la configuration est déjà sur le disque).
+        m_error = tr("La passerelle vidéo s'est arrêtée (code %1) : %2").arg(code).arg(m_lastOutput);
+        logWarning(kCategory, m_error);
+        emit stateChanged();
+        QTimer::singleShot(2000, this, [this] {
+            if (!m_stopping && !isRunning() && !m_written.isEmpty())
+                m_process.start(m_binary, { QDir(m_directory).filePath(QStringLiteral("mediamtx.yml")) });
+        });
+    });
+}
+
+BroadcastGateway::~BroadcastGateway()
+{
+    stop();
+}
+
+QString BroadcastGateway::defaultBinary()
+{
+    const QString deps = qEnvironmentVariableIsSet("LYNE_MEDIA_DEPS") ? qEnvironmentVariable("LYNE_MEDIA_DEPS")
+                                                                      : QDir::homePath() + QStringLiteral("/Library/Caches/LyneStudio/media-deps");
+    return deps + QStringLiteral("/mediamtx/mediamtx");
+}
+
+bool BroadcastGateway::isAvailable() const
+{
+    return QFileInfo(m_binary).isExecutable();
+}
+
+QByteArray BroadcastGateway::configuration(const QList<BroadcastHub::Phone> &phones) const
+{
+    QByteArray yaml;
+    yaml += "# Écrit par Lyne Studio (passerelle de Lyne Broadcast). Ne pas modifier : réécrit à chaque appairage.\n";
+    yaml += "logLevel: warn\nlogDestinations: [stdout]\n";
+    yaml += "api: false\nmetrics: false\npprof: false\nplayback: false\n";
+    yaml += "rtsp: false\nrtmp: false\nhls: false\n";
+    // WHIP en https seulement : les accès du téléphone ne passent jamais en clair.
+    yaml += "webrtc: true\nwebrtcEncryption: true\n";
+    yaml += "webrtcServerKey: " + quoted(m_privateKey) + "\nwebrtcServerCert: " + quoted(m_certificate) + "\n";
+    yaml += "webrtcAddress: :" + QByteArray::number(m_ports.webrtc) + "\n";
+    yaml += "webrtcLocalUDPAddress: :" + QByteArray::number(m_ports.iceUdp) + "\n";
+    yaml += "webrtcLocalTCPAddress: \"\"\nwebrtcIPsFromInterfaces: true\nwebrtcICEServers2: []\n";
+    yaml += "srt: true\nsrtAddress: 127.0.0.1:" + QByteArray::number(m_ports.srt) + "\n";
+    yaml += "authMethod: internal\nauthInternalUsers:\n";
+    for (const BroadcastHub::Phone &phone : phones) {
+        // Chaque téléphone ne publie que sur son chemin.
+        yaml += "  - user: " + quoted(phone.publishUser) + "\n    pass: " + quoted(phone.publishPass) + "\n    ips: []\n";
+        yaml += "    permissions:\n      - action: publish\n        path: " + quoted(phone.id) + "\n";
+    }
+    // Lyne relit tous les téléphones, depuis ce poste seulement.
+    yaml += "  - user: any\n    pass:\n    ips: [\"127.0.0.1\", \"::1\"]\n    permissions:\n      - action: read\n        path:\n";
+    yaml += "paths:\n";
+    for (const BroadcastHub::Phone &phone : phones)
+        yaml += "  " + quoted(phone.id) + ": {}\n";
+    return yaml;
+}
+
+QJsonObject BroadcastGateway::ingestFor(const QString &phoneId, const QString &lanAddress) const
+{
+    return { { QStringLiteral("protocol"), QStringLiteral("whip") },
+             { QStringLiteral("whip_url"), QStringLiteral("https://%1:%2/%3/whip").arg(lanAddress).arg(m_ports.webrtc).arg(phoneId) },
+             { QStringLiteral("ice_servers"), QJsonArray {} } };
+}
+
+QString BroadcastGateway::readUrl(const QString &phoneId) const
+{
+    return QStringLiteral("srt://127.0.0.1:%1?streamid=read:%2").arg(m_ports.srt).arg(phoneId);
+}
+
+bool BroadcastGateway::apply(const QList<BroadcastHub::Phone> &phones)
+{
+    if (phones.isEmpty()) {
+        stop();
+        return true;
+    }
+    if (!isAvailable()) {
+        m_error = tr("Passerelle vidéo absente : lancez tools/fetch-mediamtx.sh (MediaMTX).");
+        emit stateChanged();
+        return false;
+    }
+    if (m_certificate.isEmpty() || m_privateKey.isEmpty()) {
+        m_error = tr("Pas de clé pour chiffrer la passerelle vidéo : elle ne démarre pas en clair.");
+        emit stateChanged();
+        return false;
+    }
+    const QByteArray yaml = configuration(phones);
+    const QString path = QDir(m_directory).filePath(QStringLiteral("mediamtx.yml"));
+    if (yaml != m_written) {
+        QDir().mkpath(m_directory);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            m_error = tr("Impossible d'écrire la configuration de la passerelle : %1").arg(path);
+            emit stateChanged();
+            return false;
+        }
+        file.write(yaml);
+        file.close();
+        // Accès des téléphones : lisible par l'utilisateur seul.
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        m_written = yaml;
+    }
+    if (isRunning())
+        return true;   // MediaMTX relit sa configuration de lui-même
+    m_stopping = false;
+    m_error.clear();
+    m_process.setWorkingDirectory(m_directory);
+    m_process.start(m_binary, { path });
+    if (!m_process.waitForStarted(5000)) {
+        m_error = tr("La passerelle vidéo ne démarre pas : %1").arg(m_process.errorString());
+        emit stateChanged();
+        return false;
+    }
+    logInfo(kCategory, tr("Passerelle vidéo démarrée (WHIP :%1, SRT local :%2).").arg(m_ports.webrtc).arg(m_ports.srt));
+    emit stateChanged();
+    return true;
+}
+
+void BroadcastGateway::stop()
+{
+    m_stopping = true;
+    if (m_process.state() != QProcess::NotRunning) {
+        m_process.terminate();
+        if (!m_process.waitForFinished(3000))
+            m_process.kill();
+        m_process.waitForFinished(2000);
+    }
+    m_written.clear();
+}
+
+} // namespace lyne

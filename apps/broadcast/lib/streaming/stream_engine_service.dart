@@ -30,6 +30,7 @@ class StreamEngineService extends ChangeNotifier {
   final ThermalProbe _thermal;
 
   TallyState tally = TallyState.off;
+  String? unpairedReason; // la régie a retiré ce téléphone
   bool regieConnected = false;
   Telemetry telemetry = const Telemetry();
   final _subscriptions = <StreamSubscription<dynamic>>[];
@@ -58,6 +59,19 @@ class StreamEngineService extends ChangeNotifier {
       }))
       ..add(_regie.tally.listen((state) {
         tally = state;
+        notifyListeners();
+      }))
+      ..add(_regie.access.listen((welcome) {
+        try {
+          final refreshed = config.withAccess(welcome);
+          engine.updateAccess(refreshed.whipUrl, refreshed.grant.ingestAuth);
+        } on Object {
+          // accès illisibles : on garde les précédents
+        }
+      }))
+      ..add(_regie.unpaired.listen((reason) {
+        unpairedReason = reason;
+        unawaited(engine.stopLive());
         notifyListeners();
       }))
       ..add(_regie.connected.listen((up) {

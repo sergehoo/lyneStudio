@@ -40,6 +40,16 @@ tools/build-media-deps.sh
 
 Sans cette étape, Lyne Studio se compile et fonctionne ; la carte « Téléphone » de l'espace Régie dit alors que la réception SRT n'est pas incluse. Après l'avoir lancée, reconfigurer CMake (`cmake --preset macos-debug`) pour qu'il la trouve.
 
+### Passerelle vidéo de Lyne Broadcast (facultatif)
+
+Pour recevoir l'image des téléphones appairés avec l'application Lyne Broadcast, Lyne lance MediaMTX (licence MIT). Ce script télécharge l'archive officielle pour ce Mac (v1.22.1, environ 28 Mo, depuis les publications GitHub de bluenviron/mediamtx), vérifie son empreinte avec le fichier d'empreintes de la même publication, et la range dans `~/Library/Caches/LyneStudio/media-deps/mediamtx` (la réception SRT ci-dessus est aussi nécessaire) :
+
+```bash
+tools/fetch-mediamtx.sh
+```
+
+Sans cette étape, les téléphones s'appairent, mais la fenêtre Lyne Broadcast dit que la passerelle est absente et leur image ne peut pas arriver.
+
 ### Compiler Lyne Studio
 
 ```bash
@@ -81,7 +91,7 @@ Traces de mise au point du lecteur : `QT_LOGGING_RULES="lyne.media.debug=true"`.
 
 ### Tester
 
-Tests de Lyne Studio (Qt Test, 41 suites, 442 cas, plus un garde-fou sur le code source ; environ une minute) :
+Tests de Lyne Studio (Qt Test, 43 suites, 445 cas, plus un garde-fou sur le code source ; environ une minute) :
 
 ```bash
 ctest --preset macos-debug

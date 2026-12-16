@@ -28,6 +28,10 @@ public:
         int port = 9000;
         int latencyMs = 200;     // marge de retransmission SRT ; plus haute sur un Wi-Fi chargé
         QString passphrase;      // chiffrement SRT (10 à 79 caractères) ; vide : sans chiffrement
+        // Mode « caller » : Lyne va chercher le flux à cette adresse (la passerelle de Lyne Broadcast), avec ce streamid ;
+        // vide : Lyne écoute et le téléphone appelle.
+        QString host;
+        QString streamId;
     };
 
     SrtReceiver(const Settings &settings, QVideoSink *sink, QObject *parent = nullptr);

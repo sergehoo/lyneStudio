@@ -13,8 +13,7 @@ class ConfigStore {
     final raw = prefs.getString(_key);
     if (raw == null) return null;
     try {
-      final config = LyneConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      return config.paired ? config : null;
+      return LyneConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } on Object {
       await prefs.remove(_key); // profil abîmé ou d'une ancienne version : on repart du scan
       return null;

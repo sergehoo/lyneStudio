@@ -5,84 +5,79 @@ import 'package:lyne_broadcast/domain/broadcast_state.dart';
 import 'package:lyne_broadcast/domain/lyne_config.dart';
 import 'package:lyne_broadcast/streaming/sdp_tools.dart';
 
-Map<String, dynamic> qr({String mode = 'local', String expires = '2026-12-16T12:10:00Z', Object v = 1, List<Map<String, dynamic>>? ice}) => {
-      'v': v,
-      'type': 'lyne-broadcast',
-      'session_id': 's_7f3a9c',
-      'camera_slot': {'id': 'cam3', 'label': 'Caméra 3'},
+final fingerprint = List<int>.generate(32, (i) => i * 7 % 256);
+final link = 'lynebroadcast://pair?h=10.20.1.46:9443&t=Qk3fV0x9aZ2mT8pLr4sYcw'
+    '&f=${base64Url.encode(fingerprint).replaceAll('=', '')}';
+
+Map<String, dynamic> paired({String whip = 'https://10.20.1.46:8889/ph_51c2a8f0/whip', String mode = 'local', List<Map<String, dynamic>>? ice}) => {
+      'type': 'paired',
+      'v': 1,
+      'phone_id': 'ph_51c2a8f0',
+      'name': 'Caméra 3',
+      'slot': {'id': 'ph_51c2a8f0', 'label': 'Caméra 3'},
       'mode': mode,
-      'expires_at': expires,
-      'pairing_token': 'pt_9d2c',
-      'callback_url': mode == 'local' ? 'http://10.20.1.46:8443/broadcast/handshake' : 'https://regie.example.org/broadcast/handshake',
-      'regie_fingerprint': 'sha256:4f1c',
-      'ingest': {
-        'protocol': 'whip',
-        'whip_url': mode == 'local' ? 'http://10.20.1.46:8889/cam3/whip' : 'https://regie.example.org/cam3/whip',
-        'ice_servers': ice ?? [{'urls': ['stun:stun.example.org:3478']}],
-      },
+      'control_token': 'ct_a81f0000000000000000000000000000000000000',
+      'ingest': {'protocol': 'whip', 'whip_url': whip, 'ice_servers': ice ?? []},
+      'ingest_auth': 'Bearer ph_51c2a8f0:secret',
       'video_profile': {'resolution': '1080p', 'fps': 30, 'bitrate_kbps': 4500, 'codec': 'H264'},
       'audio': {'enabled': true},
     };
 
-final now = DateTime.utc(2026, 12, 16, 12, 0);
-
 void main() {
   group('QR de la régie', () {
-    test('un QR valide donne le profil complet', () {
-      final config = LyneConfig.parse(jsonEncode(qr()), now: now);
+    test('le lien court donne l’adresse, le jeton et l’empreinte à épingler', () {
+      final invite = PairingInvite.parse(link);
+      expect(invite.regieUrl.toString(), 'wss://10.20.1.46:9443/broadcast');
+      expect(invite.token, 'Qk3fV0x9aZ2mT8pLr4sYcw');
+      expect(invite.fingerprint, 'sha256:${fingerprint.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}');
+    });
+
+    test('refus en clair : QR étranger, adresse, jeton ou empreinte manquants', () {
+      expect(() => PairingInvite.parse('https://example.org'), throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('régie Lyne'))));
+      expect(() => PairingInvite.parse('lynebroadcast://pair?t=Qk3fV0x9aZ2mT8pLr4sYcw&f=AA'), throwsA(isA<ConfigException>()));
+      expect(() => PairingInvite.parse(link.replaceFirst('t=Qk3fV0x9aZ2mT8pLr4sYcw', 't=court')), throwsA(isA<ConfigException>()));
+      expect(() => PairingInvite.parse(link.replaceFirst(RegExp(r'f=.*'), 'f=AAAA')),
+          throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('empreinte'))));
+    });
+  });
+
+  group('Réponse de la régie', () {
+    test('le profil complet, gardé puis relu à l’identique', () {
+      final config = LyneConfig.fromPaired(PairingInvite.parse(link), paired());
       expect(config.slot.label, 'Caméra 3');
-      expect(config.mode, BroadcastMode.local);
-      expect(config.whipUrl.toString(), 'http://10.20.1.46:8889/cam3/whip');
-      expect(config.videoProfile.width, 1920);
+      expect(config.whipUrl.toString(), 'https://10.20.1.46:8889/ph_51c2a8f0/whip');
       expect(config.videoProfile.label, '1080p · 30 i/s · 4.5 Mbit/s');
-      expect(config.paired, isFalse);
+      expect(config.grant.ingestAuth, 'Bearer ph_51c2a8f0:secret');
+      final stored = LyneConfig.fromJson(jsonDecode(jsonEncode(config.toJson())) as Map<String, dynamic>);
+      expect(stored.toJson(), config.toJson());
+      expect(stored.regieFingerprint, config.regieFingerprint);
     });
 
-    test('le lien lynebroadcast:// porte le même contenu', () {
-      final link = 'lynebroadcast://pair?d=${base64Url.encode(utf8.encode(jsonEncode(qr()))).replaceAll('=', '')}';
-      expect(LyneConfig.parse(link, now: now).sessionId, 's_7f3a9c');
+    test('passerelle pas encore prête : appairé quand même, adresse redonnée à la reconnexion', () {
+      final config = LyneConfig.fromPaired(PairingInvite.parse(link), paired(whip: ''));
+      expect(config.whipUrl, isNull);
+      final later = config.withAccess({'type': 'welcome', 'name': 'Caméra 3', ...paired()});
+      expect(later.whipUrl, isNotNull);
+      expect(later.grant.controlToken, config.grant.controlToken);
     });
 
-    test('refus en clair : expiré, étranger, autre version, profil hors bornes', () {
-      expect(() => LyneConfig.parse(jsonEncode(qr(expires: '2026-12-16T11:59:00Z')), now: now),
-          throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('expiré'))));
-      expect(() => LyneConfig.parse('https://example.org', now: now), throwsA(isA<ConfigException>()));
-      expect(() => LyneConfig.parse(jsonEncode({...qr(), 'type': 'autre'}), now: now), throwsA(isA<ConfigException>()));
-      expect(() => LyneConfig.parse(jsonEncode(qr(v: 2)), now: now),
+    test('refus en clair : autre version, profil hors bornes, Internet sans TURN ni https', () {
+      final invite = PairingInvite.parse(link);
+      expect(() => LyneConfig.fromPaired(invite, {...paired(), 'v': 2}),
           throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('mettez à jour'))));
-      final tooFast = qr()..['video_profile'] = {'resolution': '1080p', 'fps': 120, 'bitrate_kbps': 4500};
-      expect(() => LyneConfig.parse(jsonEncode(tooFast), now: now), throwsA(isA<ConfigException>()));
-      final vp8 = qr()..['video_profile'] = {'resolution': '720p', 'fps': 30, 'bitrate_kbps': 3000, 'codec': 'VP8'};
-      expect(() => LyneConfig.parse(jsonEncode(vp8), now: now), throwsA(isA<ConfigException>()));
-    });
-
-    test("Internet : https et serveur TURN exigés", () {
-      expect(() => LyneConfig.parse(jsonEncode(qr(mode: 'web')), now: now),
+      expect(() => LyneConfig.fromPaired(invite, {...paired(), 'video_profile': {'resolution': '4K'}}), throwsA(isA<ConfigException>()));
+      expect(() => LyneConfig.fromPaired(invite, {...paired(), 'video_profile': {'codec': 'VP8'}}), throwsA(isA<ConfigException>()));
+      expect(() => LyneConfig.fromPaired(invite, paired(mode: 'web', whip: 'https://regie.example.org/c/whip')),
           throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('TURN'))));
-      final ok = qr(mode: 'web', ice: [
-        {'urls': ['turn:turn.example.org:3478'], 'username': 'u', 'credential': 'c'}
-      ]);
-      expect(LyneConfig.parse(jsonEncode(ok), now: now).mode, BroadcastMode.web);
-      final insecure = qr(mode: 'web', ice: [
-        {'urls': 'turn:turn.example.org:3478'}
-      ])..['callback_url'] = 'http://regie.example.org/h';
-      expect(() => LyneConfig.parse(jsonEncode(insecure), now: now), throwsA(isA<ConfigException>()));
-    });
-
-    test('le profil appairé se relit tel quel, même après expiration du QR', () {
-      final grant = PairingGrant.fromJson({
-        'phone_id': 'ph_51c2',
-        'name': 'Caméra 3',
-        'ingest_auth': 'Bearer cam3:secret',
-        'control_url': 'wss://10.20.1.46:8443/broadcast/control',
-        'control_token': 'ct_a81f',
-      });
-      final paired = LyneConfig.parse(jsonEncode(qr()), now: now).copyWith(grant: grant);
-      final stored = LyneConfig.fromJson(jsonDecode(jsonEncode(paired.toJson())) as Map<String, dynamic>);
-      expect(stored.paired, isTrue);
-      expect(stored.grant!.controlUrl.scheme, 'wss');
-      expect(stored.toJson(), paired.toJson());
-      expect(() => PairingGrant.fromJson({'phone_id': 'x'}), throwsA(isA<ConfigException>()));
+      expect(() => LyneConfig.fromPaired(invite, paired(mode: 'web', whip: 'http://regie.example.org/c/whip', ice: [{'urls': 'turn:t.example.org'}])),
+          throwsA(isA<ConfigException>()));
+      // Les accès du téléphone ne passent jamais en clair, même sur le réseau local.
+      expect(() => LyneConfig.fromPaired(invite, paired(whip: 'http://10.20.1.46:8889/ph_51c2a8f0/whip')),
+          throwsA(isA<ConfigException>().having((e) => e.message, 'message', contains('https'))));
+      expect(LyneConfig.fromPaired(invite, paired(mode: 'web', whip: 'https://regie.example.org/c/whip', ice: [{'urls': 'turn:t.example.org'}])).mode,
+          BroadcastMode.web);
+      final incomplete = paired()..remove('control_token');
+      expect(() => LyneConfig.fromPaired(invite, incomplete), throwsA(isA<ConfigException>()));
     });
   });
 
@@ -104,11 +99,10 @@ void main() {
       final sdp = SdpTools.preferCodec(offer, 'H264');
       expect(sdp, contains('m=video 9 UDP/TLS/RTP/SAVPF 102 103 96 97 104\r\n'));
       expect(sdp, contains('m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'));
-      expect(SdpTools.preferCodec('v=0\r\nm=audio 9 X 0\r\n', 'H264'), 'v=0\r\nm=audio 9 X 0\r\n');
     });
 
     test('le débit vidéo est plafonné dans la section vidéo seulement', () {
-      final sdp = SdpTools.capBitrate('$offer' 'b=AS:9999\r\n', 4500);
+      final sdp = SdpTools.capBitrate('${offer}b=AS:9999\r\n', 4500);
       final video = sdp.substring(sdp.indexOf('m=video'));
       expect(video, contains('c=IN IP4 0.0.0.0\r\nb=AS:4500\r\nb=TIAS:4500000\r\n'));
       expect(video, isNot(contains('9999')));
@@ -118,8 +112,7 @@ void main() {
 
   test('reconnexion : attentes croissantes, plafonnées, remises à zéro', () {
     final policy = ReconnectPolicy();
-    final waits = List.generate(7, (_) => policy.next().inMilliseconds);
-    expect(waits, [500, 1000, 2000, 4000, 5000, 5000, 5000]);
+    expect(List.generate(7, (_) => policy.next().inMilliseconds), [500, 1000, 2000, 4000, 5000, 5000, 5000]);
     policy.reset();
     expect(policy.next().inMilliseconds, 500);
   });

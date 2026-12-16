@@ -31,11 +31,7 @@ class IceServer {
   }
 
   /// Au format attendu par RTCPeerConnection.
-  Map<String, dynamic> toWebRtc() => {
-        'urls': urls,
-        if (username != null) 'username': username,
-        if (credential != null) 'credential': credential,
-      };
+  Map<String, dynamic> toWebRtc() => {'urls': urls, 'username': ?username, 'credential': ?credential};
 
   Map<String, dynamic> toJson() => toWebRtc();
 }
@@ -69,186 +65,167 @@ class VideoProfile {
   Map<String, dynamic> toJson() => {'resolution': resolution, 'fps': fps, 'bitrate_kbps': bitrateKbps, 'codec': codec};
 }
 
-/// Ce que la régie accorde au téléphone après la poignée de main.
+/// Ce que porte le QR de la régie (§3 du protocole) : un lien court, `lynebroadcast://pair?h=hôte:port&t=jeton&f=empreinte`.
+/// Le jeton ne sert qu'une fois ; l'empreinte est celle de la clé de la régie, que l'application épingle.
+class PairingInvite {
+  const PairingInvite({required this.regieUrl, required this.token, required this.fingerprint});
+  final Uri regieUrl; // wss://hôte:port/broadcast
+  final String token;
+  final String fingerprint; // « sha256:<hex> »
+
+  static const scheme = 'lynebroadcast';
+
+  static PairingInvite parse(String scanned) {
+    final link = Uri.tryParse(scanned.trim());
+    if (link == null || link.scheme != scheme || link.host != 'pair') throw ConfigException("Ce QR code n'est pas celui d'une régie Lyne.");
+    final host = link.queryParameters['h'] ?? '';
+    final token = link.queryParameters['t'] ?? '';
+    final printParam = link.queryParameters['f'] ?? '';
+    final address = Uri.tryParse('wss://$host/broadcast');
+    if (host.isEmpty || address == null || address.host.isEmpty || !address.hasPort) throw ConfigException('QR incomplet : adresse de la régie.');
+    if (token.length < 16) throw ConfigException('QR incomplet : jeton d’appairage.');
+    final List<int> digest;
+    try {
+      digest = base64Url.decode(base64Url.normalize(printParam));
+    } on FormatException {
+      throw ConfigException('QR incomplet : empreinte de la régie illisible.');
+    }
+    if (digest.length != 32) throw ConfigException('QR incomplet : empreinte de la régie.');
+    final hex = digest.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return PairingInvite(regieUrl: address, token: token, fingerprint: 'sha256:$hex');
+  }
+}
+
+/// Ce que la régie accorde au téléphone : son identité, et l'accès à la passerelle vidéo.
 class PairingGrant {
-  const PairingGrant({required this.phoneId, required this.name, required this.ingestAuth, required this.controlUrl, required this.controlToken});
+  const PairingGrant({required this.phoneId, required this.name, required this.ingestAuth, required this.controlToken});
   final String phoneId;
   final String name;
   final String ingestAuth; // valeur exacte de l'en-tête Authorization envoyé à la passerelle WHIP
-  final Uri controlUrl;
-  final String controlToken;
+  final String controlToken; // présenté à chaque reconnexion au canal de contrôle
 
-  factory PairingGrant.fromJson(Map<String, dynamic> json) {
-    String text(String key) {
-      final value = json[key];
-      if (value is! String || value.isEmpty) throw ConfigException('Réponse de la régie incomplète : « $key » manque.');
-      return value;
-    }
-
-    final control = Uri.tryParse(text('control_url'));
-    if (control == null || !(control.scheme == 'wss' || control.scheme == 'ws')) {
-      throw ConfigException('Réponse de la régie : canal de contrôle invalide.');
-    }
-    return PairingGrant(
-      phoneId: text('phone_id'),
-      name: json['name'] as String? ?? '',
-      ingestAuth: text('ingest_auth'),
-      controlUrl: control,
-      controlToken: text('control_token'),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'phone_id': phoneId,
-        'name': name,
-        'ingest_auth': ingestAuth,
-        'control_url': controlUrl.toString(),
-        'control_token': controlToken,
-      };
+  Map<String, dynamic> toJson() => {'phone_id': phoneId, 'name': name, 'ingest_auth': ingestAuth, 'control_token': controlToken};
 }
 
-/// Le profil d'une caméra Lyne : ce que dit le QR de la régie (§3 du protocole), puis ce qu'elle accorde (grant).
+/// Le profil d'une caméra Lyne, gardé sur le téléphone après l'appairage.
 class LyneConfig {
   const LyneConfig({
-    required this.sessionId,
+    required this.regieUrl,
+    required this.regieFingerprint,
     required this.slot,
     required this.mode,
-    required this.expiresAt,
-    required this.pairingToken,
-    required this.callbackUrl,
     required this.whipUrl,
     required this.iceServers,
     required this.videoProfile,
     required this.audioEnabled,
-    this.regieFingerprint,
-    this.grant,
+    required this.grant,
   });
 
   static const supportedVersion = 1;
-  static const deepLinkScheme = 'lynebroadcast';
 
-  final String sessionId;
+  final Uri regieUrl;
+  final String regieFingerprint;
   final CameraSlot slot;
   final BroadcastMode mode;
-  final DateTime expiresAt;
-  final String pairingToken;
-  final Uri callbackUrl;
-  final String? regieFingerprint;
-  final Uri whipUrl;
+  final Uri? whipUrl; // null : la passerelle vidéo de la régie n'est pas prête
   final List<IceServer> iceServers;
   final VideoProfile videoProfile;
   final bool audioEnabled;
-  final PairingGrant? grant;
+  final PairingGrant grant;
 
-  bool get paired => grant != null;
-  String get regieHost => whipUrl.host;
+  String get regieHost => regieUrl.host;
 
-  /// Ce que le scanner a lu : le JSON lui-même, ou un lien `lynebroadcast://pair?d=…` (le JSON en base64url).
-  static LyneConfig parse(String scanned, {DateTime? now}) {
-    final raw = scanned.trim();
-    String json = raw;
-    if (raw.startsWith('$deepLinkScheme://')) {
-      final data = Uri.tryParse(raw)?.queryParameters['d'];
-      if (data == null || data.isEmpty) throw ConfigException('Lien Lyne Broadcast incomplet.');
-      try {
-        json = utf8.decode(base64Url.decode(base64Url.normalize(data)));
-      } on FormatException {
-        throw ConfigException('Lien Lyne Broadcast illisible.');
-      }
-    }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(json);
-    } on FormatException {
-      throw ConfigException("Ce QR code n'est pas celui d'une régie Lyne.");
-    }
-    if (decoded is! Map<String, dynamic>) throw ConfigException("Ce QR code n'est pas celui d'une régie Lyne.");
-    return LyneConfig.fromJson(decoded, now: now ?? DateTime.now().toUtc(), checkExpiry: true);
+  static String _text(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is! String || value.isEmpty) throw ConfigException('Réponse de la régie incomplète : « $key » manque.');
+    return value;
   }
 
-  factory LyneConfig.fromJson(Map<String, dynamic> json, {DateTime? now, bool checkExpiry = false}) {
-    if (json['type'] != 'lyne-broadcast') throw ConfigException("Ce QR code n'est pas celui d'une régie Lyne.");
-    final version = json['v'];
-    if (version != supportedVersion) {
-      throw ConfigException('Version de régie $version non gérée : mettez à jour Lyne Broadcast.');
-    }
-    String text(String key) {
-      final value = json[key];
-      if (value is! String || value.isEmpty) throw ConfigException('QR incomplet : « $key » manque.');
-      return value;
-    }
-
-    final mode = switch (json['mode']) {
-      'local' => BroadcastMode.local,
-      'web' => BroadcastMode.web,
-      _ => throw ConfigException('Mode « ${json['mode']} » inconnu : local ou web.'),
-    };
-    final expires = DateTime.tryParse(text('expires_at'));
-    if (expires == null) throw ConfigException("QR invalide : date d'expiration illisible.");
-    if (checkExpiry && !expires.toUtc().isAfter(now ?? DateTime.now().toUtc())) {
-      throw ConfigException('Ce QR a expiré : demandez-en un nouveau à la régie.');
-    }
-    final callback = Uri.tryParse(text('callback_url'));
-    if (callback == null || !(callback.scheme == 'https' || (callback.scheme == 'http' && mode == BroadcastMode.local))) {
-      throw ConfigException('Adresse de la régie invalide (https exigé hors du réseau local).');
-    }
-    final slotJson = json['camera_slot'];
-    if (slotJson is! Map<String, dynamic> || slotJson['id'] is! String) throw ConfigException('QR incomplet : emplacement de caméra.');
+  /// Passerelle et accès (réponse « paired » ou « welcome ») : l'adresse WHIP peut être vide tant que la passerelle
+  /// de la régie n'est pas prête.
+  static ({Uri? whip, List<IceServer> ice, String auth}) _access(Map<String, dynamic> json, BroadcastMode mode) {
     final ingest = json['ingest'];
     if (ingest is! Map<String, dynamic> || ingest['protocol'] != 'whip') throw ConfigException('Transmission non gérée : WHIP attendu.');
-    final whip = Uri.tryParse(ingest['whip_url'] as String? ?? '');
-    if (whip == null || !(whip.scheme == 'https' || (whip.scheme == 'http' && mode == BroadcastMode.local))) {
-      throw ConfigException('Adresse de la passerelle invalide (https exigé hors du réseau local).');
+    final raw = ingest['whip_url'] as String? ?? '';
+    Uri? whip;
+    if (raw.isNotEmpty) {
+      whip = Uri.tryParse(raw);
+      // Les accès du téléphone passent dans cette requête : jamais en clair, même sur le réseau local.
+      if (whip == null || whip.scheme != 'https') {
+        throw ConfigException('Adresse de la passerelle invalide : une liaison chiffrée (https) est exigée.');
+      }
     }
     final ice = (ingest['ice_servers'] as List? ?? const []).map((e) => IceServer.fromJson(e as Map<String, dynamic>)).toList();
     if (mode == BroadcastMode.web && !ice.any((s) => s.urls.any((u) => u.startsWith('turn')))) {
       throw ConfigException('Mode Internet sans serveur TURN : la liaison échouerait derrière beaucoup de réseaux.');
     }
-    final grantJson = json['grant'];
+    return (whip: whip, ice: ice, auth: _text(json, 'ingest_auth'));
+  }
+
+  /// La réponse « paired » de la régie à l'appairage (§4).
+  factory LyneConfig.fromPaired(PairingInvite invite, Map<String, dynamic> json) {
+    if (json['v'] != supportedVersion) throw ConfigException('Version de régie ${json['v']} non gérée : mettez à jour Lyne Broadcast.');
+    final mode = switch (json['mode']) {
+      'local' => BroadcastMode.local,
+      'web' => BroadcastMode.web,
+      _ => throw ConfigException('Mode « ${json['mode']} » inconnu : local ou web.'),
+    };
+    final slot = json['slot'];
+    if (slot is! Map<String, dynamic> || slot['id'] is! String) throw ConfigException('Réponse de la régie incomplète : emplacement de caméra.');
+    final access = _access(json, mode);
     return LyneConfig(
-      sessionId: text('session_id'),
-      slot: CameraSlot(id: slotJson['id'] as String, label: slotJson['label'] as String? ?? slotJson['id'] as String),
+      regieUrl: invite.regieUrl,
+      regieFingerprint: invite.fingerprint,
+      slot: CameraSlot(id: slot['id'] as String, label: slot['label'] as String? ?? slot['id'] as String),
       mode: mode,
-      expiresAt: expires,
-      pairingToken: text('pairing_token'),
-      callbackUrl: callback,
-      regieFingerprint: json['regie_fingerprint'] as String?,
-      whipUrl: whip,
-      iceServers: ice,
+      whipUrl: access.whip,
+      iceServers: access.ice,
       videoProfile: VideoProfile.fromJson((json['video_profile'] as Map<String, dynamic>?) ?? const {}),
       audioEnabled: (json['audio'] as Map<String, dynamic>?)?['enabled'] as bool? ?? true,
-      grant: grantJson is Map<String, dynamic> ? PairingGrant.fromJson(grantJson) : null,
+      grant: PairingGrant(
+        phoneId: _text(json, 'phone_id'),
+        name: json['name'] as String? ?? '',
+        ingestAuth: access.auth,
+        controlToken: _text(json, 'control_token'),
+      ),
     );
   }
 
-  LyneConfig copyWith({PairingGrant? grant, VideoProfile? videoProfile}) => LyneConfig(
-        sessionId: sessionId,
-        slot: slot,
-        mode: mode,
-        expiresAt: expiresAt,
-        pairingToken: pairingToken,
-        callbackUrl: callbackUrl,
-        regieFingerprint: regieFingerprint,
-        whipUrl: whipUrl,
-        iceServers: iceServers,
-        videoProfile: videoProfile ?? this.videoProfile,
-        audioEnabled: audioEnabled,
-        grant: grant ?? this.grant,
-      );
+  /// Les accès redonnés par la régie à chaque reconnexion (« welcome ») : la passerelle a pu démarrer depuis.
+  LyneConfig withAccess(Map<String, dynamic> welcome) {
+    final access = _access(welcome, mode);
+    return LyneConfig(
+      regieUrl: regieUrl,
+      regieFingerprint: regieFingerprint,
+      slot: slot,
+      mode: mode,
+      whipUrl: access.whip,
+      iceServers: access.ice,
+      videoProfile: videoProfile,
+      audioEnabled: audioEnabled,
+      grant: PairingGrant(phoneId: grant.phoneId, name: welcome['name'] as String? ?? grant.name, ingestAuth: access.auth, controlToken: grant.controlToken),
+    );
+  }
+
+  /// Le profil gardé sur le téléphone.
+  factory LyneConfig.fromJson(Map<String, dynamic> json) {
+    final regie = Uri.tryParse(_text(json, 'regie_url'));
+    if (regie == null || regie.scheme != 'wss') throw ConfigException('Profil abîmé : adresse de la régie.');
+    final paired = LyneConfig.fromPaired(
+      PairingInvite(regieUrl: regie, token: '', fingerprint: _text(json, 'regie_fingerprint')),
+      {...json, 'v': supportedVersion, ...(json['grant'] as Map<String, dynamic>? ?? const {})},
+    );
+    return paired;
+  }
 
   Map<String, dynamic> toJson() => {
-        'v': supportedVersion,
-        'type': 'lyne-broadcast',
-        'session_id': sessionId,
-        'camera_slot': slot.toJson(),
+        'regie_url': regieUrl.toString(),
+        'regie_fingerprint': regieFingerprint,
+        'slot': slot.toJson(),
         'mode': mode.name,
-        'expires_at': expiresAt.toUtc().toIso8601String(),
-        'pairing_token': pairingToken,
-        'callback_url': callbackUrl.toString(),
-        if (regieFingerprint != null) 'regie_fingerprint': regieFingerprint,
-        'ingest': {'protocol': 'whip', 'whip_url': whipUrl.toString(), 'ice_servers': iceServers.map((s) => s.toJson()).toList()},
+        'ingest': {'protocol': 'whip', 'whip_url': whipUrl?.toString() ?? '', 'ice_servers': iceServers.map((s) => s.toJson()).toList()},
         'video_profile': videoProfile.toJson(),
         'audio': {'enabled': audioEnabled},
-        if (grant != null) 'grant': grant!.toJson(),
+        'grant': grant.toJson(),
       };
 }

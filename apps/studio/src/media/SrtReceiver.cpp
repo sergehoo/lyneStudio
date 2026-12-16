@@ -228,21 +228,35 @@ void SrtReceiver::run()
         format->interrupt_callback = { &interrupted, &m_stop };
         format->probesize = 1000000;
         format->max_analyze_duration = 1000000;
+        const bool caller = !m_settings.host.isEmpty();
         AVDictionary *options = nullptr;
-        av_dict_set(&options, "mode", "listener", 0);
+        av_dict_set(&options, "mode", caller ? "caller" : "listener", 0);
         av_dict_set_int(&options, "latency", qint64(m_settings.latencyMs) * 1000, 0);
-        av_dict_set_int(&options, "listen_timeout", 1000000, 0);
+        if (caller) {
+            av_dict_set_int(&options, "connect_timeout", 2000, 0);
+            if (!m_settings.streamId.isEmpty())
+                av_dict_set(&options, "streamid", m_settings.streamId.toUtf8().constData(), 0);
+        } else {
+            av_dict_set_int(&options, "listen_timeout", 1000000, 0);
+        }
         av_dict_set_int(&options, "timeout", 300000, 0);
         if (!m_settings.passphrase.isEmpty()) {
             av_dict_set(&options, "passphrase", m_settings.passphrase.toUtf8().constData(), 0);
             av_dict_set(&options, "pbkeylen", "16", 0);
         }
-        const QByteArray url = QStringLiteral("srt://0.0.0.0:%1").arg(m_settings.port).toUtf8();
+        const QByteArray url = (caller ? QStringLiteral("srt://%1:%2").arg(m_settings.host).arg(m_settings.port)
+                                       : QStringLiteral("srt://0.0.0.0:%1").arg(m_settings.port)).toUtf8();
         int status = avformat_open_input(&format, url.constData(), nullptr, &options);
         av_dict_free(&options);
         if (status < 0) {
             if (m_stop)
                 break;
+            if (caller) {
+                // La passerelle refuse tant que le téléphone ne publie pas : on attend, sans parler d'erreur.
+                for (int i = 0; i < 10 && !m_stop; ++i)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                continue;
+            }
             const QString text = avError(status);
             if (status == AVERROR(ETIMEDOUT) || status == AVERROR(EAGAIN) || text.contains(QLatin1String("timed out"), Qt::CaseInsensitive))
                 continue;   // personne ne s'est connecté : on réécoute

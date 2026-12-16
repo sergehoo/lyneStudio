@@ -17,11 +17,13 @@ import 'whip_client.dart';
 class WebRtcStreamEngine implements StreamEngine, CameraControls {
   WebRtcStreamEngine(this._config, {Connectivity? connectivity})
       : _connectivity = connectivity ?? Connectivity(),
-        _whip = WhipClient(_config.whipUrl, _config.grant?.ingestAuth ?? '', fingerprint: _config.regieFingerprint);
+        _whipUrl = _config.whipUrl,
+        _whip = _config.whipUrl == null ? null : WhipClient(_config.whipUrl!, _config.grant.ingestAuth, fingerprint: _config.regieFingerprint);
 
   final LyneConfig _config;
   final Connectivity _connectivity;
-  final WhipClient _whip;
+  Uri? _whipUrl;
+  WhipClient? _whip;
 
   final _status = ValueNotifier(StreamStatus.idle);
   final _message = ValueNotifier<String?>(null);
@@ -69,6 +71,18 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
       };
 
   @override
+  void updateAccess(Uri? whipUrl, String authorization) {
+    final changed = whipUrl != _whipUrl || _whip?.authorization != authorization;
+    _whipUrl = whipUrl;
+    _whip = whipUrl == null ? null : WhipClient(whipUrl, authorization, fingerprint: _config.regieFingerprint);
+    // Une diffusion en attente de passerelle repart dès qu'elle est prête.
+    if (changed && whipUrl != null && _status.value == StreamStatus.error && _wantLive == false && _message.value?.contains('passerelle') == true) {
+      _message.value = null;
+      _status.value = StreamStatus.idle;
+    }
+  }
+
+  @override
   Future<void> prepare() async {
     if (_video != null) return;
     try {
@@ -87,8 +101,8 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
 
   @override
   Future<void> goLive() async {
-    if (_config.grant == null) {
-      _fail("Ce téléphone n'est pas appairé : scannez le QR de la régie.");
+    if (_whip == null) {
+      _fail("La passerelle vidéo de la régie n'est pas prête : démarrez-la dans Lyne Studio (Régie › Lyne Broadcast).");
       return;
     }
     _wantLive = true;
@@ -131,7 +145,7 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
       await pc.setLocalDescription(RTCSessionDescription(SdpTools.preferCodec(offer.sdp!, _profile.codec), offer.type));
       await _iceGathered(pc);
       final local = await pc.getLocalDescription();
-      final published = await _whip.publish(local!.sdp!);
+      final published = await _whip!.publish(local!.sdp!);
       if (generation != _generation) return;
       _resource = published.resource;
       await pc.setRemoteDescription(RTCSessionDescription(SdpTools.capBitrate(published.answer, _profile.bitrateKbps), 'answer'));
@@ -198,7 +212,7 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
     _lastBytes = null;
     final resource = _resource;
     _resource = null;
-    if (resource != null) unawaited(_whip.stop(resource));
+    if (resource != null) unawaited(_whip?.stop(resource));
     final pc = _pc;
     _pc = null;
     _videoSender = null;

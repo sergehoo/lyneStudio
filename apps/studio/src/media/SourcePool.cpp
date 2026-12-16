@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
+#include <QUrlQuery>
 
 #include <QAudioOutput>
 #include <QCamera>
@@ -79,11 +80,67 @@ QList<CameraDirectory::Camera> SourcePool::availableCameras() const
     QList<Camera> all = m_cameraCache;
     for (const NetworkSource &network : m_network)
         all.append({ network.id, network.name });
+    for (const BroadcastSource &phone : m_broadcast)
+        all.append({ phone.id, phone.name });
     return all;
+}
+
+const SourcePool::BroadcastSource *SourcePool::broadcastSource(const QString &idOrKey) const
+{
+    for (const BroadcastSource &phone : m_broadcast) {
+        if (phone.id == idOrKey || QStringLiteral("srtc:") + phone.id == idOrKey)
+            return &phone;
+    }
+    return nullptr;
+}
+
+void SourcePool::setBroadcastSources(const QList<BroadcastSource> &sources)
+{
+    if (sources == m_broadcast)
+        return;
+    // Les téléphones retirés : leur relecture s'arrête.
+    for (const BroadcastSource &old : std::as_const(m_broadcast)) {
+        if (!sources.contains(old))
+            close(QStringLiteral("srtc:") + old.id);
+    }
+    m_broadcast = sources;
+    for (const BroadcastSource &phone : sources) {
+        const QString key = QStringLiteral("srtc:") + phone.id;
+        Source *source = m_sources.value(key);
+        if (!source)
+            source = open(key, QUrl(key));
+        source->pinned = true;
+    }
+    if (!m_watch && !sources.isEmpty()) {
+        m_watch = new QTimer(this);
+        m_watch->setInterval(250);
+        connect(m_watch, &QTimer::timeout, this, [this] {
+            bool changed = false;
+            for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it) {
+                if (!it.value()->receiver)
+                    continue;
+                const bool shown = it.value()->receiver->visible();
+                changed = changed || m_shown.value(it.key(), !shown) != shown;
+                m_shown.insert(it.key(), shown);
+            }
+            if (changed) {
+                ++m_revision;
+                emit statesChanged();
+            }
+        });
+    }
+    if (m_watch && !sources.isEmpty())
+        m_watch->start();
+    m_cameraCacheValid = false;
+    ++m_revision;
+    emit camerasChanged();
+    emit statesChanged();
 }
 
 QString SourcePool::sourceFor(const QString &id) const
 {
+    if (broadcastSource(id))
+        return QStringLiteral("srtc:") + id;
     if (const NetworkSource *network = networkSource(id))
         return QStringLiteral("srt:%1").arg(network->port);
     return sourceOf(id);
@@ -269,13 +326,21 @@ QVariantList SourcePool::cameraList() const
     for (const Camera &camera : availableCameras()) {
         list.append(QVariantMap { { QStringLiteral("id"), camera.id }, { QStringLiteral("name"), camera.name },
                                   { QStringLiteral("source"), sourceFor(camera.id) },
-                                  { QStringLiteral("network"), networkSource(camera.id) != nullptr } });
+                                  { QStringLiteral("network"), networkSource(camera.id) != nullptr || broadcastSource(camera.id) != nullptr },
+                                  { QStringLiteral("kind"), broadcastSource(camera.id) ? QStringLiteral("broadcast")
+                                                                                         : (networkSource(camera.id) ? QStringLiteral("srt") : QStringLiteral("camera")) } });
     }
     return list;
 }
 
 QString SourcePool::cameraRefusal(const QString &id) const
 {
+    if (const BroadcastSource *phone = broadcastSource(id)) {
+        const Source *source = m_sources.value(QStringLiteral("srtc:") + phone->id);
+        if (!source || !source->receiver || !source->receiver->visible())
+            return tr("« %1 » ne diffuse pas encore : sur le téléphone, ouvrez Lyne Broadcast et lancez la diffusion.").arg(phone->name);
+        return {};
+    }
     if (const NetworkSource *network = networkSource(id)) {
         if (!SrtReceiver::available())
             return tr("La réception SRT n'est pas dans cette construction de Lyne.");
@@ -309,7 +374,24 @@ SourcePool::Source *SourcePool::open(const QString &key, const QUrl &url)
     auto *source = new Source;
     source->master = new QVideoSink(this);
     source->release = new QTimer(this);
-    if (url.scheme() == QLatin1String("srt")) {
+    if (url.scheme() == QLatin1String("srtc")) {
+        // Un téléphone Lyne Broadcast : Lyne le relit à la passerelle (SRT en mode « caller »).
+        if (const BroadcastSource *phone = broadcastSource(key)) {
+            const QUrl read(phone->readUrl);
+            SrtReceiver::Settings settings;
+            settings.port = read.port(8890);
+            settings.latencyMs = 120;
+            settings.host = read.host();
+            settings.streamId = QUrlQuery(read).queryItemValue(QStringLiteral("streamid"));
+            source->receiver = new SrtReceiver(settings, source->master, this);
+            connect(source->receiver, &SrtReceiver::stateChanged, this, [this] {
+                ++m_revision;
+                emit statesChanged();
+            });
+        } else {
+            source->error = tr("Ce téléphone Lyne Broadcast n'est plus appairé.");
+        }
+    } else if (url.scheme() == QLatin1String("srt")) {
         // Un téléphone : réception SRT sur son propre fil, vers la surface maîtresse.
         if (const NetworkSource *network = networkSource(key)) {
             source->receiver = new SrtReceiver({ network->port, network->latencyMs, network->passphrase }, source->master, this);
@@ -332,7 +414,7 @@ SourcePool::Source *SourcePool::open(const QString &key, const QUrl &url)
                 }
             }
         }
-    } else if (url.scheme() != QLatin1String("srt")) {
+    } else if (url.scheme() != QLatin1String("srt") && url.scheme() != QLatin1String("srtc")) {
         source->player = new QMediaPlayer(this);
     }
     source->release->setSingleShot(true);

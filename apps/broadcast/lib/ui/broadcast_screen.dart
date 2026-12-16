@@ -163,12 +163,17 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
                           Row(children: [
                             StatusBadge(status: status, tally: _service.tally),
                             const SizedBox(width: 8),
-                            Flexible(child: Text(widget.config.grant?.name ?? widget.config.slot.label, overflow: TextOverflow.ellipsis)),
+                            Flexible(
+                              child: Text(widget.config.grant.name.isEmpty ? widget.config.slot.label : widget.config.grant.name,
+                                  overflow: TextOverflow.ellipsis),
+                            ),
                           ]),
                           const SizedBox(height: 8),
                           TelemetryBar(telemetry: _service.telemetry, regieConnected: _service.regieConnected, live: status == StreamStatus.live),
                           const Spacer(),
-                          if (_openError != null || _service.message != null)
+                          if (_service.unpairedReason != null)
+                            MessagePanel(text: '${_service.unpairedReason!} (⚙ : changer de régie)', error: true)
+                          else if (_openError != null || _service.message != null)
                             MessagePanel(text: _openError ?? _service.message!, error: status == StreamStatus.error || _openError != null),
                         ],
                       ),
@@ -179,7 +184,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
                       children: [
                         RoundControl(icon: Icons.settings, tooltip: 'Changer de régie', onPressed: _forget),
                         RoundControl(icon: Icons.cameraswitch, tooltip: 'Objectif suivant', onPressed: _lenses.length > 1 ? _nextLens : null),
-                        GoLiveButton(live: live, onPressed: _openError == null ? _toggleLive : null),
+                        GoLiveButton(live: live, onPressed: _openError == null && _service.unpairedReason == null ? _toggleLive : null),
                         RoundControl(
                           icon: _locked ? Icons.lock : Icons.lock_open,
                           tooltip: _locked ? 'Mise au point et exposition verrouillées' : 'Verrouiller mise au point et exposition',

@@ -19,6 +19,8 @@
 #include "app/KeyboardHome.h"
 #include "app/RichTextTools.h"
 #include "core/SceneClock.h"
+#include "control/BroadcastHub.h"
+#include "control/BroadcastGateway.h"
 #include "media/SourcePool.h"
 #include "media/BackgroundTemplates.h"
 #include "media/MediaWaveform.h"
@@ -398,6 +400,47 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "MediaCapabilities", &capabilities);
     qmlRegisterSingletonInstance(uri, 1, 0, "SerialPorts", &serialPorts);
     qmlRegisterSingletonInstance(uri, 1, 0, "ControlServer", &control);
+    // Lyne Broadcast : téléphones appairés par QR ; tally d'après les scènes LIVE et PREVIEW de la régie.
+    BroadcastHub broadcastHub(&library);
+    broadcastHub.setTallySource([&live](const QString &source) {
+        const auto uses = [&source](const Scene &scene) {
+            if (scene.base.kind == SceneBase::Kind::Camera && scene.base.deviceId == source && !scene.mediaCleared)
+                return true;
+            const SceneOverlay *pip = scene.overlay(Scenes::kPipId);
+            const QJsonObject from = pip ? pip->params.value(QStringLiteral("source")).toObject() : QJsonObject {};
+            return pip && pip->on && from.value(QStringLiteral("kind")).toString() == QLatin1String("camera")
+                   && from.value(QStringLiteral("deviceId")).toString() == source;
+        };
+        if (uses(live.liveScene()))
+            return QStringLiteral("program");
+        return uses(live.previewScene()) ? QStringLiteral("preview") : QStringLiteral("off");
+    });
+    QObject::connect(&live, &LiveSession::changed, &broadcastHub, &BroadcastHub::refreshTally);
+    // Passerelle vidéo (MediaMTX) : un accès par téléphone appairé ; Lyne relit chacun en SRT, comme une caméra.
+    BroadcastGateway broadcastGateway(dataDir + QStringLiteral("/broadcast-gateway"));
+    broadcastHub.setIngestProvider([&broadcastGateway](const QString &phoneId) {
+        return broadcastGateway.isRunning() ? broadcastGateway.ingestFor(phoneId, BroadcastHub::lanAddress()) : QJsonObject {};
+    });
+    const auto syncGateway = [&broadcastHub, &broadcastGateway, &sourcePool] {
+        const QList<BroadcastHub::Phone> phones = broadcastHub.pairedPhones();
+        QString certificate;
+        QString privateKey;
+        if (!phones.isEmpty() && broadcastHub.tlsFiles(&certificate, &privateKey))
+            broadcastGateway.setTls(certificate, privateKey);
+        broadcastGateway.apply(phones);
+        QList<SourcePool::BroadcastSource> sources;
+        if (broadcastGateway.isRunning()) {
+            for (const BroadcastHub::Phone &phone : phones)
+                sources.append({ BroadcastHub::sourceIdOf(phone.id), phone.name, broadcastGateway.readUrl(phone.id) });
+        }
+        sourcePool.setBroadcastSources(sources);
+    };
+    QObject::connect(&broadcastHub, &BroadcastHub::pairingsChanged, &broadcastGateway, syncGateway);
+    syncGateway();
+    if (!broadcastHub.pairedPhones().isEmpty())
+        broadcastHub.start();
+    qmlRegisterSingletonInstance(uri, 1, 0, "BroadcastGateway", &broadcastGateway);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Broadcast", &broadcastHub);
     qmlRegisterSingletonInstance(uri, 1, 0, "Cloud", &cloud);
     qmlRegisterSingletonInstance(uri, 1, 0, "DisplayAwake", &displayAwake);
     qmlRegisterSingletonInstance(uri, 1, 0, "ObsAdapter", &obs);
@@ -465,6 +508,7 @@ int main(int argc, char *argv[])
         context.capabilities = &capabilities;
         context.serialPorts = &serialPorts;
         context.control = &control;
+        context.broadcast = &broadcastHub;
         context.cloud = &cloud;
         context.displayAwake = &displayAwake;
         context.motion = &motion;

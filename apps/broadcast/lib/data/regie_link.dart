@@ -15,6 +15,8 @@ class RegieLink {
   final _tally = StreamController<TallyState>.broadcast();
   final _commands = StreamController<String>.broadcast();
   final _connected = StreamController<bool>.broadcast();
+  final _access = StreamController<Map<String, dynamic>>.broadcast();
+  final _unpaired = StreamController<String>.broadcast();
   final _policy = ReconnectPolicy();
   WebSocket? _socket;
   Timer? _retry;
@@ -23,6 +25,8 @@ class RegieLink {
   Stream<TallyState> get tally => _tally.stream;
   Stream<String> get commands => _commands.stream; // « start », « stop »
   Stream<bool> get connected => _connected.stream;
+  Stream<Map<String, dynamic>> get access => _access.stream; // passerelle et accès, à chaque reconnexion
+  Stream<String> get unpaired => _unpaired.stream; // la régie a retiré ce téléphone : la raison
 
   void start() {
     if (_running) return;
@@ -32,17 +36,14 @@ class RegieLink {
 
   Future<void> _connect() async {
     final grant = _config.grant;
-    if (!_running || grant == null) return;
+    if (!_running) return;
     try {
-      final socket = await WebSocket.connect(
-        grant.controlUrl.toString(),
-        headers: {HttpHeaders.authorizationHeader: 'Bearer ${grant.controlToken}'},
-        customClient: pinnedHttpClient(_config.regieFingerprint),
-      ).timeout(const Duration(seconds: 8));
+      final socket = await WebSocket.connect(_config.regieUrl.toString(), customClient: pinnedHttpClient(_config.regieFingerprint))
+          .timeout(const Duration(seconds: 8));
       _socket = socket;
       _policy.reset();
       _connected.add(true);
-      socket.add(jsonEncode({'type': 'hello', 'phone_id': grant.phoneId, 'app_version': '0.1.0'}));
+      socket.add(jsonEncode({'type': 'hello', 'phone_id': grant.phoneId, 'control_token': grant.controlToken, 'app_version': '0.1.0'}));
       socket.listen(_onMessage, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
     } on Object {
       _onClosed();
@@ -59,6 +60,12 @@ class RegieLink {
     }
     if (message is! Map<String, dynamic>) return;
     switch (message['type']) {
+      case 'welcome':
+        _access.add(message);
+      case 'refused':
+        // Retiré par la régie (ou plus reconnu) : inutile de réessayer.
+        _running = false;
+        _unpaired.add(message['reason'] as String? ?? 'La régie ne reconnaît plus ce téléphone.');
       case 'tally':
         _tally.add(switch (message['state']) { 'program' => TallyState.program, 'preview' => TallyState.preview, _ => TallyState.off });
       case 'command':
@@ -94,5 +101,7 @@ class RegieLink {
     await _tally.close();
     await _commands.close();
     await _connected.close();
+    await _access.close();
+    await _unpaired.close();
   }
 }

@@ -68,6 +68,14 @@ public:
     QString sourceFor(const QString &id) const override;
 
     void setLibrary(Library *library);
+    // Téléphones Lyne Broadcast : relus à la passerelle (SRT, boucle locale), proposés comme des caméras (« lb-<id> »).
+    struct BroadcastSource {
+        QString id;
+        QString name;
+        QString readUrl;   // srt://127.0.0.1:<port>?streamid=read:<chemin>
+        bool operator==(const BroadcastSource &other) const = default;
+    };
+    void setBroadcastSources(const QList<BroadcastSource> &sources);
     bool srtAvailable() const;
     QVariantList networkSources() const;
     int revision() const { return m_revision; }
@@ -119,6 +127,8 @@ private:
 
     QHash<QString, Source *> m_sources;
     QList<NetworkSource> m_network;
+    QList<BroadcastSource> m_broadcast;
+    const BroadcastSource *broadcastSource(const QString &idOrKey) const;
     Library *m_library = nullptr;
     int m_revision = 0;
     QTimer *m_watch = nullptr;                      // suit le passage « montrée » → « perdue » des téléphones

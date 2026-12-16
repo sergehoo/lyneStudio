@@ -65,13 +65,12 @@ class DeviceProbe {
     }).toList();
   }
 
-  Future<Map<String, dynamic>> handshakeBody(LyneConfig config) async {
+  Future<Map<String, dynamic>> pairBody(PairingInvite invite) async {
     final power = await battery();
     return {
+      'type': 'pair',
       'v': LyneConfig.supportedVersion,
-      'session_id': config.sessionId,
-      'camera_slot': config.slot.id,
-      'pairing_token': config.pairingToken,
+      'pairing_token': invite.token,
       'device': await _device(),
       'battery': {'level': power.level, 'charging': power.charging},
       'network': await _network(),

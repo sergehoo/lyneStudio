@@ -74,6 +74,156 @@ Panel {
                   reconnecting: qsTr("RECONNEXION"), error: qsTr("ERREUR"), stopped: qsTr("ARRÊTÉ") })[state] || qsTr("TÉLÉPHONE")
     }
 
+    // Lyne Broadcast : un QR à usage unique (10 minutes) pour appairer un téléphone ; les téléphones appairés, leur état.
+    Popup {
+        id: lynePopup
+        parent: Overlay.overlay
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        width: Math.min(640, parent.width - 40)
+        padding: 14
+        modal: false
+        background: Rectangle { color: Theme.panel; border.color: Theme.border; radius: Theme.radius }
+        onClosed: Broadcast.cancelInvite()
+
+        contentItem: ColumnLayout {
+            objectName: "lynePopupContent"
+            spacing: 8
+            Text {
+                text: qsTr("Lyne Broadcast")
+                color: Theme.text
+                font.pixelSize: Theme.fontBase
+                font.weight: Font.DemiBold
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.textDim
+                font.pixelSize: Theme.fontSmall
+                text: qsTr("Le téléphone (application Lyne Broadcast, même réseau) scanne ce QR : il est appairé, reçoit son nom de caméra, "
+                           + "et voit son tally (rouge : à l'antenne, vert : dans PREVIEW). Le QR ne sert qu'une fois et expire au bout de 10 minutes. "
+                           + "Quand il diffuse, il apparaît dans la Piste 1 comme une caméra.")
+            }
+            FullText {
+                objectName: "lyneGatewayState"
+                Layout.fillWidth: true
+                color: BroadcastGateway.running || BroadcastGateway.available ? Theme.textDim : Theme.warn
+                font.pixelSize: Theme.fontSmall
+                text: !BroadcastGateway.available
+                      ? qsTr("Passerelle vidéo absente sur ce poste (MediaMTX, installée par tools/fetch-mediamtx.sh) : les téléphones s'appairent, mais leur image ne peut pas arriver.")
+                      : BroadcastGateway.running ? qsTr("Passerelle vidéo en marche : les téléphones appairés peuvent diffuser.")
+                      : (BroadcastGateway.errorText !== "" ? BroadcastGateway.errorText
+                                                          : qsTr("Passerelle vidéo prête : elle démarre au premier téléphone appairé."))
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                LField { id: lyneLabel; objectName: "lyneLabel"; Layout.fillWidth: true; placeholderText: qsTr("Nom de la caméra") }
+                LButton {
+                    objectName: "lyneInviteCreate"
+                    text: (Broadcast.invite.link || "").length > 0 ? qsTr("Nouveau QR") : qsTr("Créer le QR")
+                    primary: true
+                    hint: qsTr("Ouvre l'écoute du poste sur le réseau local (port %1) et affiche un QR à usage unique").arg(9443)
+                    onClicked: lyneMessage.text = Broadcast.createInvite(lyneLabel.text).message || ""
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                visible: (Broadcast.invite.link || "").length > 0
+                Image {
+                    objectName: "lyneQr"
+                    Layout.preferredWidth: 220
+                    Layout.preferredHeight: 220
+                    sourceSize.width: 220
+                    sourceSize.height: 220
+                    smooth: false
+                    source: (Broadcast.invite.link || "").length > 0 ? "image://qr/" + encodeURIComponent(Broadcast.invite.link) : ""
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    FullText {
+                        Layout.fillWidth: true
+                        text: Broadcast.invite.slotLabel || ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBase
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        objectName: "lyneCountdown"
+                        text: qsTr("Valable encore %1 min %2 s, une seule fois").arg(Math.floor((Broadcast.invite.secondsLeft || 0) / 60))
+                              .arg(String((Broadcast.invite.secondsLeft || 0) % 60).padStart(2, "0"))
+                        color: Theme.textDim
+                        font.pixelSize: Theme.fontSmall
+                    }
+                    LButton {
+                        objectName: "lyneInviteCancel"
+                        text: qsTr("Annuler le QR")
+                        implicitHeight: 26
+                        font.pixelSize: Theme.fontSmall
+                        hint: qsTr("Le QR affiché ne servira plus")
+                        onClicked: Broadcast.cancelInvite()
+                    }
+                }
+            }
+            FullText {
+                id: lyneMessage
+                objectName: "lyneMessage"
+                Layout.fillWidth: true
+                visible: text.length > 0 || Broadcast.errorText.length > 0
+                text: Broadcast.errorText
+                color: Theme.error
+                font.pixelSize: Theme.fontSmall
+            }
+            Repeater {
+                model: Broadcast.phones
+                RowLayout {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 8
+                    FullText {
+                        Layout.fillWidth: true
+                        color: modelData.connected ? Theme.text : Theme.textDim
+                        font.pixelSize: Theme.fontSmall
+                        text: modelData.name + " — " + (modelData.connected
+                              ? qsTr("relié · %1 · %2 · tally %3").arg(modelData.state || qsTr("prêt"))
+                                    .arg(modelData.battery === undefined || modelData.battery === null || modelData.battery < 0
+                                         ? qsTr("batterie inconnue") : qsTr("batterie %1 %").arg(modelData.battery))
+                                    .arg(modelData.tally === "program" ? qsTr("antenne") : (modelData.tally === "preview" ? qsTr("PREVIEW") : qsTr("éteint")))
+                              : qsTr("non relié")) + (modelData.model ? " · " + modelData.model : "")
+                    }
+                    LButton {
+                        // Retirer oblige à rescanner un QR (et coupe l'image s'il est à l'antenne) : un second clic confirme.
+                        property bool armed: false
+                        objectName: "lynePhoneRemove-" + index
+                        text: armed ? qsTr("Confirmer le retrait") : qsTr("Retirer")
+                        implicitHeight: 26
+                        font.pixelSize: Theme.fontSmall
+                        hint: armed ? qsTr("Cliquez encore pour retirer ce téléphone : il devra scanner un nouveau QR")
+                                    : qsTr("Ce téléphone ne sera plus appairé : il devra scanner un nouveau QR")
+                        onClicked: {
+                            if (!armed) {
+                                armed = true
+                                disarm.restart()
+                            } else {
+                                Broadcast.removePhone(modelData.id)
+                            }
+                        }
+                        Timer { id: disarm; interval: 5000; onTriggered: parent.armed = false }
+                    }
+                }
+            }
+            LButton {
+                objectName: "lyneClose"
+                Layout.alignment: Qt.AlignRight
+                text: qsTr("Fermer")
+                onClicked: lynePopup.close()
+            }
+        }
+    }
+
     // Les téléphones en SRT : ajouter (port, latence, mot de passe), l'adresse à saisir dans l'appli, retirer.
     Popup {
         id: phonePopup
@@ -612,6 +762,41 @@ Panel {
                         }
                     }
 
+                    Rectangle {
+                        objectName: "regieLyneCard"
+                        width: 190
+                        height: parent.height
+                        radius: Theme.radius
+                        color: Theme.panelAlt
+                        border.width: 1
+                        border.color: Theme.border
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            spacing: 4
+                            FullText {
+                                Layout.fillWidth: true
+                                text: Broadcast.phones.length > 0 ? qsTr("Lyne Broadcast : %n téléphone(s)", "", Broadcast.phones.length)
+                                                                  : qsTr("Lyne Broadcast (appli Lyne)")
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                            }
+                            LButton {
+                                objectName: "addLynePhone"
+                                Layout.fillWidth: true
+                                text: Broadcast.phones.length > 0 ? qsTr("Téléphones Lyne…") : qsTr("Appairer par QR…")
+                                implicitHeight: 24
+                                font.pixelSize: Theme.fontSmall
+                                hint: qsTr("Un téléphone avec l'application Lyne Broadcast s'appaire en scannant un QR : tally et état ici")
+                                onClicked: {
+                                    lyneLabel.text = qsTr("Caméra %1").arg(Broadcast.phones.length + 1)
+                                    lynePopup.open()
+                                }
+                            }
+                        }
+                    }
+
                     Repeater {
                         model: root.cameras
                         Rectangle {
@@ -621,7 +806,11 @@ Panel {
                             // Un téléphone (SRT) : son état de réception ; une caméra : l'autorisation de macOS.
                             readonly property var network: {
                                 Sources.revision
-                                return modelData.network === true ? (Sources.networkSources.find(n => n.id === modelData.id) || null) : null
+                                if (modelData.network !== true)
+                                    return null
+                                if (modelData.kind === "broadcast")   // téléphone Lyne Broadcast, relu à la passerelle
+                                    return Object.assign({ name: modelData.name }, Sources.stateOf(modelData.source))
+                                return Sources.networkSources.find(n => n.id === modelData.id) || null
                             }
                             readonly property string refusal: network ? (network.visible ? "" : qsTr("« %1 » n'envoie rien pour l'instant : %2").arg(network.name).arg(network.label))
                                                                       : root.cameraRefusal
