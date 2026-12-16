@@ -8,6 +8,12 @@
 #include <QJsonArray>
 #include <QTimer>
 
+#include <csignal>
+#include <thread>
+#ifdef Q_OS_MACOS
+#include <libproc.h>
+#endif
+
 namespace lyne {
 
 namespace {
@@ -31,6 +37,11 @@ BroadcastGateway::BroadcastGateway(const QString &workDirectory, QObject *parent
         m_lastOutput = QString::fromUtf8(m_process.readAll()).trimmed().right(400);
     });
     connect(&m_process, &QProcess::stateChanged, this, &BroadcastGateway::stateChanged);
+    // Le numéro du processus, à chaque démarrage (relances comprises) : de quoi le retrouver si Lyne s'arrête brutalement.
+    connect(&m_process, &QProcess::started, this, [this] {
+        if (QFile pid(pidPath()); pid.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            pid.write(QByteArray::number(m_process.processId()));
+    });
     connect(&m_process, &QProcess::finished, this, [this](int code) {
         if (m_stopping)
             return;
@@ -68,7 +79,8 @@ QByteArray BroadcastGateway::configuration(const QList<BroadcastHub::Phone> &pho
     yaml += "# Écrit par Lyne Studio (passerelle de Lyne Broadcast). Ne pas modifier : réécrit à chaque appairage.\n";
     yaml += "logLevel: warn\nlogDestinations: [stdout]\n";
     yaml += "api: false\nmetrics: false\npprof: false\nplayback: false\n";
-    yaml += "rtsp: false\nrtmp: false\nhls: false\n";
+    // MoQ (Media over QUIC, apparu en v1.22) ouvrait sinon 8892 et 8893 sur toutes les interfaces : coupé aussi.
+    yaml += "rtsp: false\nrtmp: false\nhls: false\nmoq: false\n";
     // WHIP en https seulement : les accès du téléphone ne passent jamais en clair.
     yaml += "webrtc: true\nwebrtcEncryption: true\n";
     yaml += "webrtcServerKey: " + quoted(m_privateKey) + "\nwebrtcServerCert: " + quoted(m_certificate) + "\n";
@@ -136,6 +148,7 @@ bool BroadcastGateway::apply(const QList<BroadcastHub::Phone> &phones)
     }
     if (isRunning())
         return true;   // MediaMTX relit sa configuration de lui-même
+    stopLeftover();
     m_stopping = false;
     m_error.clear();
     m_process.setWorkingDirectory(m_directory);
@@ -159,7 +172,39 @@ void BroadcastGateway::stop()
             m_process.kill();
         m_process.waitForFinished(2000);
     }
+    QFile::remove(pidPath());
     m_written.clear();
+}
+
+QString BroadcastGateway::pidPath() const
+{
+    return QDir(m_directory).filePath(QStringLiteral("mediamtx.pid"));
+}
+
+void BroadcastGateway::stopLeftover()
+{
+    QFile file(pidPath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const qint64 pid = file.readAll().trimmed().toLongLong();
+    file.close();
+    QFile::remove(pidPath());
+    if (pid <= 1 || ::kill(pid_t(pid), 0) != 0)
+        return;   // déjà arrêtée
+#ifdef Q_OS_MACOS
+    // Seulement notre MediaMTX : un numéro de processus réutilisé par un autre programme n'est jamais touché.
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+    if (proc_pidpath(int(pid), path, sizeof(path)) <= 0 || QFileInfo(QString::fromUtf8(path)).canonicalFilePath() != QFileInfo(m_binary).canonicalFilePath())
+        return;
+#else
+    return;
+#endif
+    logWarning(kCategory, tr("Une passerelle vidéo restée d'une session précédente (processus %1) est arrêtée.").arg(pid));
+    ::kill(pid_t(pid), SIGTERM);
+    for (int i = 0; i < 30 && ::kill(pid_t(pid), 0) == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (::kill(pid_t(pid), 0) == 0)
+        ::kill(pid_t(pid), SIGKILL);
 }
 
 } // namespace lyne

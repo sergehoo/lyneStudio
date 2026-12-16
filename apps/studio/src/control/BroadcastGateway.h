@@ -43,6 +43,7 @@ public:
 
     bool isAvailable() const;
     bool isRunning() const { return m_process.state() == QProcess::Running; }
+    qint64 processId() const { return m_process.processId(); }
     QString errorText() const { return m_error; }
 
     // Démarre (ou met à jour) la passerelle pour ces téléphones ; sans téléphone, l'arrête.
@@ -70,6 +71,10 @@ private:
     QByteArray m_written;
     bool m_stopping = false;
     QString m_lastOutput;
+    // Une passerelle restée d'une session de Lyne arrêtée brutalement garde ses ports : on la retrouve par son fichier
+    // de processus et on l'arrête, seulement si c'est bien notre MediaMTX.
+    QString pidPath() const;
+    void stopLeftover();
 };
 
 } // namespace lyne

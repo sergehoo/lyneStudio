@@ -6,6 +6,7 @@
 #include "media/SrtReceiver.h"
 
 #include <QProcess>
+#include <csignal>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTemporaryDir>
@@ -49,7 +50,7 @@ private slots:
         BroadcastGateway gateway(QStringLiteral("/tmp"));
         gateway.setTls(QStringLiteral("/lib/cert.pem"), QStringLiteral("/lib/key.pem"));
         const QByteArray yaml = gateway.configuration({ phone("ph_a1", "secret-a"), phone("ph_b2", "secret-b") });
-        for (const char *off : { "rtsp: false", "rtmp: false", "hls: false", "api: false", "metrics: false", "pprof: false", "playback: false" })
+        for (const char *off : { "rtsp: false", "rtmp: false", "hls: false", "moq: false", "api: false", "metrics: false", "pprof: false", "playback: false" })
             QVERIFY2(yaml.contains(off), off);
         QVERIFY(yaml.contains("srtAddress: 127.0.0.1:8890"));                 // relecture en boucle locale seulement
         QVERIFY(yaml.contains("webrtcAddress: :8889"));
@@ -90,6 +91,27 @@ private slots:
         QVERIFY2(real.apply({ phone("ph_test", "acces-du-telephone-2f9a") }), qPrintable(real.errorText()));
         QVERIFY(real.isRunning());
         QTest::qWait(800);   // MediaMTX ouvre ses ports
+
+        // Ce qui est réellement ouvert, quelle que soit la version de MediaMTX (un service nouveau, comme MoQ en v1.22,
+        // serait pris ici) : le WHIP en TCP, l'ICE en UDP, et la relecture SRT sur 127.0.0.1 seulement.
+        QProcess lsof;
+        lsof.start(QStringLiteral("/usr/sbin/lsof"), { "-nP", "-a", "-p", QString::number(real.processId()), "-i" });
+        QVERIFY(lsof.waitForFinished(10000));
+        QStringList opened;
+        for (const QString &line : QString::fromUtf8(lsof.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts).mid(1)) {
+            const QStringList fields = line.simplified().split(QLatin1Char(' '));
+            if (fields.size() >= 9)
+                opened << fields.at(7) + QLatin1Char(' ') + fields.at(8) + (fields.size() > 9 ? QLatin1Char(' ') + fields.at(9) : QString());
+        }
+        opened.removeDuplicates();
+        const QStringList expected { QStringLiteral("TCP *:%1 (LISTEN)").arg(ports.webrtc), QStringLiteral("UDP *:%1").arg(ports.iceUdp),
+                                     QStringLiteral("UDP 127.0.0.1:%1").arg(ports.srt) };
+        QStringList unexpected;
+        for (const QString &entry : std::as_const(opened)) {
+            if (!expected.contains(entry))
+                unexpected << entry;
+        }
+        QVERIFY2(unexpected.isEmpty(), qPrintable(QStringLiteral("ports ouverts en plus : ") + unexpected.join(QStringLiteral(" | "))));
 
         // Lyne relit le chemin du téléphone en SRT (mode « caller ») : en attente tant qu'il ne publie pas.
         const QUrl read(real.readUrl("ph_test"));
@@ -151,7 +173,31 @@ private slots:
         secondPhone.kill();
         secondPhone.waitForFinished(3000);
         second.stop();
+
         real.stop();
+        QVERIFY(!QFile::exists(work.filePath(QStringLiteral("mediamtx.pid"))));   // arrêt normal : rien ne reste
+
+        // Lyne arrêtée brutalement : sa passerelle reste (détachée) et garde ses ports. La suivante la retrouve par son
+        // fichier de processus et l'arrête avant de démarrer.
+        qint64 leftover = 0;
+        QVERIFY(QProcess::startDetached(BroadcastGateway::defaultBinary(), { work.filePath(QStringLiteral("mediamtx.yml")) }, work.path(), &leftover));
+        QVERIFY(leftover > 0);
+        {
+            QFile pidFile(work.filePath(QStringLiteral("mediamtx.pid")));
+            QVERIFY(pidFile.open(QIODevice::WriteOnly));
+            pidFile.write(QByteArray::number(leftover));
+        }
+        QTest::qWait(800);
+        QCOMPARE(::kill(pid_t(leftover), 0), 0);   // elle tourne, ports pris
+        BroadcastGateway next(work.path());
+        next.setPorts(ports);
+        next.setTls(certificate, privateKey);
+        QVERIFY2(next.apply({ phone("ph_test", "acces-du-telephone-2f9a") }), qPrintable(next.errorText()));
+        QVERIFY2(QTest::qWaitFor([&] { return ::kill(pid_t(leftover), 0) != 0; }, 5000), "l'ancienne passerelle tourne encore");
+        QTest::qWait(1000);
+        QVERIFY2(next.isRunning(), qPrintable(next.errorText()));   // la nouvelle a pu prendre les ports
+        next.stop();
+
         QVERIFY(!real.isRunning());
     }
 };
