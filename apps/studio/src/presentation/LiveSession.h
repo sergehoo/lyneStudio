@@ -239,6 +239,14 @@ public:
     Scene previewScene() const;
     QVariantMap liveSceneMap() const;
     QVariantMap previewSceneMap() const;
+    // Une scène en mots (U2), pour les moniteurs et la barre d'état : sa base et ses superpositions allumées.
+    struct SceneWords {
+        QString base;           // « Caméra « Ogah » », « Diapo « Chant — Couplet 1 » », « Vidéo « x » » ; vide : rien
+        QString kind;           // none | slide | video | image | camera | cleared (base effacée)
+        QString cameraSource;   // base caméra : sa source dans le pool (pour savoir si des images arrivent)
+        QStringList overlays;   // « Bandeau », « PiP « x » », « Bande défilante », « Annonces », « Titre », « Logo »
+    };
+    SceneWords describe(const Scene &scene) const;
     bool isPreviewPrepared() const { return !m_prepared.isEmpty(); }
     QString takeTransition() const { return m_takeTransition; }
     void setTakeTransition(const QString &transition);

@@ -278,7 +278,10 @@ QString LiveSession::nextLabel() const
         return {};
     const ServiceItem &item = service().items.at(upcoming.item);
     const QString label = item.slides.at(upcoming.slide).label;
-    return upcoming.item == pointer().item ? label : tr("%1 — %2").arg(item.title, label);
+    // Un libellé vide ou identique au titre (un média, une diapositive unique) n'est pas répété.
+    if (upcoming.item == pointer().item)
+        return label.isEmpty() ? item.title : label;
+    return label.isEmpty() || label == item.title ? item.title : tr("%1 — %2").arg(item.title, label);
 }
 
 QString LiveSession::currentNotes() const
@@ -1103,6 +1106,73 @@ QVariantMap LiveSession::sceneMap(const Scene &scene) const
                                                                                service().items.at(position.item).slides.at(position.slide).label)
                                                            : QString());
     return map;
+}
+
+LiveSession::SceneWords LiveSession::describe(const Scene &scene) const
+{
+    SceneWords words;
+    words.kind = QStringLiteral("none");
+    switch (scene.base.kind) {
+    case SceneBase::Kind::Camera:
+        words.kind = QStringLiteral("camera");
+        words.base = tr("Caméra « %1 »").arg(cameraName(scene.base.deviceId));
+        words.cameraSource = m_cameras ? m_cameras->sourceFor(scene.base.deviceId) : CameraDirectory::sourceOf(scene.base.deviceId);
+        break;
+    case SceneBase::Kind::Media: {
+        const MediaAsset asset = lookupMedia(scene.base.mediaId);
+        const bool video = asset.kind == QLatin1String("video");
+        words.kind = video ? QStringLiteral("video") : QStringLiteral("image");
+        words.base = (video ? tr("Vidéo « %1 »") : tr("Image « %1 »")).arg(asset.name.isEmpty() ? tr("média absent") : asset.name);
+        break;
+    }
+    case SceneBase::Kind::Slide: {
+        const Position position = positionOfBase(scene.base);
+        if (!position.isValid())
+            break;
+        const QString title = service().items.at(position.item).title;
+        const QString slide = service().items.at(position.item).slides.at(position.slide).label;
+        // « Titre — diapositive », sans répéter un libellé identique au titre.
+        const QString name = slide.isEmpty() || slide == title ? title : tr("%1 — %2").arg(title, slide);
+        const QString media = SlideResolver::playableMedia(resolveAt(position)).value(QStringLiteral("mediaId")).toString();
+        const bool video = !media.isEmpty() && lookupMedia(media).kind == QLatin1String("video");
+        words.kind = video ? QStringLiteral("video") : QStringLiteral("slide");
+        words.base = (video ? tr("Vidéo « %1 »") : tr("Diapo « %1 »")).arg(name);
+        break;
+    }
+    case SceneBase::Kind::None:
+        break;
+    }
+    if (!words.base.isEmpty() && scene.mediaCleared) {
+        // « Effacer média » : le fond de la base disparaît ; une caméra ou une vidéo en base ne montre plus rien.
+        words.base += tr(" (média effacé)");
+        if (words.kind != QLatin1String("slide")) {
+            words.kind = QStringLiteral("cleared");
+            words.cameraSource.clear();
+        }
+    }
+    if (!words.base.isEmpty() && scene.textCleared && words.kind == QLatin1String("slide"))
+        words.base += tr(" (texte effacé)");
+    for (const SceneOverlay &overlay : scene.overlays) {
+        if (!overlay.on)
+            continue;
+        if (overlay.kind == QLatin1String("band")) {
+            words.overlays << tr("Bandeau");
+        } else if (overlay.kind == QLatin1String("pip")) {
+            const QString deviceId = overlay.params.value(QStringLiteral("source")).toObject().value(QStringLiteral("deviceId")).toString();
+            const QString mediaId = overlay.params.value(QStringLiteral("mediaId")).toString();
+            const QString name = !deviceId.isEmpty() ? cameraName(deviceId) : (mediaId.isEmpty() ? QString() : lookupMedia(mediaId).name);
+            words.overlays << (name.isEmpty() ? tr("PiP") : tr("PiP « %1 »").arg(name));
+        } else if (overlay.kind == QLatin1String("ticker")) {
+            words.overlays << tr("Bande défilante");
+        } else if (overlay.kind == QLatin1String("announcement")) {
+            words.overlays << tr("Annonces");
+        } else if (overlay.kind == QLatin1String("title")) {
+            words.overlays << tr("Titre");
+        } else if (overlay.kind == QLatin1String("logo")) {
+            words.overlays << tr("Logo");
+        }
+    }
+    return words;
 }
 
 QVariantMap LiveSession::liveSceneMap() const

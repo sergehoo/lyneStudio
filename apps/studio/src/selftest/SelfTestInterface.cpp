@@ -22,6 +22,7 @@
 #include "app/CommandHelp.h"
 #include "app/KeyboardHome.h"
 #include "app/StudioController.h"
+#include "core/Journal.h"
 #include "core/ShortcutSettings.h"
 #include "data/Library.h"
 #include "media/MediaEngine.h"
@@ -723,10 +724,17 @@ void SelfTest::stepInterface()
         check(QStringLiteral("fermée : étiquette de la vignette « AU PROGRAMME »"),
               shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("AU PROGRAMME"));
         check(QStringLiteral("fermée : « EN DIRECT » n'apparaît nulle part"), !uiShowsText(QStringLiteral("EN DIRECT")));
-        check(QStringLiteral("fermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")) == closedRoom);
-        details.insert(QStringLiteral("journalClosed"), shownText(QStringLiteral("journalSegment")));
+        // U2 : la barre d'état dit ce qui est à l'antenne et où cela va, en une phrase, la même que le moniteur.
+        details.insert(QStringLiteral("antennaClosed"), shownText(QStringLiteral("roomSegment")));
+        check(QStringLiteral("fermée : la barre d'état le dit, avec ce qui est à l'antenne"),
+              shownText(QStringLiteral("roomSegment")) == QStringLiteral("ANTENNE : %1 → %2").arg(air->programSummary(), closedRoom));
+        check(QStringLiteral("fermée : le moniteur titre la même scène et dit « AUCUN SIGNAL »"),
+              shownText(QStringLiteral("liveMonitor"), "heading") == air->programSummary() && air->programSignal() == QStringLiteral("AUCUN SIGNAL")
+                  && shownText(QStringLiteral("liveMonitorSignal")) == QStringLiteral("AUCUN SIGNAL"));
+        details.insert(QStringLiteral("journalClosed"), Journal::instance()->lastMessage());
         check(QStringLiteral("fermée : le journal ne dit pas « En direct »"),
-              shownText(QStringLiteral("journalSegment")).startsWith(QStringLiteral("Au programme (sortie fermée)")));
+              Journal::instance()->lastMessage().startsWith(QStringLiteral("Au programme (sortie fermée)"))
+                  && !uiItem(QStringLiteral("journalSegment"))->isVisible());
         check(QStringLiteral("fermée : pastille Salle « sortie fermée », non pleine"),
               shownText(QStringLiteral("roomChip"), "label") == QStringLiteral("sortie fermée") && !uiItem(QStringLiteral("roomChip"))->property("filled").toBool());
         check(QStringLiteral("streaming non relié : pastille et barre d'état, à part de la salle"),
@@ -751,7 +759,7 @@ void SelfTest::stepInterface()
                   && shownText(QStringLiteral("slideProgramBadge"), "fullText") == QStringLiteral("EN DIRECT"));
         check(QStringLiteral("ouverte : pastille Salle « en direct », pleine"),
               shownText(QStringLiteral("roomChip"), "label") == QStringLiteral("en direct") && uiItem(QStringLiteral("roomChip"))->property("filled").toBool());
-        check(QStringLiteral("ouverte : la barre d'état nomme l'écran"), shownText(QStringLiteral("roomSegment")).startsWith(QStringLiteral("Salle : projection sur «")));
+        check(QStringLiteral("ouverte : la barre d'état nomme l'écran"), shownText(QStringLiteral("roomSegment")).contains(QStringLiteral(" → Salle : projection sur «")));
         check(QStringLiteral("ouverte : l'opérateur est prévenu"), uiShowsText(QStringLiteral("est en direct")));
         check(QStringLiteral("ouverte : le streaming reste « non relié »"), shownText(QStringLiteral("streamChip"), "label") == QStringLiteral("non relié"));
 
@@ -780,8 +788,12 @@ void SelfTest::stepInterface()
 
         // 3. Élément suivant pendant le direct : les étiquettes suivent, le moniteur SUIVANT annonce la suite.
         check(QStringLiteral("« Précédent » en direct"), uiClick(uiItem(QStringLiteral("previousButton"))) && live->liveSlide() == slide - 1);
-        details.insert(QStringLiteral("journalLive"), shownText(QStringLiteral("journalSegment")));
-        check(QStringLiteral("le journal dit « En direct : … »"), shownText(QStringLiteral("journalSegment")).startsWith(QStringLiteral("En direct : ")));
+        details.insert(QStringLiteral("journalLive"), Journal::instance()->lastMessage());
+        check(QStringLiteral("le journal dit « En direct : … »"), Journal::instance()->lastMessage().startsWith(QStringLiteral("En direct : ")));
+        details.insert(QStringLiteral("signalLive"), air->programSignal());
+        check(QStringLiteral("ouverte : le moniteur dit le signal réel (actif ou image fixe, avec sa définition)"),
+              (air->programSignal().startsWith(QStringLiteral("SIGNAL ACTIF")) || air->programSignal().startsWith(QStringLiteral("IMAGE FIXE")))
+                  && shownText(QStringLiteral("liveMonitorSignal")) == air->programSignal());
         check(QStringLiteral("moniteur SUIVANT : la diapositive qui vient"),
               shownText(QStringLiteral("nextMonitor"), "zone") == QStringLiteral("SUIVANT") && live->hasNext()
                   && shownText(QStringLiteral("nextMonitor"), "heading") == live->nextLabel());
@@ -897,7 +909,7 @@ void SelfTest::stepInterface()
         settle(350);
         check(QStringLiteral("refermée : plus rien n'est « en direct »"), !air->isLive() && !uiShowsText(QStringLiteral("EN DIRECT"))
                                                                               && shownText(QStringLiteral("liveMonitor"), "zone") == QStringLiteral("AU PROGRAMME"));
-        check(QStringLiteral("refermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")) == closedRoom);
+        check(QStringLiteral("refermée : la barre d'état le dit"), shownText(QStringLiteral("roomSegment")).endsWith(QStringLiteral(" → ") + closedRoom));
         check(QStringLiteral("refermée : l'opérateur est averti"), uiShowsText(QStringLiteral("la salle ne voit plus rien")));
         check(QStringLiteral("refermée : le programme est conservé"), live->isOnAir() && live->liveItem() == item && live->liveSlide() == slide);
         check(QStringLiteral("refermée : le cadre montre un aperçu calculé, marqué comme tel"),
@@ -945,10 +957,11 @@ void SelfTest::stepInterface()
                     heading = candidate;
             }
         }
-        check(QStringLiteral("le moniteur porte le titre long"), heading && heading->property("text").toString().startsWith(longTitle));
+        // U2 : le titre du moniteur est la scène en une lecture (« Diapo « titre — diapositive » + … ») ; il contient le titre.
+        check(QStringLiteral("le moniteur porte le titre long"), heading && heading->property("text").toString().contains(longTitle));
         if (heading && heading->property("truncated").toBool()) {
             uiHover(heading);
-            const bool shown = waitFor([&] { return tooltipText().startsWith(longTitle); }, 2500);
+            const bool shown = waitFor([&] { return tooltipText().contains(longTitle); }, 2500);
             details.insert(QStringLiteral("tooltip"), tooltipText().left(140));
             check(QStringLiteral("au survol, le titre entier s'affiche"), shown);
             uiHover(uiItem(QStringLiteral("statusBar")));
@@ -1925,6 +1938,14 @@ void SelfTest::stepInterface()
         check(QStringLiteral("moniteurs PREVIEW et LIVE au-dessus des pistes"),
               monitors && regie && monitors->mapToScene(QPointF(0, 0)).y() < regie->mapToScene(QPointF(0, 0)).y());
         check(QStringLiteral("le moniteur de préparation s'appelle PREVIEW"), uiShowsText(QStringLiteral("PREVIEW")));
+        // U2 : PREVIEW titre la scène préparée (base + superpositions) et dit son signal, lus dans l'état d'antenne.
+        details.insert(QStringLiteral("previewSummary"), m_ctx.air->previewSummary());
+        details.insert(QStringLiteral("previewSignal"), m_ctx.air->previewSignal());
+        check(QStringLiteral("PREVIEW : la scène préparée en titre, son signal sur l'image"),
+              !m_ctx.air->previewSummary().isEmpty() && shownText(QStringLiteral("nextMonitor"), "heading") == m_ctx.air->previewSummary()
+                  && shownText(QStringLiteral("nextMonitorSignal")) == m_ctx.air->previewSignal());
+        check(QStringLiteral("la barre d'état dit ce qui est à l'antenne"), shownText(QStringLiteral("roomSegment")) == m_ctx.air->antennaText()
+                                                                             && m_ctx.air->antennaText().startsWith(QStringLiteral("ANTENNE : ")));
         check(QStringLiteral("« Clic = direct » éteint au départ"), !uiItem(QStringLiteral("regieClickLive"))->property("active").toBool());
         // Les caméras du poste, en tête de la Piste 1. Sans l'accord de macOS : grisées avec la raison ; « Autoriser les
         // caméras » est proposé, et l'essai ne le clique jamais (c'est à la personne de répondre à macOS).

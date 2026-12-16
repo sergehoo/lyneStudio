@@ -14,6 +14,28 @@ QString knownOutputState(const QString &state)
     // Un état que l'on ne comprend pas n'est jamais pris pour une sortie qui affiche.
     return known.contains(state) ? state : QStringLiteral("closed");
 }
+// « 30 » pour 29,7 i/s : la cadence standard la plus proche (à 3 près), sinon l'arrondi.
+QString cadence(qreal rate)
+{
+    if (rate >= 12) {
+        int best = 30;
+        for (const int standard : { 24, 25, 30, 50, 60 }) {
+            if (qAbs(rate - standard) < qAbs(rate - best))
+                best = standard;
+        }
+        if (qAbs(rate - best) <= 3)
+            return QString::number(best);
+    }
+    return QString::number(qRound(rate));
+}
+
+QString summaryOf(const AirScene &scene, const QString &nothing)
+{
+    QStringList parts;
+    parts << (scene.base.isEmpty() ? nothing : scene.base);
+    parts << scene.overlays;
+    return parts.join(QStringLiteral(" + "));
+}
 } // namespace
 
 AirStatus::AirStatus(Source source, QObject *parent)
@@ -155,6 +177,77 @@ AirView AirStatus::evaluate(const AirInputs &in)
     view.streamText = tr("Streaming : %1").arg(view.streamLabel);
     view.streamHint += QLatin1Char(' ')
                        + tr("Lyne Studio lit cet état ; il ne démarre ni n'arrête la diffusion. Sans rapport avec la projection en salle.");
+    // --- Scènes et signal (U2) : une seule lecture, pour les deux moniteurs et la barre d'état ---------------------
+    const bool somethingLive = in.programLoaded || !in.live.base.isEmpty() || !in.live.overlays.isEmpty();
+    view.programSummary = somethingLive ? summaryOf(in.live, tr("Base vide")) : tr("Rien au programme");
+    view.previewSummary = summaryOf(in.preview, tr("Rien de préparé"));
+    QString shown = view.programSummary;
+    if (in.black)
+        shown = tr("NOIR (dessous : %1)").arg(view.programSummary);
+    else if (in.safety)
+        shown = tr("SÉCURITÉ (dessous : %1)").arg(view.programSummary);
+    else if (in.rehearsal)
+        shown = tr("RÉPÉTITION, %1").arg(view.programSummary);
+    view.antennaText = tr("ANTENNE : %1 → %2").arg(shown, view.roomText);
+
+    const QString lines = in.roomLines > 0 ? QStringLiteral(" %1p").arg(in.roomLines) : QString();
+    const bool cameraSilent = in.live.kind == QLatin1String("camera")
+        && (in.live.delivering == 0 || (in.live.delivering < 0 && in.roomRate >= 0 && in.roomRate < 1));
+    if (!showing) {
+        view.programSignal = tr("AUCUN SIGNAL");
+        view.programSignalTone = view.room == QLatin1String("lost") ? QStringLiteral("error")
+                                                                  : (somethingLive ? QStringLiteral("warn") : QStringLiteral("dim"));
+        view.programSignalHint = view.roomText;
+    } else if (in.black) {
+        view.programSignal = tr("NOIR");
+        view.programSignalTone = QStringLiteral("warn");
+        view.programSignalHint = tr("La salle voit du noir : « Noir » le retire.");
+    } else if (in.safety) {
+        view.programSignal = tr("SÉCURITÉ");
+        view.programSignalTone = QStringLiteral("warn");
+        view.programSignalHint = tr("La salle voit la diapositive de sécurité : « Sécurité » la retire.");
+    } else if (cameraSilent) {
+        view.programSignal = tr("AUCUN SIGNAL");
+        view.programSignalTone = QStringLiteral("error");
+        view.programSignalHint = tr("%1 n'envoie pas d'image : la salle voit sa dernière image, figée.").arg(in.live.base);
+    } else if (in.roomRate >= 1) {
+        // « 1080p30 » pour une cadence standard ; sinon la cadence à part (« 1080p · 6 i/s »).
+        const QString rate = cadence(in.roomRate);
+        const bool standard = QStringList { QStringLiteral("24"), QStringLiteral("25"), QStringLiteral("30"), QStringLiteral("50"), QStringLiteral("60") }.contains(rate);
+        view.programSignal = tr("SIGNAL ACTIF%1").arg(lines.isEmpty() ? tr(" %1 i/s").arg(rate)
+                                                                      : (standard ? lines + rate : tr("%1 · %2 i/s").arg(lines, rate)));
+        view.programSignalTone = QStringLiteral("ok");
+        view.programSignalHint = tr("La sortie Salle affiche %1 images par seconde.").arg(cadence(in.roomRate));
+    } else if (in.roomRate < 0) {
+        view.programSignal = tr("SIGNAL ACTIF%1").arg(lines);
+        view.programSignalTone = QStringLiteral("ok");
+        view.programSignalHint = tr("La sortie Salle affiche ; sa cadence n'est pas mesurée en ce moment.");
+    } else {
+        view.programSignal = tr("IMAGE FIXE%1").arg(lines);
+        view.programSignalTone = QStringLiteral("dim");
+        view.programSignalHint = tr("La sortie Salle affiche une image qui ne bouge pas (diapositive, image, vidéo à l'arrêt).");
+    }
+
+    const QString &kind = in.preview.kind;
+    if (kind == QLatin1String("camera")) {
+        view.previewSignal = in.preview.delivering == 1 ? tr("SIGNAL ACTIF") : (in.preview.delivering == 0 ? tr("AUCUN SIGNAL") : tr("CAMÉRA"));
+        view.previewSignalTone = in.preview.delivering == 1 ? QStringLiteral("ok") : (in.preview.delivering == 0 ? QStringLiteral("error") : QStringLiteral("dim"));
+        view.previewSignalHint = in.preview.delivering == 0 ? tr("%1 n'envoie pas d'image.").arg(in.preview.base)
+                                                            : (in.preview.delivering == 1 ? tr("Des images de %1 arrivent.").arg(in.preview.base)
+                                                                                          : tr("%1 : ses images ne sont pas encore arrivées.").arg(in.preview.base));
+    } else if (kind == QLatin1String("video")) {
+        view.previewSignal = tr("VIDÉO");
+        view.previewSignalTone = QStringLiteral("dim");
+        view.previewSignalHint = tr("Une vidéo : PREVIEW montre sa première image ; elle joue une fois à l'antenne.");
+    } else if (kind == QLatin1String("slide") || kind == QLatin1String("image")) {
+        view.previewSignal = tr("IMAGE FIXE");
+        view.previewSignalTone = QStringLiteral("dim");
+        view.previewSignalHint = tr("Une diapositive ou une image : rien ne bouge.");
+    } else {
+        view.previewSignal = tr("AUCUN SIGNAL");
+        view.previewSignalTone = QStringLiteral("dim");
+        view.previewSignalHint = kind == QLatin1String("cleared") ? tr("La base est effacée : rien dessous.") : tr("Rien de préparé.");
+    }
     return view;
 }
 

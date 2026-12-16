@@ -683,9 +683,10 @@ ApplicationWindow {
                 Segment { text: qsTr("Écrans : %1%2").arg(ScreenManager.count).arg(DisplayAwake.active ? qsTr(" (veille empêchée)") : "") }
                 // Trois réalités, trois segments, lus dans l'état d'antenne comme le reste de la régie :
                 // ce que voit la salle, le retour scène, la diffusion en ligne.
+                // Ce qui est à l'antenne et où cela va, en une phrase (U2) : la même lecture que les moniteurs.
                 Segment {
                     objectName: "roomSegment"
-                    text: Air.roomText
+                    text: Air.antennaText
                     color: Air.roomTone === "error" ? Theme.error
                          : (Air.roomTone === "warn" ? Theme.warn : (Air.roomShowing ? Theme.text : Theme.textDim))
                     font.weight: Air.program === "program" ? Font.DemiBold : Font.Normal
@@ -718,11 +719,13 @@ ApplicationWindow {
                     text: SystemMonitor.storageFreeText
                     color: SystemMonitor.storageLow ? Theme.error : Theme.textDim
                 }
+                // Le journal ne parle ici que d'un problème : les événements ordinaires se lisent dans le Journal,
+                // pour ne jamais contredire l'état présent (« Caméra en base… » alors qu'elle a été retirée).
                 Segment {
                     objectName: "journalSegment"
-                    visible: Journal.lastMessage.length > 0
+                    visible: Journal.lastMessage.length > 0 && Journal.lastLevel !== "info"
                     text: Journal.lastMessage
-                    color: Journal.lastLevel === "erreur" ? Theme.error : Theme.textDim
+                    color: Journal.lastLevel === "erreur" ? Theme.error : Theme.warn
                 }
             }
 

@@ -30,6 +30,7 @@ Q_LOGGING_CATEGORY(lcSources, "lyne.sources", QtWarningMsg)
 SourcePool::SourcePool(QObject *parent)
     : QObject(parent)
 {
+    m_clock.start();
 }
 
 void SourcePool::watchCameras() const
@@ -431,11 +432,13 @@ SourcePool::Source *SourcePool::open(const QString &key, const QUrl &url)
             return;
         current->last = frame;
         ++current->frames;
+        current->lastFrameMs = m_clock.elapsed();
         for (const QPointer<QVideoSink> &sink : std::as_const(current->sinks)) {
             if (sink)
                 sink->setVideoFrame(frame);
         }
     });
+    source->openedMs = m_clock.elapsed();
     m_sources.insert(key, source);
     if (source->camera) {
         source->capture = new QMediaCaptureSession(this);
@@ -543,6 +546,20 @@ void SourcePool::detach(const QUrl &url, QObject *object)
     source->sinks.removeAll(nullptr);
     if (source->sinks.isEmpty())
         source->release->start();
+}
+
+int SourcePool::deliveringOf(const QUrl &url) const
+{
+    const Source *source = m_sources.value(url.toString());
+    if (!source)
+        return -1;
+    if (source->receiver)
+        return source->receiver->visible() ? 1 : 0;
+    const qint64 now = m_clock.elapsed();
+    if (source->lastFrameMs > 0 && now - source->lastFrameMs < 1500)
+        return 1;
+    // Ouverte depuis peu : la première image peut encore venir.
+    return now - source->openedMs < 2000 ? -1 : 0;
 }
 
 int SourcePool::framesOf(const QUrl &url) const

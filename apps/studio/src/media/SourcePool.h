@@ -3,6 +3,7 @@
 #include "core/CameraDirectory.h"
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QUrl>
@@ -85,6 +86,9 @@ public:
     Q_INVOKABLE QString generatePassphrase() const;
     // État d'une source pour l'affichage : { state, label, visible } (une vidéo ou une caméra est toujours visible).
     Q_INVOKABLE QVariantMap stateOf(const QUrl &source) const;
+    // Des images arrivent-elles ? 1 oui (dernière il y a moins de 1,5 s, ou téléphone visible), 0 non, -1 inconnu
+    // (source pas ouverte : rien ne la regarde).
+    int deliveringOf(const QUrl &source) const;
 
     static constexpr int kReleaseDelayMs = 1500;
 
@@ -106,6 +110,8 @@ private:
         QList<QPointer<QVideoSink>> sinks;
         QVideoFrame last;
         int frames = 0;
+        qint64 lastFrameMs = 0;                     // horloge monotone : arrivée de la dernière image
+        qint64 openedMs = 0;
         QString error;
     };
 
@@ -128,6 +134,7 @@ private:
     QHash<QString, Source *> m_sources;
     QList<NetworkSource> m_network;
     QList<BroadcastSource> m_broadcast;
+    QElapsedTimer m_clock;
     const BroadcastSource *broadcastSource(const QString &idOrKey) const;
     Library *m_library = nullptr;
     int m_revision = 0;

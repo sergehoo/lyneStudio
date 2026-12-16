@@ -111,6 +111,83 @@ private slots:
         QCOMPARE(AirStatus::evaluate(AirInputs {}).stageText, QString("Retour scène : fermé"));
     }
 
+    // U2 : une seule lecture des scènes. Le résumé dit la base et les superpositions ; la barre d'état les relie à
+    // la salle ; le badge du moniteur dit le signal réel, et une caméra muette n'est jamais « image fixe ».
+    void scenesAndSignalAreReadOnce()
+    {
+        AirInputs in = program(QStringLiteral("showing"), QStringLiteral("HP 527sf"));
+        in.live.base = QStringLiteral("Caméra « Ogah »");
+        in.live.kind = QStringLiteral("camera");
+        in.live.overlays = { QStringLiteral("Bandeau"), QStringLiteral("PiP « Mire »") };
+        in.live.delivering = 1;
+        in.roomRate = 29.6;
+        in.roomLines = 1080;
+        AirView view = AirStatus::evaluate(in);
+        QCOMPARE(view.programSummary, QString("Caméra « Ogah » + Bandeau + PiP « Mire »"));
+        QCOMPARE(view.antennaText, QString("ANTENNE : Caméra « Ogah » + Bandeau + PiP « Mire » → Salle : projection sur « HP 527sf »"));
+        QCOMPARE(view.programSignal, QString("SIGNAL ACTIF 1080p30"));
+        QCOMPARE(view.programSignalTone, QString("ok"));
+        // Cadence hors des standards : dite à part.
+        in.roomRate = 6.2;
+        QCOMPARE(AirStatus::evaluate(in).programSignal, QString("SIGNAL ACTIF 1080p · 6 i/s"));
+
+        // La caméra n'envoie plus rien : la sortie montre une image figée, qui n'est pas « image fixe ».
+        in.live.delivering = 0;
+        in.roomRate = 0;
+        view = AirStatus::evaluate(in);
+        QCOMPARE(view.programSignal, QString("AUCUN SIGNAL"));
+        QCOMPARE(view.programSignalTone, QString("error"));
+        QVERIFY(view.programSignalHint.contains("Caméra « Ogah » n'envoie pas d'image"));
+        // Caméra du poste (état inconnu) mais sortie immobile : même conclusion.
+        in.live.delivering = -1;
+        QCOMPARE(AirStatus::evaluate(in).programSignal, QString("AUCUN SIGNAL"));
+
+        // Une diapositive immobile : « image fixe », sans alarme.
+        in.live = AirScene { QStringLiteral("Diapo « Lumière du matin — Couplet 1 »"), QStringLiteral("slide"), {}, -1 };
+        view = AirStatus::evaluate(in);
+        QCOMPARE(view.programSignal, QString("IMAGE FIXE 1080p"));
+        QCOMPARE(view.programSignalTone, QString("dim"));
+        // Cadence pas mesurée (moniteur caché) : on ne prétend pas qu'elle est fixe.
+        in.roomRate = -1;
+        QCOMPARE(AirStatus::evaluate(in).programSignal, QString("SIGNAL ACTIF 1080p"));
+
+        // Noir et sécurité : dits tels quels, la scène dessous rappelée.
+        in.black = true;
+        view = AirStatus::evaluate(in);
+        QCOMPARE(view.programSignal, QString("NOIR"));
+        QVERIFY(view.antennaText.startsWith("ANTENNE : NOIR (dessous : Diapo « Lumière du matin — Couplet 1 »)"));
+        in.black = false;
+
+        // Sortie fermée : aucun signal, et la barre d'état dit que rien n'est projeté.
+        in.room = QStringLiteral("closed");
+        in.roomScreen.clear();
+        view = AirStatus::evaluate(in);
+        QCOMPARE(view.programSignal, QString("AUCUN SIGNAL"));
+        QVERIFY(view.antennaText.endsWith("→ Salle : sortie fermée — rien n'est projeté"));
+        QCOMPARE(view.programSignalTone, QString("warn"));
+
+        // Rien au programme, rien de préparé.
+        AirInputs empty;
+        view = AirStatus::evaluate(empty);
+        QCOMPARE(view.programSummary, QString("Rien au programme"));
+        QCOMPARE(view.previewSummary, QString("Rien de préparé"));
+        QCOMPARE(view.previewSignal, QString("AUCUN SIGNAL"));
+
+        // PREVIEW : caméra qui envoie, muette, pas encore ouverte ; vidéo ; diapositive.
+        AirInputs preview;
+        preview.preview = AirScene { QStringLiteral("Caméra « Ogah »"), QStringLiteral("camera"), { QStringLiteral("Bandeau") }, 1 };
+        QCOMPARE(AirStatus::evaluate(preview).previewSignal, QString("SIGNAL ACTIF"));
+        QCOMPARE(AirStatus::evaluate(preview).previewSummary, QString("Caméra « Ogah » + Bandeau"));
+        preview.preview.delivering = 0;
+        QCOMPARE(AirStatus::evaluate(preview).previewSignal, QString("AUCUN SIGNAL"));
+        preview.preview.delivering = -1;
+        QCOMPARE(AirStatus::evaluate(preview).previewSignal, QString("CAMÉRA"));
+        preview.preview.kind = QStringLiteral("video");
+        QCOMPARE(AirStatus::evaluate(preview).previewSignal, QString("VIDÉO"));
+        preview.preview.kind = QStringLiteral("slide");
+        QCOMPARE(AirStatus::evaluate(preview).previewSignal, QString("IMAGE FIXE"));
+    }
+
     void rehearsalNeverReadsAsLive()
     {
         AirInputs in = program("showing");

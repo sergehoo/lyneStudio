@@ -42,8 +42,10 @@ Item {
                 width: list.width - 10
                 title: name
                 subtitle: (date.length > 0 ? date + " · " : "") + qsTr("%n élément(s)", "", itemCount)
-                badge: current ? qsTr("OUVERT · %1").arg(statusLabel) : statusLabel
-                badgeColor: status === "live" ? Theme.live : (current ? Theme.selection : Theme.textDim)
+                // Les mots et la couleur de la puce « Service » de la barre du haut : l'avancement du service, pas
+                // l'antenne (le rouge est réservé à l'antenne). « Ouvert » se voit à la ligne surlignée.
+                badge: statusLabel
+                badgeColor: status === "live" ? Theme.selection : Theme.textDim
                 selected: current
                 addable: false
                 trailingSpace: 32

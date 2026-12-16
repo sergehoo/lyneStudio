@@ -311,8 +311,25 @@ int main(int argc, char *argv[])
 
     // L'état d'antenne : une seule lecture du programme, des sorties et de l'encodeur. Les étiquettes du
     // déroulé, les moniteurs, les puces, la barre d'état, le journal et la télécommande disent tous ce qu'il dit.
+    // Une caméra en base envoie-t-elle des images ? Le pool des sources le sait ; il est créé plus bas.
+    std::function<int(const QString &)> cameraDelivering;
     AirStatus air([&] {
         AirInputs in;
+        // Les deux scènes en mots, et le signal réel de la sortie Salle (U2).
+        const auto airScene = [&](const Scene &scene) {
+            const LiveSession::SceneWords words = live.describe(scene);
+            AirScene described;
+            described.base = words.base;
+            described.kind = words.kind;
+            described.overlays = words.overlays;
+            if (!words.cameraSource.isEmpty() && cameraDelivering)
+                described.delivering = cameraDelivering(words.cameraSource);
+            return described;
+        };
+        in.live = airScene(live.liveScene());
+        in.preview = airScene(live.previewScene());
+        in.roomRate = audienceOutput.tap()->isWatching() ? audienceOutput.tap()->renderRate() : -1;
+        in.roomLines = audienceOutput.tap()->sourceSize().height();
         // Les annonces passent sur les sorties même sans rien au programme : la salle voit du contenu.
         in.programLoaded = live.isOnAir() || live.isAnnouncementsOn();
         in.rehearsal = live.isRehearsal();
@@ -343,6 +360,13 @@ int main(int argc, char *argv[])
     QObject::connect(&obs, &DeviceAdapter::connectionChanged, &air, &AirStatus::refresh);
     QObject::connect(&obs, &DeviceAdapter::infoChanged, &air, &AirStatus::refresh);
     QObject::connect(&obs, &ObsWebSocketAdapter::statusChanged, &air, &AirStatus::refresh);
+    QObject::connect(audienceOutput.tap(), &OutputTap::rateChanged, &air, &AirStatus::refresh);
+    // Une caméra qui cesse d'envoyer ne prévient pas : l'état d'antenne se relit chaque seconde (il ne signale
+    // un changement que si ce qu'il dit change).
+    QTimer airPulse;
+    airPulse.setInterval(1000);
+    QObject::connect(&airPulse, &QTimer::timeout, &air, &AirStatus::refresh);
+    airPulse.start();
     air.refresh();
     control.setAirStatus(&air);
 
@@ -393,6 +417,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(uri, 1, 0, "SceneClock", &sceneClock);
     // Les vidéos du direct autres que le média du programme (incrustations) : un lecteur par fichier, partagé.
     SourcePool sourcePool;
+    cameraDelivering = [&sourcePool](const QString &source) { return sourcePool.deliveringOf(QUrl(source)); };
+    QObject::connect(&sourcePool, &SourcePool::statesChanged, &air, &AirStatus::refresh);
     qmlRegisterSingletonInstance(uri, 1, 0, "Sources", &sourcePool);
     live.setCameraDirectory(&sourcePool);   // les caméras du poste (et l'autorisation de macOS)
     sourcePool.setLibrary(&library);        // les téléphones en SRT configurés : leur écoute s'ouvre

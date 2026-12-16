@@ -128,6 +128,10 @@ Panel {
         property string caption: ""
         property color captionTone: Theme.textDim
         property var flags: []
+        // Le signal de ce moniteur (U2), dit par l'état d'antenne : SIGNAL ACTIF 1080p30, IMAGE FIXE, AUCUN SIGNAL…
+        property string signal: ""
+        property color signalTone: Theme.textDim
+        property string signalHint: ""
         default property alias screen: frame.data
         // Pied du moniteur : remplace la légende quand il est fourni (sélecteur de sortie et état de l'image).
         property alias footer: footerSlot.data
@@ -216,6 +220,37 @@ Panel {
             color: "black"
             border.width: 2
             border.color: card.tone
+
+            // En bas à droite de l'image, au-dessus d'elle : l'étiquette de la source reste seule en haut à gauche.
+            Rectangle {
+                objectName: card.objectName + "Signal"   // liveMonitorSignal, nextMonitorSignal
+                property string text: card.signal
+                visible: card.signal.length > 0
+                z: 10
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 6
+                width: signalText.implicitWidth + 12
+                height: 17
+                radius: 3
+                color: "#e6121418"
+                border.width: 1
+                border.color: card.signalTone
+
+                Text {
+                    id: signalText
+                    anchors.centerIn: parent
+                    text: card.signal
+                    color: card.signalTone === Theme.textDim ? Theme.text : card.signalTone
+                    font.pixelSize: 9
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.4
+                }
+                HoverHandler { id: signalHover }
+                ToolTip.visible: signalHover.hovered && card.signalHint.length > 0
+                ToolTip.delay: 300
+                ToolTip.text: card.signalHint
+            }
         }
 
         FullText {
@@ -272,11 +307,11 @@ Panel {
                 filled: root.frameIsAudience ? (Air.program === "live" || Air.program === "rehearsal") : root.frameState === "showing"
                 ink: root.frameIsAudience && Air.program === "rehearsal" ? Theme.onBright : (root.frameIsAudience ? "white" : Theme.onBright)
                 flags: root.frameFlags
-                heading: root.frameIsAudience
-                         ? (Live.onAir || Live.rehearsal
-                            ? Live.liveItemTitle + (Live.liveSlideLabel.length > 0 ? " — " + Live.liveSlideLabel : "")
-                            : qsTr("Rien au programme"))
-                         : root.frameOutput.statusText
+                // Ce qui est à l'antenne, en une lecture (base + superpositions), comme la barre d'état.
+                heading: root.frameIsAudience ? Air.programSummary : root.frameOutput.statusText
+                signal: root.frameIsAudience ? Air.programSignal : ""
+                signalTone: Theme.tone(Air.programSignalTone)
+                signalHint: Air.programSignalHint
 
                 // L'image que la sortie vient d'afficher, relue sur sa fenêtre.
                 OutputMirror {
@@ -395,7 +430,11 @@ Panel {
                 zone: root.regieMode ? qsTr("PREVIEW") : qsTr("SUIVANT")
                 tone: Theme.preview
                 ink: Theme.onBright
-                heading: Live.hasNext ? Live.nextLabel : qsTr("Fin du déroulé")
+                // Régie : la scène préparée en une lecture ; ailleurs, la diapositive qui vient.
+                heading: root.regieMode ? Air.previewSummary : (Live.hasNext ? Live.nextLabel : qsTr("Fin du déroulé"))
+                signal: Air.previewSignal
+                signalTone: Theme.tone(Air.previewSignalTone)
+                signalHint: Air.previewSignalHint
                 caption: Live.hasNext ? (root.regieMode ? qsTr("Passera à l'antenne avec « Prendre » ou « Suivant » (%1).").arg(Shortcuts.labels.next)
                                                          : qsTr("Passera au programme avec « Suivant » (%1).").arg(Shortcuts.labels.next))
                                       : (Live.serviceOpen ? qsTr("Plus rien après la diapositive au programme.") : qsTr("Aucun service ouvert."))

@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -15,6 +16,16 @@ namespace lyne {
 // « EN DIRECT » n'existe que si les deux premières sont vraies ensemble. Tout ce que l'interface en dit —
 // étiquettes du déroulé et des vignettes, moniteurs, puces, barre d'état, télécommande — vient d'ici, et de
 // nulle part ailleurs.
+
+// Une scène (LIVE ou PREVIEW) en mots : sa base et ses superpositions allumées.
+struct AirScene
+{
+    QString base;             // « Caméra « Ogah » », « Diapo « Chant — Couplet 1 » » ; vide : rien
+    QString kind = QStringLiteral("none");   // none | slide | video | image | camera | cleared
+    QStringList overlays;     // « Bandeau », « PiP « x » »…
+    int delivering = -1;      // base caméra : 1 des images arrivent, 0 aucune, -1 inconnu
+    bool operator==(const AirScene &) const = default;
+};
 
 // Ce que l'on observe, à un instant.
 struct AirInputs
@@ -42,6 +53,11 @@ struct AirInputs
     bool simulator = false;
     QString streamTimecode;
     QString encoderName;
+    // Scènes et signal (U2) : ce que disent les moniteurs et la barre d'état.
+    AirScene live;
+    AirScene preview;
+    qreal roomRate = -1;      // images par seconde rendues par la sortie Salle ; -1 : non mesuré
+    int roomLines = 0;        // hauteur de son image (1080…) ; 0 : inconnue
 
     bool operator==(const AirInputs &) const = default;
 };
@@ -73,6 +89,16 @@ struct AirView
     QString streamHint;
     QString streamTone;
     bool streamFilled = false;
+    // Une seule lecture des deux scènes (U2) : moniteurs, barre d'état.
+    QString programSummary;   // « Caméra « Ogah » + Bandeau » ; « Rien au programme »
+    QString previewSummary;
+    QString antennaText;      // « ANTENNE : … → Salle : projection sur « HP 527sf » »
+    QString programSignal;    // SIGNAL ACTIF 1080p30 | IMAGE FIXE 1080p | AUCUN SIGNAL | NOIR | SÉCURITÉ
+    QString programSignalTone;
+    QString programSignalHint;
+    QString previewSignal;    // SIGNAL ACTIF | VIDÉO | IMAGE FIXE | AUCUN SIGNAL | CAMÉRA
+    QString previewSignalTone;
+    QString previewSignalHint;
 
     bool operator==(const AirView &) const = default;
 };
@@ -102,6 +128,15 @@ class AirStatus : public QObject
     Q_PROPERTY(QString streamHint READ streamHint NOTIFY changed)
     Q_PROPERTY(QString streamTone READ streamTone NOTIFY changed)
     Q_PROPERTY(bool streamFilled READ isStreamFilled NOTIFY changed)
+    Q_PROPERTY(QString programSummary READ programSummary NOTIFY changed)
+    Q_PROPERTY(QString previewSummary READ previewSummary NOTIFY changed)
+    Q_PROPERTY(QString antennaText READ antennaText NOTIFY changed)
+    Q_PROPERTY(QString programSignal READ programSignal NOTIFY changed)
+    Q_PROPERTY(QString programSignalTone READ programSignalTone NOTIFY changed)
+    Q_PROPERTY(QString programSignalHint READ programSignalHint NOTIFY changed)
+    Q_PROPERTY(QString previewSignal READ previewSignal NOTIFY changed)
+    Q_PROPERTY(QString previewSignalTone READ previewSignalTone NOTIFY changed)
+    Q_PROPERTY(QString previewSignalHint READ previewSignalHint NOTIFY changed)
 
 public:
     using Source = std::function<AirInputs()>;
@@ -137,6 +172,15 @@ public:
     QString streamHint() const { return m_view.streamHint; }
     QString streamTone() const { return m_view.streamTone; }
     bool isStreamFilled() const { return m_view.streamFilled; }
+    QString programSummary() const { return m_view.programSummary; }
+    QString previewSummary() const { return m_view.previewSummary; }
+    QString antennaText() const { return m_view.antennaText; }
+    QString programSignal() const { return m_view.programSignal; }
+    QString programSignalTone() const { return m_view.programSignalTone; }
+    QString programSignalHint() const { return m_view.programSignalHint; }
+    QString previewSignal() const { return m_view.previewSignal; }
+    QString previewSignalTone() const { return m_view.previewSignalTone; }
+    QString previewSignalHint() const { return m_view.previewSignalHint; }
 
     // Pour la télécommande : des clés, que chaque appareil traduit dans sa langue.
     QJsonObject remoteState() const;
