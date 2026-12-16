@@ -49,6 +49,7 @@ QJsonObject ProgramMix::toJson() const
         { QStringLiteral("backgroundOpacity"), ticker.backgroundOpacity } });
     json.insert(kPip, QJsonObject { { QStringLiteral("shown"), pip.shown }, { QStringLiteral("mediaId"), pip.mediaId },
                                     { QStringLiteral("cameraId"), pip.cameraId },
+                                    { QStringLiteral("audio"), pip.audio }, { QStringLiteral("volume"), pip.volume },
                                     { QStringLiteral("rect"), QJsonObject { { QStringLiteral("x"), pip.x }, { QStringLiteral("y"), pip.y },
                                                                             { QStringLiteral("w"), pip.w }, { QStringLiteral("h"), pip.h } } } });
     json.insert(kBand, QJsonObject { { QStringLiteral("shown"), band.shown }, { QStringLiteral("itemId"), band.itemId },
@@ -88,6 +89,8 @@ ProgramMix ProgramMix::fromJson(const QJsonObject &json)
     mix.pip.mediaId = pip.value(QStringLiteral("mediaId")).toString();
     mix.pip.cameraId = mix.pip.mediaId.isEmpty() ? pip.value(QStringLiteral("cameraId")).toString() : QString();
     mix.pip.shown = pip.value(QStringLiteral("shown")).toBool(false) && (!mix.pip.mediaId.isEmpty() || !mix.pip.cameraId.isEmpty());
+    mix.pip.audio = pip.value(QStringLiteral("audio")).toBool(false);
+    mix.pip.volume = qBound(0.0, pip.value(QStringLiteral("volume")).toDouble(1.0), 1.0);
     mix.pip = Mix::withPipRect(mix.pip, rect.value(QStringLiteral("x")).toDouble(0.64), rect.value(QStringLiteral("y")).toDouble(0.06),
                                rect.value(QStringLiteral("w")).toDouble(0.3), rect.value(QStringLiteral("h")).toDouble(0.3));
     const QJsonObject band = json.value(kBand).toObject();

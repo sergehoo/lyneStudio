@@ -2136,6 +2136,20 @@ void SelfTest::stepInterface()
               uiClick(uiItem(QStringLiteral("regieTake"))) && (settle(500), live->pipMap().value(QStringLiteral("name")).toString() == pipName)
                   && live->pipMap().value(QStringLiteral("x")).toDouble() < 0.1);
         settle(400);
+        // Son de l'incrustation : « Son » sur la carte l'active (une image n'en a pas : grisé avec sa raison).
+        {
+            const bool video = live->pipMap().value(QStringLiteral("kind")).toString() == QLatin1String("video");
+            details.insert(QStringLiteral("pipKind"), live->pipMap().value(QStringLiteral("kind")).toString());
+            if (video) {
+                check(QStringLiteral("incrustation vidéo : « Son » l'active, la carte le dit, « Son » le coupe"),
+                      uiClick(uiItem(QStringLiteral("pipAudioToggle"))) && (settle(400), live->pipAudio())
+                          && !shownText(QStringLiteral("pipAudioLine")).isEmpty()
+                          && uiClick(uiItem(QStringLiteral("pipAudioToggle"))) && (settle(300), !live->pipAudio()));
+            } else {
+                check(QStringLiteral("incrustation d'une image : « Son » grisé avec sa raison"), disabledWithReason("pipAudioToggle")
+                                                                                               && shownText(QStringLiteral("pipAudioLine")) == QStringLiteral("Image : sans son"));
+            }
+        }
         capture(window, QStringLiteral("i51-regie-incrustation.png"), &scratch);
         clean(QStringLiteral("régie : incrustation"), uiAudit());
         check(QStringLiteral("incrustation : « Direct » la retire"), uiClick(uiItem(QStringLiteral("overlayLive-pip")))

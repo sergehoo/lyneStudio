@@ -66,6 +66,31 @@ Panel {
                                             ? qsTr("Accès aux caméras refusé : Réglages Système › Confidentialité et sécurité › Caméra")
                                             : qsTr("Accès aux caméras pas encore autorisé : « Autoriser les caméras »")
     readonly property var pipShown: pipOnlyInPreview ? pipPrepared : (Live.pip.mediaId ? Live.pip : pipPrepared)
+    // Le son de l'incrustation : coupé par défaut ; activé, il part avec elle quand elle est à l'antenne (jamais depuis
+    // PREVIEW). L'état écrit sur la carte vient de la session (la règle) et du pool des sources (ce qui sort vraiment).
+    readonly property string pipUrl: root.pipShown.source || ""
+    readonly property bool pipIsVideo: root.pipShown.kind === "video"
+    readonly property int pipHasAudio: { Sources.revision; return root.pipIsVideo ? Sources.audioOf(root.pipUrl) : -1 }
+    readonly property bool pipAudibleNow: { Sources.revision; return root.pipUrl.length > 0 && Sources.audibleSource === root.pipUrl }
+    readonly property string pipAudioText: {
+        if ((root.pipShown.cameraId || "").length > 0)
+            return qsTr("Caméra : image seule, sans son")
+        if (root.pipShown.kind === "image")
+            return qsTr("Image : sans son")
+        if (!root.pipIsVideo)
+            return ""
+        if (root.pipHasAudio === 0)
+            return qsTr("Vidéo sans piste son")
+        if (!Live.pipAudio)
+            return qsTr("Son coupé")
+        if (Live.pipAudioHold.length > 0)
+            return qsTr("Son retenu")
+        if (root.pipAudibleNow)
+            return qsTr("SON À L'ANTENNE · %1 %").arg(Math.round(Live.pipVolume * 100))
+        return root.overlayOn(root.onAir, "pip") ? qsTr("Son activé") : qsTr("Son activé : s'entendra à l'antenne")
+    }
+    readonly property string pipAudioReason: !root.pipIsVideo ? qsTr("Seule une vidéo incrustée a un son (une image ou une caméra n'en ont pas)")
+                                           : (root.pipHasAudio === 0 ? qsTr("Cette vidéo n'a pas de piste son") : "")
     readonly property string pipMediaId: pipShown.mediaId || pipShown.cameraId || ""
     readonly property var pipRect: ({ x: pipShown.x === undefined ? 0.64 : pipShown.x, y: pipShown.y === undefined ? 0.06 : pipShown.y,
                                       w: pipShown.w || 0.3, h: pipShown.h || 0.3 })
@@ -369,6 +394,7 @@ Panel {
             spacing: 8
             Text {
                 text: qsTr("Cadre de l'incrustation")
+                Layout.fillWidth: true
                 color: Theme.text
                 font.pixelSize: Theme.fontBase
                 font.weight: Font.DemiBold
@@ -402,6 +428,45 @@ Panel {
                         onClicked: root.setPipRect(root.pipCorner(root.pipCornerNow, modelData.size))
                     }
                 }
+            }
+            Text {
+                text: qsTr("Son de l'incrustation")
+                color: Theme.text
+                font.pixelSize: Theme.fontBase
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                spacing: 8
+                Text {
+                    text: qsTr("Volume")
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+                Slider {
+                    objectName: "pipVolume"
+                    Layout.preferredWidth: 160
+                    from: 0
+                    to: 1
+                    value: Live.pipVolume
+                    enabled: Live.pipAudio && root.pipAudioReason.length === 0
+                    onMoved: Live.setPipVolume(value)
+                    ToolTip.visible: hovered
+                    ToolTip.text: Live.pipAudio ? qsTr("Volume du son de l'incrustation (distinct de celui de la base)")
+                                                : qsTr("Activez d'abord « Son » sur la carte de l'incrustation")
+                }
+                Text {
+                    text: qsTr("%1 %").arg(Math.round(Live.pipVolume * 100))
+                    color: Theme.textDim
+                    font.pixelSize: Theme.fontSmall
+                }
+            }
+            FullText {
+                objectName: "pipAudioState"
+                Layout.preferredWidth: 260
+                wrapMode: Text.WordWrap
+                text: Live.pipAudioHold.length > 0 && Live.pipAudio ? Live.pipAudioHold : root.pipAudioText
+                color: root.pipAudibleNow ? Theme.live : Theme.textDim
+                font.pixelSize: Theme.fontSmall
             }
             LButton {
                 objectName: "pipFrameClose"
@@ -646,38 +711,73 @@ Panel {
                         idle: qsTr("Aucun média choisi")
                         reason: qsTr("Choisissez d'abord une image ou une vidéo dans « Média… »")
                         chooser: Component {
-                          RowLayout {
+                          ColumnLayout {
                             spacing: 4
-                            LComboBox {
-                                objectName: "pipChooser"
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: implicitWidth
-                                implicitHeight: 24
-                                popup.width: Math.max(width, 280)
-                                font.pixelSize: Theme.fontSmall
-                                model: root.pipChoices
-                                textRole: "name"
-                                currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId || choice.id === root.pipShown.cameraId)
-                                displayText: qsTr("Média…")
-                                enabled: Live.serviceOpen && root.pipChoices.length > 0
-                                disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
-                                                                  : qsTr("Aucune image ni vidéo dans la bibliothèque (onglet Médias)")
-                                onActivated: (index) => {
-                                    const choice = root.pipChoices[index]
-                                    root.send({ track: "overlay", kind: "pip", on: true,
-                                                params: choice.kind === "camera" ? { source: { kind: "camera", deviceId: choice.id }, rect: root.pipRect }
-                                                                                 : { mediaId: choice.id, rect: root.pipRect } })
+                                spacing: 4
+                                LComboBox {
+                                    objectName: "pipChooser"
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: implicitWidth
+                                    implicitHeight: 24
+                                    popup.width: Math.max(width, 280)
+                                    font.pixelSize: Theme.fontSmall
+                                    model: root.pipChoices
+                                    textRole: "name"
+                                    currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId || choice.id === root.pipShown.cameraId)
+                                    displayText: qsTr("Média…")
+                                    enabled: Live.serviceOpen && root.pipChoices.length > 0
+                                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
+                                                                      : qsTr("Aucune image ni vidéo dans la bibliothèque (onglet Médias)")
+                                    onActivated: (index) => {
+                                        const choice = root.pipChoices[index]
+                                        root.send({ track: "overlay", kind: "pip", on: true,
+                                                    params: choice.kind === "camera" ? { source: { kind: "camera", deviceId: choice.id }, rect: root.pipRect }
+                                                                                     : { mediaId: choice.id, rect: root.pipRect } })
+                                    }
+                                }
+                                LButton {
+                                    objectName: "pipFrameButton"
+                                    text: qsTr("Cadre…")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    enabled: Live.serviceOpen && root.pipMediaId.length > 0
+                                    disabledReason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
+                                    hint: qsTr("Coin et taille de l'incrustation")
+                                    onClicked: pipFramePopup.opened ? pipFramePopup.close() : pipFramePopup.open()
                                 }
                             }
-                            LButton {
-                                objectName: "pipFrameButton"
-                                text: qsTr("Cadre…")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                enabled: Live.serviceOpen && root.pipMediaId.length > 0
-                                disabledReason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
-                                hint: qsTr("Coin et taille de l'incrustation")
-                                onClicked: pipFramePopup.opened ? pipFramePopup.close() : pipFramePopup.open()
+                            // Le son : son état en clair, et le bouton qui l'active ou le coupe.
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: root.pipAudioText.length > 0
+                                spacing: 4
+                                FullText {
+                                    objectName: "pipAudioLine"
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    text: root.pipAudioText
+                                    fullText: Live.pipAudio && Live.pipAudioHold.length > 0 ? Live.pipAudioHold : root.pipAudioText
+                                    color: root.pipAudibleNow ? Theme.live : Theme.textDim
+                                    font.pixelSize: Theme.fontSmall
+                                    font.weight: root.pipAudibleNow ? Font.DemiBold : Font.Normal
+                                }
+                                LButton {
+                                    objectName: "pipAudioToggle"
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("Son")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    active: Live.pipAudio && root.pipIsVideo
+                                    accent: Theme.live
+                                    enabled: Live.serviceOpen && root.pipAudioReason.length === 0
+                                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : root.pipAudioReason
+                                    hint: Live.pipAudio ? qsTr("Couper le son de l'incrustation (l'image reste)")
+                                                        : qsTr("Activer le son de l'incrustation : il part avec elle quand elle est à l'antenne, jamais depuis PREVIEW. Le volume se règle dans « Cadre… »")
+                                    onClicked: Live.setPipAudio(!Live.pipAudio)
+                                }
                             }
                           }
                         }

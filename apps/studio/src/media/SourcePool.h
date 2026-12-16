@@ -44,6 +44,8 @@ class SourcePool : public QObject, public CameraDirectory
     Q_PROPERTY(QVariantList networkSources READ networkSources NOTIFY statesChanged)
     Q_PROPERTY(bool srtAvailable READ srtAvailable CONSTANT)
     Q_PROPERTY(int revision READ revision NOTIFY statesChanged)
+    // La seule source dont le son sort (une vidéo incrustée à l'antenne, son activé) ; vide : toutes muettes.
+    Q_PROPERTY(QString audibleSource READ audibleSource NOTIFY statesChanged)
 
 public:
     explicit SourcePool(QObject *parent = nullptr);
@@ -57,6 +59,12 @@ public:
     int activeCount() const { return int(m_sources.size()); }
     // Images reçues depuis l'ouverture (-1 : source fermée) ; message d'erreur du lecteur, en clair.
     Q_INVOKABLE int framesOf(const QUrl &source) const;
+    // Son : la source à faire entendre (vide : aucune) et son volume ; toutes les autres restent muettes.
+    void setAudible(const QUrl &source, qreal volume);
+    QString audibleSource() const { return m_audibleKey; }
+    Q_INVOKABLE bool isAudible(const QUrl &source) const;
+    // La vidéo a-t-elle une piste son ? 1 oui, 0 non, -1 pas encore connu (pas ouverte, ou en chargement).
+    Q_INVOKABLE int audioOf(const QUrl &source) const;
     Q_INVOKABLE QString errorOf(const QUrl &source) const;
     Q_INVOKABLE int sinksOf(const QUrl &source) const;
 
@@ -135,6 +143,9 @@ private:
     QList<NetworkSource> m_network;
     QList<BroadcastSource> m_broadcast;
     QElapsedTimer m_clock;
+    QString m_audibleKey;
+    qreal m_audibleVolume = 1.0;
+    void applyAudio(const QString &key, Source *source) const;
     const BroadcastSource *broadcastSource(const QString &idOrKey) const;
     Library *m_library = nullptr;
     int m_revision = 0;

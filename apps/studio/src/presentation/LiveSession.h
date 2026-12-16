@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
 
 namespace lyne {
@@ -85,6 +86,10 @@ class LiveSession : public QObject
     // dernier média incrusté, à l'antenne ou non.
     Q_PROPERTY(QVariantMap pip READ pipMap NOTIFY changed)
     Q_PROPERTY(QString pipSourceLabel READ pipSourceLabel NOTIFY changed)
+    Q_PROPERTY(bool pipAudio READ pipAudio NOTIFY changed)
+    Q_PROPERTY(double pipVolume READ pipVolume NOTIFY changed)
+    // Pourquoi le son de l'incrustation ne part pas, s'il est activé (répétition, déjà joué en base) ; vide sinon.
+    Q_PROPERTY(QString pipAudioHold READ pipAudioHold NOTIFY changed)
     // Caméra en base (Piste 1) : { id, kind: "camera", source, name, x: 0, y: 0, w: 1, h: 1 }, vide sinon (ou effacée).
     Q_PROPERTY(QVariantMap cameraBase READ cameraBaseMap NOTIFY changed)
     Q_PROPERTY(QVariantMap liveScene READ liveSceneMap NOTIFY changed)
@@ -222,6 +227,13 @@ public:
     Q_INVOKABLE bool showPip(const QString &mediaId);
     Q_INVOKABLE void hidePip();
     Q_INVOKABLE bool setPipRect(double x, double y, double w, double h);
+    Q_INVOKABLE void setPipAudio(bool on);
+    Q_INVOKABLE void setPipVolume(double volume);
+    bool pipAudio() const { return m_mix.pip.audio; }
+    double pipVolume() const { return m_mix.pip.volume; }
+    QString pipAudioHold() const;
+    // La source dont le son part à l'antenne (vidéo incrustée, à l'antenne, son activé) ; vide : aucune.
+    QUrl pipAudibleSource() const;
     // Les médias incrustables : { id, name, kind }, images et vidéos présentes.
     Q_INVOKABLE QVariantList pipChoices() const;
 

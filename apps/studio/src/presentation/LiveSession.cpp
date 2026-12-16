@@ -944,6 +944,48 @@ bool LiveSession::setPipRect(double x, double y, double w, double h)
     return true;
 }
 
+void LiveSession::setPipAudio(bool on)
+{
+    if (m_mix.pip.audio == on)
+        return;
+    m_mix.pip.audio = on;
+    logInfo(kCategory, on ? tr("Son de l'incrustation activé : il part avec elle quand elle est à l'antenne.")
+                          : tr("Son de l'incrustation coupé."));
+    persistSession();
+    notify();
+}
+
+void LiveSession::setPipVolume(double volume)
+{
+    const double bounded = qBound(0.0, std::isfinite(volume) ? volume : 1.0, 1.0);
+    if (qAbs(bounded - m_mix.pip.volume) < 0.005)
+        return;
+    m_mix.pip.volume = bounded;
+    persistSession();
+    notify();
+}
+
+QString LiveSession::pipAudioHold() const
+{
+    if (!m_mix.pip.audio || m_mix.pip.mediaId.isEmpty())
+        return {};
+    if (m_rehearsal)
+        return tr("Répétition : les sorties publiques ne bougent pas, le son de l'incrustation non plus.");
+    if (m_mix.pip.mediaId == m_loadedMediaId)
+        return tr("Cette vidéo joue déjà en base : on n'entend que la base (un seul son).");
+    return {};
+}
+
+QUrl LiveSession::pipAudibleSource() const
+{
+    if (!m_mix.pip.shown || !m_mix.pip.audio || m_mix.pip.mediaId.isEmpty() || !pipAudioHold().isEmpty())
+        return {};
+    const MediaAsset asset = lookupMedia(m_mix.pip.mediaId);
+    if (asset.kind != QLatin1String("video") || !asset.exists())
+        return {};
+    return QUrl::fromLocalFile(asset.path);
+}
+
 QVariantList LiveSession::pipChoices() const
 {
     QVariantList choices;

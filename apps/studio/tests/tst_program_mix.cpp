@@ -84,6 +84,30 @@ private slots:
         QVERIFY(ProgramMix::fromJson(QJsonObject { { "black", "oui" }, { "content", 3 } }) == ProgramMix());
     }
 
+    // Le son de l'incrustation : coupé par défaut ; réglé, il est gardé avec les canaux (reprise après arrêt), borné.
+    void thePipSoundIsKeptWithTheChannels()
+    {
+        ProgramMix mix;
+        QVERIFY(!mix.pip.audio);
+        QCOMPARE(mix.pip.volume, 1.0);
+        mix.pip.mediaId = "video-1";
+        mix.pip.shown = true;
+        mix.pip.audio = true;
+        mix.pip.volume = 0.4;
+        const ProgramMix back = ProgramMix::fromJson(mix.toJson());
+        QVERIFY(back.pip.audio);
+        QCOMPARE(back.pip.volume, 0.4);
+        QJsonObject json = mix.toJson();
+        QJsonObject pip = json.value("pip").toObject();
+        pip.insert("volume", 7.0);
+        json.insert("pip", pip);
+        QCOMPARE(ProgramMix::fromJson(json).pip.volume, 1.0);
+        // Un ancien enregistrement, sans réglage de son : coupé.
+        pip.remove("audio");
+        json.insert("pip", pip);
+        QVERIFY(!ProgramMix::fromJson(json).pip.audio);
+    }
+
     void aPinnedBackgroundStaysThroughTheLiveGestures()
     {
         ProgramMix mix = Mix::pinned(ProgramMix(), "video-1");

@@ -1913,7 +1913,8 @@ void SelfTest::stepPip()
 {
     const QString name = QStringLiteral("Incrustation sur la vraie sortie : posée sur les lignes d'un chant, elle passe dessous (le texte "
                                         "reste lisible par-dessus) ; deux vidéos à la fois (base et incrustation, chacune son lecteur) "
-                                        "gardent la cadence de la sortie, et l'incrustation défile");
+                                        "gardent la cadence de la sortie, et l'incrustation défile ; son son, coupé par défaut, "
+                                        "sort à l'antenne une fois activé, se tait en répétition et quand on le coupe");
     QQuickWindow *output = audienceWindow();
     const int song = itemIndexOfKind(QStringLiteral("song"));
     if (!output || song < 0 || !m_ctx.sources) {
@@ -2019,6 +2020,31 @@ void SelfTest::stepPip()
     details.insert(QStringLiteral("frames"), stats.toJson());
 
     details.insert(QStringLiteral("baseVideoFrames"), m_ctx.media->framesDelivered());
+
+    // Son de l'incrustation (la mire H.264 a une piste AAC) : muet par défaut ; activé, il sort, à l'antenne seulement ;
+    // en répétition il se tait ; coupé, il se tait.
+    const bool mutedByDefault = !m_ctx.live->pipAudio() && !m_ctx.sources->isAudible(url) && m_ctx.sources->audibleSource().isEmpty();
+    waitUntil([&] { return m_ctx.sources->audioOf(url) >= 0; }, 3000);
+    const int pipHasAudio = m_ctx.sources->audioOf(url);
+    m_ctx.live->setPipAudio(true);
+    pump(300);
+    const bool audibleOnAir = m_ctx.sources->isAudible(url);
+    m_ctx.live->setRehearsal(true);
+    pump(200);
+    const bool silentInRehearsal = !m_ctx.sources->isAudible(url) && !m_ctx.live->pipAudioHold().isEmpty();
+    m_ctx.live->setRehearsal(false);
+    pump(200);
+    const bool audibleAgain = m_ctx.sources->isAudible(url);
+    m_ctx.live->setPipAudio(false);
+    pump(200);
+    const bool mutedAgain = !m_ctx.sources->isAudible(url) && m_ctx.sources->audibleSource().isEmpty();
+    details.insert(QStringLiteral("pipAudio"), QJsonObject { { QStringLiteral("mutedByDefault"), mutedByDefault },
+                                                             { QStringLiteral("hasAudioTrack"), pipHasAudio },
+                                                             { QStringLiteral("audibleOnAir"), audibleOnAir },
+                                                             { QStringLiteral("silentInRehearsal"), silentInRehearsal },
+                                                             { QStringLiteral("audibleAgain"), audibleAgain },
+                                                             { QStringLiteral("mutedAgain"), mutedAgain } });
+    const bool audioOk = mutedByDefault && pipHasAudio == 1 && audibleOnAir && silentInRehearsal && audibleAgain && mutedAgain;
     m_ctx.live->hidePip();
     m_ctx.live->setPipRect(0.64, 0.06, 0.3, 0.3);
     if (liveItemBefore >= 0)
@@ -2033,7 +2059,7 @@ void SelfTest::stepPip()
     pump(300);
     // L'incrustation défile : sur la mire, seuls un trait et le minutage bougent (2,7 mesuré) ; une image figée donne 0.
     record(name, shownImage && redShare > 0.3 && whiteShare > 0.003 && shownVideo && framesAfter - framesBefore > 30 && change > 1
-                     && stats.fps >= 45, details);
+                     && stats.fps >= 45 && audioOk, details);
 }
 
 // --- Caméras (R6) : seulement avec une vraie caméra et l'accord déjà donné à macOS ------------------------------

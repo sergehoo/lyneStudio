@@ -419,6 +419,10 @@ int main(int argc, char *argv[])
     SourcePool sourcePool;
     cameraDelivering = [&sourcePool](const QString &source) { return sourcePool.deliveringOf(QUrl(source)); };
     QObject::connect(&sourcePool, &SourcePool::statesChanged, &air, &AirStatus::refresh);
+    // Le son de l'incrustation : la session dit laquelle (à l'antenne, son activé), le pool l'applique à son lecteur.
+    const auto routePipAudio = [&live, &sourcePool] { sourcePool.setAudible(live.pipAudibleSource(), live.pipVolume()); };
+    QObject::connect(&live, &LiveSession::changed, &sourcePool, routePipAudio);
+    routePipAudio();
     qmlRegisterSingletonInstance(uri, 1, 0, "Sources", &sourcePool);
     live.setCameraDirectory(&sourcePool);   // les caméras du poste (et l'autorisation de macOS)
     sourcePool.setLibrary(&library);        // les téléphones en SRT configurés : leur écoute s'ouvre

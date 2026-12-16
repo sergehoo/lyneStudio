@@ -36,6 +36,10 @@ struct ProgramMix {
         double y = 0.06;
         double w = 0.3;
         double h = 0.3;
+        // Son d'une vidéo incrustée : coupé par défaut (deux sons à la fois, larsen) ; activé, il part avec l'image quand
+        // elle est à l'antenne, jamais depuis PREVIEW ni en répétition. Réglage du canal : il reste d'un média à l'autre.
+        bool audio = false;
+        double volume = 1.0;
     };
     // Bandeau : une diapositive du déroulé (verset, texte) dessinée en bas de l'image, fond transparent, par-dessus la
     // base, sans la remplacer.

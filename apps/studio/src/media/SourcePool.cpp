@@ -458,10 +458,15 @@ SourcePool::Source *SourcePool::open(const QString &key, const QUrl &url)
         emit activeChanged();
         return source;
     }
-    // Une sortie audio coupée : sans elle, le moteur du système reste en chargement ; l'incrustation reste muette.
+    // Une sortie audio, coupée sauf pour la source à faire entendre (setAudible) : sans sortie audio, le moteur du
+    // système reste en chargement.
     source->audio = new QAudioOutput(this);
-    source->audio->setMuted(true);
+    applyAudio(key, source);
     source->player->setAudioOutput(source->audio);
+    connect(source->player, &QMediaPlayer::hasAudioChanged, this, [this] {
+        ++m_revision;
+        emit statesChanged();
+    });
     connect(source->player, &QMediaPlayer::errorOccurred, this, [this, key](QMediaPlayer::Error, const QString &text) {
         Source *current = m_sources.value(key);
         if (!current)
@@ -546,6 +551,48 @@ void SourcePool::detach(const QUrl &url, QObject *object)
     source->sinks.removeAll(nullptr);
     if (source->sinks.isEmpty())
         source->release->start();
+}
+
+void SourcePool::applyAudio(const QString &key, Source *source) const
+{
+    if (!source->audio)
+        return;
+    const bool audible = !m_audibleKey.isEmpty() && key == m_audibleKey;
+    source->audio->setVolume(float(audible ? m_audibleVolume : 0.0));
+    source->audio->setMuted(!audible);
+}
+
+void SourcePool::setAudible(const QUrl &url, qreal volume)
+{
+    const QString key = url.isEmpty() ? QString() : url.toString();
+    const qreal bounded = qBound(0.0, volume, 1.0);
+    if (key == m_audibleKey && qFuzzyCompare(bounded + 1, m_audibleVolume + 1))
+        return;
+    if (key != m_audibleKey)
+        qCInfo(lcSources) << "Son de l'incrustation :" << (key.isEmpty() ? QStringLiteral("aucun") : key);
+    m_audibleKey = key;
+    m_audibleVolume = bounded;
+    for (auto it = m_sources.begin(); it != m_sources.end(); ++it)
+        applyAudio(it.key(), it.value());
+    ++m_revision;
+    emit statesChanged();
+}
+
+bool SourcePool::isAudible(const QUrl &url) const
+{
+    const Source *source = m_sources.value(url.toString());
+    return source && source->audio && !source->audio->isMuted() && source->audio->volume() > 0 && url.toString() == m_audibleKey;
+}
+
+int SourcePool::audioOf(const QUrl &url) const
+{
+    const Source *source = m_sources.value(url.toString());
+    if (!source || !source->player)
+        return -1;
+    const QMediaPlayer::MediaStatus status = source->player->mediaStatus();
+    if (status == QMediaPlayer::LoadingMedia || status == QMediaPlayer::NoMedia)
+        return -1;
+    return source->player->hasAudio() ? 1 : 0;
 }
 
 int SourcePool::deliveringOf(const QUrl &url) const
