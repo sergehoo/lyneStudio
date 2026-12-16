@@ -342,11 +342,22 @@ QJsonObject SelfTest::uiAudit() const
     QJsonArray cutSilently;      // … et qui n'offre pas sa version entière au survol : à corriger
     QJsonArray muteCommands;     // commande grisée sans raison écrite
     QJsonArray spilled;          // commande qui déborde de sa zone (passe sous un bord) sans pouvoir être atteinte en défilant
+    QJsonArray cutInTracks;      // texte coupé dans une carte des Pistes 1 et 2 de la régie : interdit (U1)
     int commands = 0;
     int disabled = 0;
     QList<QQuickItem *> items;
     collect(m_ctx.mainWindow->contentItem(), &items);
     for (const QQuickItem *item : std::as_const(items)) {
+        // Les cartes des pistes : toutes, même hors de la vue (la régie défile), pourvu qu'elles soient affichées.
+        if (item->isVisible() && item->inherits("QQuickText") && item->property("truncated").toBool()) {
+            for (const QQuickItem *parent = item->parentItem(); parent; parent = parent->parentItem()) {
+                const QString name = parent->objectName();
+                if (name == QLatin1String("regieTrack1") || name == QLatin1String("regieTrack2") || name == QLatin1String("regieSources")) {
+                    cutInTracks.append(item->property("text").toString().left(80) + QStringLiteral(" [") + name + QLatin1Char(']'));
+                    break;
+                }
+            }
+        }
         if (!onScreen(item, m_ctx.mainWindow))
             continue;
         if (isButton(item) || item->inherits("QQuickComboBox") || item->inherits("QQuickTextField")) {
@@ -407,6 +418,7 @@ QJsonObject SelfTest::uiAudit() const
         { QStringLiteral("cutContentTexts"), cutContent },
         { QStringLiteral("cutWithoutFullText"), cutSilently },
         { QStringLiteral("commandsOutsideTheirZone"), spilled },
+        { QStringLiteral("cutInTracks"), cutInTracks },
     };
 }
 
@@ -1922,7 +1934,7 @@ void SelfTest::stepInterface()
             check(QStringLiteral("caméras du poste en tête de la Piste 1"), uiItem(QStringLiteral("regieCamera-0")) != nullptr);
             if (m_ctx.sources->cameraPermission() != QLatin1String("granted"))
                 check(QStringLiteral("caméra sans autorisation : grisée avec sa raison, « Autoriser les caméras » proposé"),
-                      disabledWithReason("regieCameraPreview-0") && disabledWithReason("regieCameraLive-0")
+                      disabledWithReason("regieCameraPreview-0") && disabledWithReason("regieCameraLive-0") && disabledWithReason("regieCameraPip-0")
                           && uiItem(QStringLiteral("cameraPermissionButton")) != nullptr);
         }
         // Téléphones en SRT : ajouté par la fenêtre, sa carte attend (grisée, avec la raison), retiré.
@@ -2020,6 +2032,41 @@ void SelfTest::stepInterface()
                       && uiClick(uiItem(QStringLiteral("lyneInviteCancel"))) && (settle(300), m_ctx.broadcast->invite().isEmpty()));
             check(QStringLiteral("fenêtre Lyne Broadcast fermée"), uiClick(uiItem(QStringLiteral("lyneClose")))
                                                                    && (settle(300), !uiItem(QStringLiteral("lynePopupContent"))->isVisible()));
+        }
+        // U1 : dans les cartes des Pistes 1 et 2, aucun titre ni bouton coupé, à la taille courante comme en fenêtre étroite ;
+        // et aucune carte ne dépasse la zone Régie sur le côté (elle y serait coupée sans que rien ne le dise).
+        const auto tracksInside = [this]() {
+            const QQuickItem *panel = uiItem(QStringLiteral("regiePanel"));
+            if (!panel)
+                return false;
+            const QRectF zone = panel->mapRectToScene(QRectF(0, 0, panel->width(), panel->height()));
+            for (const char *name : { "regieSources", "regieTrack2", "regieTrack1Next", "bandFromSelection" }) {
+                const QQuickItem *item = uiItem(QString::fromLatin1(name));
+                if (!item)
+                    return false;
+                const QRectF own = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                if (own.left() < zone.left() - 1 || own.right() > zone.right() + 1)
+                    return false;
+            }
+            return true;
+        };
+        {
+            const QJsonObject tracks = uiAudit();
+            capture(window, QStringLiteral("i56-regie-pistes.png"), &scratch);
+            details.insert(QStringLiteral("pistesTextesCoupes"), tracks.value(QStringLiteral("cutInTracks")));
+            check(QStringLiteral("Pistes 1 et 2 : aucun titre ni bouton coupé, aucune carte hors de la zone"),
+                  tracks.value(QStringLiteral("cutInTracks")).toArray().isEmpty() && tracks.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty()
+                      && tracksInside());
+            const QSize before = m_ctx.mainWindow->size();
+            uiResize(1180, 760);
+            const QJsonObject narrow = uiAudit();
+            details.insert(QStringLiteral("pistesTextesCoupes1180"), narrow.value(QStringLiteral("cutInTracks")));
+            details.insert(QStringLiteral("pistesColonnes1180"), uiItem(QStringLiteral("regieTrack2"))->property("columns").toInt());
+            check(QStringLiteral("Pistes 1 et 2 en fenêtre de 1180 px : aucun titre ni bouton coupé, la grille passe à moins de colonnes"),
+                  narrow.value(QStringLiteral("cutInTracks")).toArray().isEmpty() && narrow.value(QStringLiteral("cutCommandLabels")).toArray().isEmpty()
+                      && uiItem(QStringLiteral("regieTrack2"))->property("columns").toInt() < 5 && tracksInside());
+            capture(window, QStringLiteral("i55-regie-fenetre-etroite.png"), &scratch);
+            uiResize(before.width(), before.height());
         }
         check(QStringLiteral("incrustation sans média : grisée, avec sa raison"),
               live->pipSourceLabel().isEmpty() ? (disabledWithReason("overlayPreview-pip") && disabledWithReason("overlayLive-pip")) : true);

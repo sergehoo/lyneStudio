@@ -22,6 +22,23 @@ Panel {
     }
 
     // Un clic sur une carte ou une vignette : PREVIEW, ou l'antenne si « Clic = direct » est allumé.
+    // Largeurs minimales des cartes des pistes : rien n'y est coupé à ces largeurs (essayé par l'autotest).
+    readonly property int minCard: 170
+    readonly property int minSource: 186   // trois boutons : « Aperçu », « Direct », « PiP »
+    // La largeur disponible, celle de la zone (pas celle des grilles : elle dépend de leur nombre de colonnes).
+    readonly property real trackWidth: scroll.availableWidth
+    function gridColumns(width, count, minimum) {
+        const cell = (minimum || minCard) + 6
+        return Math.max(1, Math.min(Math.max(1, count), Math.floor((width + 6) / cell)))
+    }
+    function scrollTrack(view, direction) {
+        trackScroll.target = view
+        trackScroll.to = Math.max(view.originX, Math.min(view.originX + view.contentWidth - view.width,
+                                                          view.contentX + direction * view.width * 0.8))
+        trackScroll.restart()
+    }
+    NumberAnimation { id: trackScroll; property: "contentX"; duration: 220; easing.type: Easing.OutCubic }
+
     function send(ref) {
         return RegieView.regieClickLive ? Live.sendDirectToLive(ref) : Live.sendToPreview(ref)
     }
@@ -403,36 +420,45 @@ Panel {
         property string detail: ""
         property bool available: true
         property string reason: ""
-        // Facultatif : un choix à la place du détail (média de l'incrustation), un geste de plus à côté des deux autres.
+        property string idle: reason       // sur la carte, quand rien n'est disponible : court ; la raison entière est sur les boutons
+        // Facultatif : une ligne de commandes de plus (média et cadre de l'incrustation), sous le détail.
         property Component chooser: null
-        property Component action: null
         readonly property bool liveOn: root.overlayOn(root.onAir, overlayId)
         readonly property bool previewOn: root.overlayOn(root.preview, overlayId)
 
         objectName: "overlayCard-" + overlayId
-        width: 214
-        height: 88
+        // Grille fluide : au moins root.minCard de large, la place restante partagée ; la hauteur suit le contenu.
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumWidth: root.minCard
+        Layout.alignment: Qt.AlignTop
+        implicitWidth: root.minCard
+        implicitHeight: cardColumn.implicitHeight + 14
         radius: Theme.radius
         color: Theme.panelAlt
         border.width: liveOn || previewOn ? 2 : 1
         border.color: liveOn ? Theme.live : (previewOn ? Theme.preview : Theme.border)
 
         ColumnLayout {
+            id: cardColumn
             anchors.fill: parent
             anchors.margins: 7
-            spacing: 3
+            spacing: 4
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                FullText {
+                Text {
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
                     text: card.name
+                    wrapMode: Text.WordWrap
                     color: Theme.text
                     font.pixelSize: Theme.fontSmall
                     font.weight: Font.DemiBold
                 }
                 Text {
+                    Layout.alignment: Qt.AlignTop
                     objectName: "overlayState-" + card.overlayId
                     text: card.liveOn ? qsTr("À L'ANTENNE") : (card.previewOn ? qsTr("EN PREVIEW") : qsTr("éteint"))
                     color: card.liveOn ? Theme.live : (card.previewOn ? Theme.preview : Theme.textDim)
@@ -442,8 +468,11 @@ Panel {
             }
             FullText {
                 Layout.fillWidth: true
-                visible: card.chooser === null
-                text: card.available ? card.detail : card.reason
+                visible: text.length > 0
+                text: card.available ? card.detail : card.idle
+                fullText: card.available ? card.detail : card.reason
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
                 color: Theme.textDim
                 font.pixelSize: Theme.fontSmall
             }
@@ -452,6 +481,7 @@ Panel {
                 visible: card.chooser !== null
                 sourceComponent: card.chooser
             }
+            Item { Layout.fillHeight: true }   // les boutons restent en bas, à la même hauteur d'une carte à l'autre
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
@@ -483,15 +513,13 @@ Panel {
                                       : qsTr("À l'antenne tout de suite, par-dessus la base (PREVIEW ne bouge pas)")
                     onClicked: Live.sendDirectToLive({ track: "overlay", id: card.overlayId, on: !card.liveOn })
                 }
-                Loader {
-                    visible: card.action !== null
-                    sourceComponent: card.action
-                }
             }
         }
     }
 
     component TrackLabel: Text {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
         color: Theme.textDim
         font.pixelSize: Theme.fontSmall
         font.weight: Font.DemiBold
@@ -576,17 +604,13 @@ Panel {
 
             // --- Piste 2 : superpositions ----------------------------------------------------------------
             TrackLabel { text: qsTr("PISTE 2 — SUPERPOSITIONS, toujours au-dessus des médias") }
-            Flickable {
-                objectName: "regieTrack2"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 88
-                contentWidth: overlays.width
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-
-                Row {
+            GridLayout {
                     id: overlays
-                    spacing: 6
+                    objectName: "regieTrack2"
+                    Layout.fillWidth: true
+                    columns: root.gridColumns(root.trackWidth, 5)
+                    columnSpacing: 6
+                    rowSpacing: 6
 
                     OverlayCard {
                         overlayId: "bandeau"
@@ -594,13 +618,15 @@ Panel {
                         available: root.overlayKnown(root.onAir, "bandeau") || root.overlayKnown(root.preview, "bandeau")
                         // Le bandeau préparé s'il y en a un, sinon le dernier montré.
                         detail: root.preview.bandLabel || Live.bandSourceLabel
+                        idle: qsTr("Aucun bandeau préparé")
                         reason: qsTr("Aucun bandeau encore : choisissez une diapositive (Piste 1) puis « Diapositive choisie en bandeau »")
                     }
                     OverlayCard {
                         overlayId: "defilant"
                         name: qsTr("Bande défilante")
                         available: (Live.ticker.messages || []).length > 0
-                        detail: (Live.ticker.messages || []).join(" · ")
+                        detail: qsTr("%n message(s) en boucle", "", (Live.ticker.messages || []).length)
+                        idle: qsTr("Aucun message")
                         reason: qsTr("Aucun message : Bibliothèque › Annonces › « Bande défilante… »")
                     }
                     OverlayCard {
@@ -608,22 +634,31 @@ Panel {
                         name: qsTr("Annonces")
                         available: Live.announcementCount > 0
                         detail: qsTr("%n annonce(s) en boucle", "", Live.announcementCount)
+                        idle: qsTr("Aucune annonce")
                         reason: qsTr("Aucune annonce dans le déroulé")
                     }
                     OverlayCard {
                         overlayId: "pip"
                         name: qsTr("Incrustation (PiP)")
                         available: root.overlayKnown(root.onAir, "pip") || root.overlayKnown(root.preview, "pip")
-                        reason: qsTr("Choisissez d'abord une image ou une vidéo dans la liste")
+                        // Le nom du média choisi s'écrit en entier dans le détail ; la liste ne montre qu'un libellé court.
+                        detail: root.pipChoices.find(choice => choice.id === root.pipMediaId)?.name ?? ""
+                        idle: qsTr("Aucun média choisi")
+                        reason: qsTr("Choisissez d'abord une image ou une vidéo dans « Média… »")
                         chooser: Component {
+                          RowLayout {
+                            spacing: 4
                             LComboBox {
                                 objectName: "pipChooser"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: implicitWidth
                                 implicitHeight: 24
+                                popup.width: Math.max(width, 280)
                                 font.pixelSize: Theme.fontSmall
                                 model: root.pipChoices
                                 textRole: "name"
                                 currentIndex: root.pipChoices.findIndex(choice => choice.id === root.pipMediaId || choice.id === root.pipShown.cameraId)
-                                displayText: currentIndex < 0 ? qsTr("Choisir une image ou une vidéo…") : currentText
+                                displayText: qsTr("Média…")
                                 enabled: Live.serviceOpen && root.pipChoices.length > 0
                                 disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service")
                                                                   : qsTr("Aucune image ni vidéo dans la bibliothèque (onglet Médias)")
@@ -634,8 +669,6 @@ Panel {
                                                                                  : { mediaId: choice.id, rect: root.pipRect } })
                                 }
                             }
-                        }
-                        action: Component {
                             LButton {
                                 objectName: "pipFrameButton"
                                 text: qsTr("Cadre…")
@@ -646,9 +679,9 @@ Panel {
                                 hint: qsTr("Coin et taille de l'incrustation")
                                 onClicked: pipFramePopup.opened ? pipFramePopup.close() : pipFramePopup.open()
                             }
+                          }
                         }
                     }
-                }
             }
 
             // --- Piste 1 : la base ------------------------------------------------------------------------
@@ -656,12 +689,12 @@ Panel {
                 Layout.fillWidth: true
                 spacing: 8
                 TrackLabel {
-                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
                     text: qsTr("PISTE 1 — BASE, un élément à la fois")
-                    elide: Text.ElideRight
                 }
                 LButton {
                     objectName: "bandFromSelection"
+                    Layout.minimumWidth: implicitWidth
                     text: qsTr("Diapositive choisie en bandeau")
                     implicitHeight: 24
                     font.pixelSize: Theme.fontSmall
@@ -673,309 +706,390 @@ Panel {
                                            params: { item: Live.selectedItem, slide: Live.selectedSlide } })
                 }
             }
-            ListView {
-                id: items
-                objectName: "regieTrack1"
+
+            // Les sources de la base : caméras du poste, téléphones (et l'accès à demander à macOS tant qu'il n'est pas
+            // donné). Grille fluide : autant de colonnes que la largeur en permet, aucun titre coupé.
+            GridLayout {
+                id: sources
+                objectName: "regieSources"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 62
-                orientation: ListView.Horizontal
-                spacing: 6
-                clip: true
-                model: Live.rundown
-                boundsBehavior: Flickable.StopAtBounds
+                columns: root.gridColumns(root.trackWidth, root.cameras.length + 2 + (root.cameras.length > 0 && Sources.cameraPermission !== "granted" ? 1 : 0), root.minSource)
+                columnSpacing: 6
+                rowSpacing: 6
 
-                // En tête de la Piste 1 : les caméras du poste (elles remplacent la diapositive en base), et l'accès à
-                // demander à macOS tant qu'il n'est pas donné.
-                header: Row {
-                    spacing: 6
-                    rightPadding: 6
-                    height: items.height
+                Rectangle {
+                    objectName: "regieCameraPermission"
+                    visible: root.cameras.length > 0 && Sources.cameraPermission !== "granted"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: root.minSource
+                    implicitWidth: root.minSource
+                    implicitHeight: permissionColumn.implicitHeight + 12
+                    radius: Theme.radius
+                    color: Theme.panelAlt
+                    border.width: 1
+                    border.color: Theme.border
+                    ColumnLayout {
+                        id: permissionColumn
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        spacing: 4
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Caméras : %n proposée(s) par le poste", "", root.cameras.length)
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                        }
+                        Item { Layout.fillHeight: true }
+                        LButton {
+                            objectName: "cameraPermissionButton"
+                            Layout.fillWidth: true
+                            text: qsTr("Autoriser les caméras")
+                            implicitHeight: 24
+                            font.pixelSize: Theme.fontSmall
+                            enabled: Sources.cameraPermission === "undetermined"
+                            disabledReason: root.cameraRefusal
+                            hint: qsTr("macOS demande votre accord. Lyne montre les images sur les sorties, sans les enregistrer ni les envoyer ailleurs")
+                            onClicked: Sources.requestCameraPermission()
+                        }
+                    }
+                }
 
-                    Rectangle {
-                        objectName: "regieCameraPermission"
-                        visible: root.cameras.length > 0 && Sources.cameraPermission !== "granted"
-                        width: 214
-                        height: parent.height
-                        radius: Theme.radius
-                        color: Theme.panelAlt
-                        border.width: 1
-                        border.color: Theme.border
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 4
-                            FullText {
-                                Layout.fillWidth: true
-                                text: qsTr("Caméras : %n proposée(s) par le poste", "", root.cameras.length)
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSmall
-                                font.weight: Font.DemiBold
-                            }
-                            LButton {
-                                objectName: "cameraPermissionButton"
-                                Layout.fillWidth: true
-                                text: qsTr("Autoriser les caméras")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                enabled: Sources.cameraPermission === "undetermined"
-                                disabledReason: root.cameraRefusal
-                                hint: qsTr("macOS demande votre accord. Lyne montre les images sur les sorties, sans les enregistrer ni les envoyer ailleurs")
-                                onClicked: Sources.requestCameraPermission()
+                Rectangle {
+                    objectName: "regiePhoneCard"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: root.minSource
+                    implicitWidth: root.minSource
+                    implicitHeight: phoneColumn.implicitHeight + 12
+                    radius: Theme.radius
+                    color: Theme.panelAlt
+                    border.width: 1
+                    border.color: Theme.border
+                    ColumnLayout {
+                        id: phoneColumn
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        spacing: 4
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Téléphone (SRT, même Wi-Fi)")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                        }
+                        Item { Layout.fillHeight: true }
+                        LButton {
+                            objectName: "addPhoneSource"
+                            Layout.fillWidth: true
+                            text: Sources.networkSources.length > 0 ? qsTr("Téléphones…") : qsTr("Ajouter un téléphone…")
+                            implicitHeight: 24
+                            font.pixelSize: Theme.fontSmall
+                            enabled: Sources.srtAvailable
+                            disabledReason: qsTr("La réception SRT n'est pas dans cette construction de Lyne (tools/build-media-deps.sh)")
+                            hint: qsTr("Un téléphone sur le même réseau envoie sa caméra ou son écran en SRT (appli comme Larix Broadcaster)")
+                            onClicked: {
+                                phonePassphrase.text = Sources.generatePassphrase()
+                                phoneMessage.text = ""
+                                phonePopup.open()
                             }
                         }
                     }
+                }
 
-                    Rectangle {
-                        objectName: "regiePhoneCard"
-                        width: 190
-                        height: parent.height
-                        radius: Theme.radius
-                        color: Theme.panelAlt
-                        border.width: 1
-                        border.color: Theme.border
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 4
-                            FullText {
-                                Layout.fillWidth: true
-                                text: qsTr("Téléphone (SRT, même Wi-Fi)")
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSmall
-                                font.weight: Font.DemiBold
-                            }
-                            LButton {
-                                objectName: "addPhoneSource"
-                                Layout.fillWidth: true
-                                text: Sources.networkSources.length > 0 ? qsTr("Téléphones…") : qsTr("Ajouter un téléphone…")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                enabled: Sources.srtAvailable
-                                disabledReason: qsTr("La réception SRT n'est pas dans cette construction de Lyne (tools/build-media-deps.sh)")
-                                hint: qsTr("Un téléphone sur le même réseau envoie sa caméra ou son écran en SRT (appli comme Larix Broadcaster)")
-                                onClicked: {
-                                    phonePassphrase.text = Sources.generatePassphrase()
-                                    phoneMessage.text = ""
-                                    phonePopup.open()
-                                }
+                Rectangle {
+                    objectName: "regieLyneCard"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: root.minSource
+                    implicitWidth: root.minSource
+                    implicitHeight: lyneColumn.implicitHeight + 12
+                    radius: Theme.radius
+                    color: Theme.panelAlt
+                    border.width: 1
+                    border.color: Theme.border
+                    ColumnLayout {
+                        id: lyneColumn
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        spacing: 4
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: Broadcast.phones.length > 0 ? qsTr("Lyne Broadcast : %n téléphone(s)", "", Broadcast.phones.length)
+                                                              : qsTr("Lyne Broadcast (appli Lyne)")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                        }
+                        Item { Layout.fillHeight: true }
+                        LButton {
+                            objectName: "addLynePhone"
+                            Layout.fillWidth: true
+                            text: Broadcast.phones.length > 0 ? qsTr("Téléphones Lyne…") : qsTr("Appairer par QR…")
+                            implicitHeight: 24
+                            font.pixelSize: Theme.fontSmall
+                            hint: qsTr("Un téléphone avec l'application Lyne Broadcast s'appaire en scannant un QR : tally et état ici")
+                            onClicked: {
+                                lyneLabel.text = qsTr("Caméra %1").arg(Broadcast.phones.length + 1)
+                                lynePopup.open()
                             }
                         }
                     }
+                }
 
+                Repeater {
+                    model: root.cameras
                     Rectangle {
-                        objectName: "regieLyneCard"
-                        width: 190
-                        height: parent.height
+                        id: cameraCard
+                        required property var modelData
+                        required property int index
+                        // Un téléphone (SRT) : son état de réception ; une caméra : l'autorisation de macOS.
+                        readonly property var network: {
+                            Sources.revision
+                            if (modelData.network !== true)
+                                return null
+                            if (modelData.kind === "broadcast")   // téléphone Lyne Broadcast, relu à la passerelle
+                                return Object.assign({ name: modelData.name }, Sources.stateOf(modelData.source))
+                            return Sources.networkSources.find(n => n.id === modelData.id) || null
+                        }
+                        readonly property string refusal: network ? (network.visible ? "" : qsTr("« %1 » n'envoie rien pour l'instant : %2").arg(network.name).arg(network.label))
+                                                                  : root.cameraRefusal
+                        readonly property bool onAir: (Live.cameraBase.cameraId || "") === modelData.id
+                        readonly property bool prepared: !onAir && (root.preview.baseSource || {}).cameraId === modelData.id
+                        readonly property bool usable: Live.serviceOpen && (network ? network.visible : Sources.cameraPermission === "granted")
+
+                        objectName: "regieCamera-" + index
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: root.minSource
+                        implicitWidth: root.minSource
+                        implicitHeight: cameraColumn.implicitHeight + 12
                         radius: Theme.radius
                         color: Theme.panelAlt
-                        border.width: 1
-                        border.color: Theme.border
+                        border.width: onAir || prepared ? 2 : 1
+                        border.color: onAir ? Theme.live : (prepared ? Theme.preview : Theme.border)
                         ColumnLayout {
+                            id: cameraColumn
                             anchors.fill: parent
                             anchors.margins: 6
                             spacing: 4
-                            FullText {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: Broadcast.phones.length > 0 ? qsTr("Lyne Broadcast : %n téléphone(s)", "", Broadcast.phones.length)
-                                                                  : qsTr("Lyne Broadcast (appli Lyne)")
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSmall
-                                font.weight: Font.DemiBold
-                            }
-                            LButton {
-                                objectName: "addLynePhone"
-                                Layout.fillWidth: true
-                                text: Broadcast.phones.length > 0 ? qsTr("Téléphones Lyne…") : qsTr("Appairer par QR…")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                hint: qsTr("Un téléphone avec l'application Lyne Broadcast s'appaire en scannant un QR : tally et état ici")
-                                onClicked: {
-                                    lyneLabel.text = qsTr("Caméra %1").arg(Broadcast.phones.length + 1)
-                                    lynePopup.open()
-                                }
-                            }
-                        }
-                    }
-
-                    Repeater {
-                        model: root.cameras
-                        Rectangle {
-                            id: cameraCard
-                            required property var modelData
-                            required property int index
-                            // Un téléphone (SRT) : son état de réception ; une caméra : l'autorisation de macOS.
-                            readonly property var network: {
-                                Sources.revision
-                                if (modelData.network !== true)
-                                    return null
-                                if (modelData.kind === "broadcast")   // téléphone Lyne Broadcast, relu à la passerelle
-                                    return Object.assign({ name: modelData.name }, Sources.stateOf(modelData.source))
-                                return Sources.networkSources.find(n => n.id === modelData.id) || null
-                            }
-                            readonly property string refusal: network ? (network.visible ? "" : qsTr("« %1 » n'envoie rien pour l'instant : %2").arg(network.name).arg(network.label))
-                                                                      : root.cameraRefusal
-                            readonly property bool onAir: (Live.cameraBase.cameraId || "") === modelData.id
-                            readonly property bool prepared: !onAir && (root.preview.baseSource || {}).cameraId === modelData.id
-                            readonly property bool usable: Live.serviceOpen && (network ? network.visible : Sources.cameraPermission === "granted")
-
-                            objectName: "regieCamera-" + index
-                            width: 200
-                            height: parent.height
-                            radius: Theme.radius
-                            color: Theme.panelAlt
-                            border.width: onAir || prepared ? 2 : 1
-                            border.color: onAir ? Theme.live : (prepared ? Theme.preview : Theme.border)
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 6
                                 spacing: 4
-                                RowLayout {
+                                Text {
                                     Layout.fillWidth: true
-                                    spacing: 4
-                                    FullText {
-                                        Layout.fillWidth: true
-                                        text: cameraCard.modelData.name
-                                        color: Theme.text
-                                        font.pixelSize: Theme.fontSmall
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Text {
-                                        text: cameraCard.onAir ? qsTr("PROGRAMME") : (cameraCard.prepared ? qsTr("PREVIEW")
-                                              : (cameraCard.network ? root.networkChip(cameraCard.network.state) : qsTr("CAMÉRA")))
-                                        color: cameraCard.onAir ? Theme.live : (cameraCard.prepared ? Theme.preview
-                                               : (cameraCard.network && cameraCard.network.state === "live" ? Theme.ok : Theme.textDim))
-                                        font.pixelSize: Theme.fontSmall
-                                        font.weight: Font.DemiBold
+                                    Layout.alignment: Qt.AlignTop
+                                    wrapMode: Text.WordWrap
+                                    text: cameraCard.modelData.name
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontSmall
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.alignment: Qt.AlignTop
+                                    text: cameraCard.onAir ? qsTr("PROGRAMME") : (cameraCard.prepared ? qsTr("PREVIEW")
+                                          : (cameraCard.network ? root.networkChip(cameraCard.network.state) : qsTr("CAMÉRA")))
+                                    color: cameraCard.onAir ? Theme.live : (cameraCard.prepared ? Theme.preview
+                                           : (cameraCard.network && cameraCard.network.state === "live" ? Theme.ok : Theme.textDim))
+                                    font.pixelSize: Theme.fontSmall
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                            Item { Layout.fillHeight: true }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                LButton {
+                                    objectName: "regieCameraPreview-" + cameraCard.index
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("Aperçu")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    accent: Theme.preview
+                                    enabled: cameraCard.usable
+                                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
+                                    hint: qsTr("La caméra se prépare en base dans PREVIEW (l'antenne ne bouge pas)")
+                                    onClicked: Live.sendToPreview({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
+                                }
+                                LButton {
+                                    objectName: "regieCameraLive-" + cameraCard.index
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("Direct")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    accent: Theme.live
+                                    enabled: cameraCard.usable
+                                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
+                                    hint: qsTr("La caméra passe en base à l'antenne tout de suite : elle remplace la diapositive, ce qui passe par-dessus reste")
+                                    onClicked: Live.sendDirectToLive({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
+                                }
+                                LButton {
+                                    objectName: "regieCameraPip-" + cameraCard.index
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("PiP")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    active: (root.pipShown.cameraId || "") === cameraCard.modelData.id
+                                    enabled: cameraCard.usable
+                                    disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
+                                    hint: RegieView.regieClickLive
+                                          ? qsTr("La caméra s'incruste à l'antenne tout de suite, par-dessus la base et sous le texte")
+                                          : qsTr("La caméra se prépare en incrustation dans PREVIEW, par-dessus la base et sous le texte")
+                                    onClicked: root.send({ track: "overlay", kind: "pip", on: true,
+                                                           params: { source: { kind: "camera", deviceId: cameraCard.modelData.id }, rect: root.pipRect } })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Le déroulé : un carrousel ; ◀ et ▶ le font défiler (la molette et le glisser aussi).
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                LButton {
+                    objectName: "regieTrack1Back"
+                    Layout.fillHeight: true
+                    text: "◀"
+                    font.pixelSize: Theme.fontSmall
+                    enabled: !items.atXBeginning
+                    disabledReason: qsTr("Début du déroulé")
+                    hint: qsTr("Faire défiler le déroulé vers la gauche")
+                    onClicked: root.scrollTrack(items, -1)
+                }
+                ListView {
+                    id: items
+                    objectName: "regieTrack1"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 84
+                    orientation: ListView.Horizontal
+                    spacing: 6
+                    clip: true
+                    model: Live.rundown
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Rectangle {
+                        id: itemCard
+                        required property int index
+                        required property string title
+                        required property string kind
+                        required property string kindLabel
+                        required property int slideCount
+                        required property bool live
+                        required property bool next
+                        required property bool selected
+                        readonly property bool section: kind === "section"
+
+                        objectName: "regieItem-" + index
+                        // À la largeur de son titre (entre root.minCard et 280) ; au-delà, le titre passe sur plusieurs lignes.
+                        width: Math.min(280, Math.max(section ? 120 : root.minCard, sectionMetrics.width + (live || next ? 90 : 24)))
+                        height: items.height
+                        radius: Theme.radius
+                        color: selected ? Qt.rgba(0.24, 0.55, 0.99, 0.16) : Theme.panelAlt
+                        border.width: live || next ? 2 : 1
+                        border.color: live ? Theme.live : (next ? Theme.preview : (selected ? Theme.selection : Theme.border))
+
+                        TextMetrics {
+                            id: sectionMetrics
+                            text: itemCard.section ? itemCard.title.toUpperCase() : itemCard.title
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: Live.selectItem(itemCard.index)
+                        }
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                FullText {
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignTop
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 3
+                                    text: itemCard.section ? itemCard.title.toUpperCase() : itemCard.title
+                                    color: itemCard.section ? Theme.textDim : Theme.text
+                                    font.pixelSize: Theme.fontSmall
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.alignment: Qt.AlignTop
+                                    visible: !itemCard.section && (itemCard.live || itemCard.next)
+                                    text: itemCard.live ? qsTr("PROGRAMME") : qsTr("PREVIEW")
+                                    color: itemCard.live ? Theme.live : Theme.preview
+                                    font.pixelSize: Theme.fontSmall
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                            FullText {
+                                Layout.fillWidth: true
+                                visible: itemCard.section
+                                text: qsTr("Section")
+                                color: Theme.textDim
+                                font.pixelSize: Theme.fontSmall
+                            }
+                            Item { Layout.fillHeight: true }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: !itemCard.section
+                                spacing: 4
+                                LButton {
+                                    objectName: "regieItemPreview-" + itemCard.index
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("Aperçu")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    accent: Theme.preview
+                                    enabled: itemCard.slideCount > 0
+                                    disabledReason: qsTr("Cet élément n'a pas de diapositive")
+                                    hint: qsTr("%1 · %n diapo(s). Sa première diapositive se prépare dans PREVIEW (l'antenne ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
+                                    onClicked: {
+                                        Live.selectItem(itemCard.index)
+                                        Live.sendToPreview({ track: "base", item: itemCard.index, slide: 0 })
                                     }
                                 }
-                                RowLayout {
+                                LButton {
+                                    objectName: "regieItemLive-" + itemCard.index
                                     Layout.fillWidth: true
-                                    spacing: 4
-                                    LButton {
-                                        objectName: "regieCameraPreview-" + cameraCard.index
-                                        Layout.fillWidth: true
-                                        text: qsTr("Aperçu")
-                                        implicitHeight: 24
-                                        font.pixelSize: Theme.fontSmall
-                                        accent: Theme.preview
-                                        enabled: cameraCard.usable
-                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
-                                        hint: qsTr("La caméra se prépare en base dans PREVIEW (l'antenne ne bouge pas)")
-                                        onClicked: Live.sendToPreview({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
-                                    }
-                                    LButton {
-                                        objectName: "regieCameraLive-" + cameraCard.index
-                                        Layout.fillWidth: true
-                                        text: qsTr("Direct")
-                                        implicitHeight: 24
-                                        font.pixelSize: Theme.fontSmall
-                                        accent: Theme.live
-                                        enabled: cameraCard.usable
-                                        disabledReason: !Live.serviceOpen ? qsTr("Ouvrez ou créez d'abord un service") : cameraCard.refusal
-                                        hint: qsTr("La caméra passe en base à l'antenne tout de suite : elle remplace la diapositive, ce qui passe par-dessus reste")
-                                        onClicked: Live.sendDirectToLive({ track: "base", kind: "camera", deviceId: cameraCard.modelData.id })
+                                    Layout.minimumWidth: implicitWidth
+                                    text: qsTr("Direct")
+                                    implicitHeight: 24
+                                    font.pixelSize: Theme.fontSmall
+                                    accent: Theme.live
+                                    enabled: itemCard.slideCount > 0
+                                    disabledReason: qsTr("Cet élément n'a pas de diapositive")
+                                    hint: qsTr("%1 · %n diapo(s). Sa première diapositive passe à l'antenne tout de suite (PREVIEW ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
+                                    onClicked: {
+                                        Live.selectItem(itemCard.index)
+                                        Live.sendDirectToLive({ track: "base", item: itemCard.index, slide: 0 })
                                     }
                                 }
                             }
                         }
                     }
                 }
-
-                delegate: Rectangle {
-                    id: itemCard
-                    required property int index
-                    required property string title
-                    required property string kind
-                    required property string kindLabel
-                    required property int slideCount
-                    required property bool live
-                    required property bool next
-                    required property bool selected
-                    readonly property bool section: kind === "section"
-
-                    objectName: "regieItem-" + index
-                    width: section ? Math.min(240, sectionMetrics.width + 24) : 200
-                    height: items.height
-                    radius: Theme.radius
-                    color: selected ? Qt.rgba(0.24, 0.55, 0.99, 0.16) : Theme.panelAlt
-                    border.width: live || next ? 2 : 1
-                    border.color: live ? Theme.live : (next ? Theme.preview : (selected ? Theme.selection : Theme.border))
-
-                    TextMetrics {
-                        id: sectionMetrics
-                        text: itemCard.title.toUpperCase()
-                        font.pixelSize: Theme.fontSmall
-                        font.weight: Font.DemiBold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Live.selectItem(itemCard.index)
-                    }
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        spacing: 4
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 4
-                            FullText {
-                                Layout.fillWidth: true
-                                text: itemCard.section ? itemCard.title.toUpperCase() : itemCard.title
-                                color: itemCard.section ? Theme.textDim : Theme.text
-                                font.pixelSize: Theme.fontSmall
-                                font.weight: Font.DemiBold
-                            }
-                            Text {
-                                visible: !itemCard.section && (itemCard.live || itemCard.next)
-                                text: itemCard.live ? qsTr("PROGRAMME") : qsTr("PREVIEW")
-                                color: itemCard.live ? Theme.live : Theme.preview
-                                font.pixelSize: Theme.fontSmall
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                        FullText {
-                            Layout.fillWidth: true
-                            visible: itemCard.section
-                            text: qsTr("Section")
-                            color: Theme.textDim
-                            font.pixelSize: Theme.fontSmall
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: !itemCard.section
-                            spacing: 4
-                            LButton {
-                                objectName: "regieItemPreview-" + itemCard.index
-                                Layout.fillWidth: true
-                                text: qsTr("Aperçu")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                accent: Theme.preview
-                                enabled: itemCard.slideCount > 0
-                                disabledReason: qsTr("Cet élément n'a pas de diapositive")
-                                hint: qsTr("%1 · %n diapo(s). Sa première diapositive se prépare dans PREVIEW (l'antenne ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
-                                onClicked: {
-                                    Live.selectItem(itemCard.index)
-                                    Live.sendToPreview({ track: "base", item: itemCard.index, slide: 0 })
-                                }
-                            }
-                            LButton {
-                                objectName: "regieItemLive-" + itemCard.index
-                                Layout.fillWidth: true
-                                text: qsTr("Direct")
-                                implicitHeight: 24
-                                font.pixelSize: Theme.fontSmall
-                                accent: Theme.live
-                                enabled: itemCard.slideCount > 0
-                                disabledReason: qsTr("Cet élément n'a pas de diapositive")
-                                hint: qsTr("%1 · %n diapo(s). Sa première diapositive passe à l'antenne tout de suite (PREVIEW ne bouge pas)", "", itemCard.slideCount).arg(itemCard.kindLabel)
-                                onClicked: {
-                                    Live.selectItem(itemCard.index)
-                                    Live.sendDirectToLive({ track: "base", item: itemCard.index, slide: 0 })
-                                }
-                            }
-                        }
-                    }
+                LButton {
+                    objectName: "regieTrack1Next"
+                    Layout.fillHeight: true
+                    text: "▶"
+                    font.pixelSize: Theme.fontSmall
+                    enabled: !items.atXEnd
+                    disabledReason: qsTr("Fin du déroulé")
+                    hint: qsTr("Faire défiler le déroulé vers la droite")
+                    onClicked: root.scrollTrack(items, 1)
                 }
             }
 
