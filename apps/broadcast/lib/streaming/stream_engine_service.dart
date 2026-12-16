@@ -48,6 +48,7 @@ class StreamEngineService extends ChangeNotifier {
     engine.status.addListener(notifyListeners);
     engine.message.addListener(notifyListeners);
     _subscriptions
+      ..add(engine.diagnostics.listen(_regie.sendLog))
       ..add(engine.telemetry.listen((t) {
         telemetry = Telemetry(
           bitrateKbps: t.bitrateKbps,

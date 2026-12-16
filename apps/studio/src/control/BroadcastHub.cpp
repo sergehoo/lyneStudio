@@ -13,6 +13,7 @@
 #include <QNetworkInterface>
 #include <QProcess>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUrlQuery>
@@ -390,6 +391,21 @@ void BroadcastHub::onMessage(QWebSocket *socket, const QString &text)
         if (Phone *known = phone(phoneId)) {
             known->telemetry = message;
             emit phonesChanged();
+        }
+    } else if (type == QLatin1String("log")) {
+        // Le diagnostic du téléphone (étapes, erreurs, plantage précédent) au journal de la régie : 30 par minute au
+        // plus, 300 caractères, sur une ligne — un téléphone défaillant ne noie pas le journal.
+        if (Phone *known = phone(phoneId)) {
+            const qint64 minute = now().toSecsSinceEpoch() / 60;
+            QPair<qint64, int> &budget = m_logBudget[phoneId];
+            if (budget.first != minute)
+                budget = { minute, 0 };
+            if (++budget.second <= 30) {
+                QString text = message.value(QStringLiteral("message")).toString().left(300);
+                text.replace(QRegularExpression(QStringLiteral("[\\r\\n\\t]+")), QStringLiteral(" "));
+                logInfo(kCategory, tr("%1 : %2").arg(known->name, text));
+                emit phoneLogged(known->name, text);
+            }
         }
     }
 }

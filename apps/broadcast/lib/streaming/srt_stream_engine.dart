@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -24,6 +26,7 @@ class SrtStreamEngine implements StreamEngine, CameraControls {
   final _status = ValueNotifier(StreamStatus.idle);
   final _message = ValueNotifier<String?>(null);
   final _telemetry = StreamController<Telemetry>.broadcast();
+  final _diagnostics = StreamController<String>.broadcast();
   final _reconnect = ReconnectPolicy();
   Timer? _beat;
   Timer? _retry;
@@ -43,10 +46,39 @@ class SrtStreamEngine implements StreamEngine, CameraControls {
   CameraControls get camera => this;
 
   @override
-  Widget buildPreview() => const AndroidView(viewType: 'app.lyne.broadcast/srt-preview', creationParamsCodec: StandardMessageCodec());
+  Stream<String> get diagnostics => _diagnostics.stream;
+
+  // Composition hybride : la vue de la caméra (une SurfaceView) s'affiche telle quelle ; le mode par défaut de Flutter
+  // la gère mal (essai réel : écran figé sur la caméra).
+  @override
+  Widget buildPreview() => PlatformViewLink(
+        viewType: _previewType,
+        surfaceFactory: (context, controller) => AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+        ),
+        onCreatePlatformView: (params) => PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: _previewType,
+          layoutDirection: TextDirection.ltr,
+          creationParamsCodec: const StandardMessageCodec(),
+          onFocus: () => params.onFocusChanged(true),
+        )
+          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+          ..create(),
+      );
+
+  static const _previewType = 'app.lyne.broadcast/srt-preview';
 
   @override
   Future<void> prepare() async {
+    try {
+      final crash = await _channel.invokeMethod<String>('lastCrash');
+      if (crash != null) _diagnostics.add('plantage précédent : $crash');
+    } on PlatformException {
+      // rien de gardé
+    }
     final allowed = await _channel.invokeMethod<bool>('permissions') ?? false;
     if (!allowed) {
       _fail('Autorisez la caméra et le micro pour Lyne Broadcast (Réglages du téléphone).');
@@ -113,6 +145,7 @@ class SrtStreamEngine implements StreamEngine, CameraControls {
       // rien à libérer
     }
     await _telemetry.close();
+    await _diagnostics.close();
   }
 
   // Une coupure (Wi-Fi perdu, régie fermée) : on reprend seul, avec des attentes croissantes.
@@ -146,16 +179,39 @@ class SrtStreamEngine implements StreamEngine, CameraControls {
       case 'streaming':
         if (event['on'] == false && _wantLive && _status.value == StreamStatus.live) _scheduleRetry('Liaison SRT coupée : reprise…');
       case 'error':
+        if (!_diagnostics.isClosed) _diagnostics.add('erreur : ${event['message']}');
         if (_wantLive) _scheduleRetry('Liaison SRT : ${event['message']}');
+      case 'log':
+        if (!_diagnostics.isClosed) _diagnostics.add('${event['message']}');
     }
   }
 
-  // Le débit est fixe (réglé par la régie) : la télémétrie le donne, avec la cadence demandée.
+  // Mesures réelles du lien SRT chaque seconde : débit envoyé, pertes (paquets perdus sur envoyés) ; le temps aller-retour
+  // et le débit du codeur (que le régulateur peut baisser) vont au journal de la régie toutes les 10 s.
+  int _beats = 0;
   void _startBeat() {
     _beat?.cancel();
-    _beat = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_status.value == StreamStatus.live && !_telemetry.isClosed) {
-        _telemetry.add(Telemetry(bitrateKbps: _profile.bitrateKbps.toDouble(), fps: _profile.fps.toDouble()));
+    _beat = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (_status.value != StreamStatus.live || _telemetry.isClosed) return;
+      Map<dynamic, dynamic>? stats;
+      try {
+        stats = await _channel.invokeMapMethod<dynamic, dynamic>('stats');
+      } on PlatformException {
+        stats = null;
+      }
+      if (_telemetry.isClosed) return;
+      final sent = (stats?['sent'] as num?)?.toDouble() ?? 0;
+      final lost = (stats?['lost'] as num?)?.toDouble() ?? 0;
+      final mbps = (stats?['sendMbps'] as num?)?.toDouble();
+      _telemetry.add(Telemetry(
+        bitrateKbps: mbps != null ? mbps * 1000 : _profile.bitrateKbps.toDouble(),
+        fps: _profile.fps.toDouble(),
+        packetLossPercent: sent > 0 ? lost / sent * 100 : 0,
+      ));
+      if (++_beats % 10 == 0 && stats != null && !_diagnostics.isClosed) {
+        _diagnostics.add('lien : ${mbps?.toStringAsFixed(1)} Mbit/s envoyés, codeur ${stats['encoderKbps']} kbit/s, '
+            'aller-retour ${(stats['rttMs'] as num?)?.toStringAsFixed(0)} ms, bande passante ${(stats['bandwidthMbps'] as num?)?.toStringAsFixed(1)} Mbit/s, '
+            'perdus ${stats['lost']}, renvoyés ${stats['retransmitted']}, abandonnés ${stats['dropped']}');
       }
     });
   }

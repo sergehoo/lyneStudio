@@ -44,6 +44,10 @@ class RegieLink {
       _policy.reset();
       _connected.add(true);
       socket.add(jsonEncode({'type': 'hello', 'phone_id': grant.phoneId, 'control_token': grant.controlToken, 'app_version': '0.1.0'}));
+      for (final pending in _pendingLogs) {
+        socket.add(jsonEncode({'type': 'log', 'message': pending}));
+      }
+      _pendingLogs.clear();
       socket.listen(_onMessage, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
     } on Object {
       _onClosed();
@@ -81,6 +85,18 @@ class RegieLink {
     if (!_running) return;
     _retry?.cancel();
     _retry = Timer(_policy.next(), _connect);
+  }
+
+  /// Une étape ou une erreur du téléphone, pour le journal de la régie ; gardée (20 au plus) tant que la liaison manque.
+  final _pendingLogs = <String>[];
+  void sendLog(String message) {
+    final text = message.length > 300 ? message.substring(0, 300) : message;
+    final socket = _socket;
+    if (socket == null) {
+      if (_pendingLogs.length < 20) _pendingLogs.add(text);
+      return;
+    }
+    socket.add(jsonEncode({'type': 'log', 'message': text}));
   }
 
   void sendTelemetry(Telemetry telemetry, StreamStatus status) {

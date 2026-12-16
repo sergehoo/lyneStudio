@@ -16,6 +16,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/opt.h>
 #include <libavutil/hwcontext.h>
 }
 #endif
@@ -23,6 +24,8 @@ extern "C" {
 namespace lyne {
 
 namespace {
+constexpr qint64 kFirstDataMs = 3000;     // après la connexion, attente des premières données
+constexpr qint64 kSilenceProbeMs = 300;   // ensuite, attente d'une lecture : un silence se voit vite
 
 constexpr qint64 kSilenceReopenMs = 6000;   // silence au-delà duquel l'écoute est rouverte
 
@@ -239,7 +242,10 @@ void SrtReceiver::run()
         } else {
             av_dict_set_int(&options, "listen_timeout", 1000000, 0);
         }
-        av_dict_set_int(&options, "timeout", 300000, 0);
+        // Premières images : jusqu'à 3 s. Un téléphone se connecte avant que son codeur ait produit une image (essai réel :
+        // Lyne Broadcast sur Samsung) ; avec 0,3 s, Lyne le prenait pour « personne » et coupait la liaison. Ensuite, 0,3 s
+        // (voir plus bas) : un téléphone qui se tait se voit vite.
+        av_dict_set_int(&options, "timeout", kFirstDataMs * 1000, 0);
         if (!m_settings.passphrase.isEmpty()) {
             av_dict_set(&options, "passphrase", m_settings.passphrase.toUtf8().constData(), 0);
             av_dict_set(&options, "pbkeylen", "16", 0);
@@ -274,6 +280,9 @@ void SrtReceiver::run()
         const AVCodec *decoder = nullptr;
         if (avformat_find_stream_info(format, nullptr) >= 0)
             stream = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
+        // Le flux est là : attente courte désormais, pour voir vite un téléphone qui se tait.
+        if (format->pb && av_opt_set_int(format->pb, "rw_timeout", kSilenceProbeMs * 1000, AV_OPT_SEARCH_CHILDREN) < 0)
+            qWarning("SRT : attente de lecture non réglable, un téléphone muet sera vu plus tard.");
         if (stream >= 0 && decoder) {
             codec = avcodec_alloc_context3(decoder);
             avcodec_parameters_to_context(codec, format->streams[stream]->codecpar);

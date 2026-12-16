@@ -32,6 +32,7 @@ abstract class StreamEngine {
   ValueListenable<String?> get message; // la raison, en clair (erreur, reconnexion)
   Widget buildPreview(); // l'image de la caméra, pour l'aperçu plein écran
   Stream<Telemetry> get telemetry; // une mesure par seconde pendant la diffusion
+  Stream<String> get diagnostics; // étapes et erreurs du moteur, envoyées au journal de la régie
   CameraControls get camera;
 
   Future<void> prepare(); // ouvre caméra et micro (demande l'autorisation au système)

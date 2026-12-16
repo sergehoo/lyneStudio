@@ -97,7 +97,8 @@ signals:
     void stateChanged();
     void inviteChanged();
     void phonesChanged();
-    void pairingsChanged();   // un téléphone appairé ou retiré (la passerelle se met à jour)
+    void pairingsChanged();
+    void phoneLogged(const QString &phoneName, const QString &text);   // une étape ou une erreur envoyée par un téléphone   // un téléphone appairé ou retiré (la passerelle se met à jour)
 
 private:
     bool ensureIdentity();
@@ -132,6 +133,7 @@ private:
     QDateTime m_inviteExpires;
     QTimer m_inviteTick;
     QList<Phone> m_phones;
+    QHash<QString, QPair<qint64, int>> m_logBudget;   // par téléphone : minute en cours, messages reçus
     QHash<QWebSocket *, QString> m_sockets;          // socket → téléphone (vide tant qu'il ne s'est pas présenté)
     QHash<QString, QString> m_tallySent;            // téléphone → dernier état envoyé
     std::function<QString(const QString &)> m_tallySource;

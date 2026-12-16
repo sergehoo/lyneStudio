@@ -61,6 +61,7 @@ Appairage et contrôle passent par la même connexion. Messages JSON :
 | téléphone → régie | `{"type":"telemetry","state":"live","bitrate_kbps":4210,"fps":29.8,"packet_loss":0.4,"audio_db":-18.5,"battery":81,"charging":false,"thermal":"nominal"}` chaque seconde |
 | régie → téléphone | `{"type":"tally","state":"program"}` (à l'antenne), `"preview"`, `"off"` : seulement quand il change |
 | régie → téléphone | `{"type":"command","action":"start"}` / `"stop"` |
+| téléphone → régie | `{"type":"log","message":"…"}` : étapes et erreurs du moteur (« caméra ouverte », « liaison SRT ouverte », mesures du lien toutes les 10 s, plantage précédent), écrites au journal de la régie — 300 caractères, une ligne, 30 par minute au plus ; gardées (20) tant que la liaison manque |
 
 Téléphone qui annonce `"protocols": ["srt", …]` dans `pair` (Lyne Broadcast sur Android) : `"ingest": {"protocol": "srt", "srt_url": "srt://10.20.1.46:9100", "passphrase": "…", "latency_ms": 200}`, sans `ingest_auth` ; un port (9100 à 9199) et un mot de passe propres à ce téléphone, gardés avec la bibliothèque ; l'application refuse un mot de passe absent ou invalide. Les autres (iPhone) gardent le WHIP par la passerelle.
 `whip_url` vide : la passerelle n'est pas prête ; le téléphone le dit au lieu de diffuser. Le tally est l'état réel de la

@@ -13,7 +13,14 @@
 #include <QStandardPaths>
 #include <QUdpSocket>
 #include <QVideoSink>
+#include <QTemporaryDir>
+#include <QFile>
 #include <QtTest>
+
+extern "C" {
+#include <libavformat/avformat.h>
+#include <libavformat/avio.h>
+}
 
 using namespace lyne;
 
@@ -252,6 +259,61 @@ private slots:
         phone.waitForFinished(3000);
         pool.detach(source, &sink);
         pool.setBroadcastSources({});
+    }
+
+    // Un téléphone qui se connecte avant que son codeur ait produit une image (Lyne Broadcast sur Android, essai réel du
+    // 16 décembre 2026) : la liaison tient, les images arrivent quand elles viennent. L'envoyeur est un appelant SRT
+    // (FFmpeg) qui se relie tout de suite, se tait 1,5 s, puis envoie — srt-live-transmit, lui, attend d'avoir des données.
+    void aPhoneThatConnectsBeforeItsFirstImageIsKept()
+    {
+        QTemporaryDir work;
+        const QString clip = work.filePath(QStringLiteral("mire.ts"));
+        QProcess make;
+        make.start(m_ffmpeg, { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "4",
+                               "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "15", "-pix_fmt", "yuv420p",
+                               "-f", "mpegts", clip });
+        QVERIFY(make.waitForFinished(30000) && make.exitCode() == 0);
+        QFile ts(clip);
+        QVERIFY(ts.open(QIODevice::ReadOnly));
+        const QByteArray data = ts.readAll();
+
+        const int port = freePort();
+        QVideoSink sink;
+        int frames = 0;
+        connect(&sink, &QVideoSink::videoFrameChanged, this, [&] { ++frames; });
+        SrtReceiver receiver({ port, 200, kPassphrase }, &sink);
+        receiver.start();
+        QTRY_COMPARE_WITH_TIMEOUT(receiver.stateName(), QString("waiting"), 3000);
+
+        AVIOContext *phone = nullptr;
+        AVDictionary *options = nullptr;
+        av_dict_set(&options, "passphrase", kPassphrase.toUtf8().constData(), 0);
+        av_dict_set(&options, "pbkeylen", "16", 0);
+        av_dict_set_int(&options, "latency", 200000, 0);
+        const QByteArray url = QStringLiteral("srt://127.0.0.1:%1?mode=caller").arg(port).toUtf8();
+        bool connected = false;
+        for (int attempt = 0; attempt < 20 && !connected; ++attempt) {   // l'écoute de Lyne se rouvre chaque seconde
+            AVDictionary *copy = nullptr;
+            av_dict_copy(&copy, options, 0);
+            connected = avio_open2(&phone, url.constData(), AVIO_FLAG_WRITE, nullptr, &copy) >= 0;
+            av_dict_free(&copy);
+            if (!connected)
+                QTest::qWait(150);
+        }
+        av_dict_free(&options);
+        QVERIFY(connected);
+        QTest::qWait(1500);   // relié, mais pas encore d'image
+        bool broken = false;
+        for (qsizetype offset = 0; offset < data.size() && !broken; offset += 1316) {
+            avio_write(phone, reinterpret_cast<const unsigned char *>(data.constData() + offset), int(qMin<qsizetype>(1316, data.size() - offset)));
+            avio_flush(phone);
+            broken = phone->error < 0;
+            QTest::qWait(8);
+        }
+        QVERIFY2(!broken, "la liaison a été coupée par la régie");
+        QVERIFY2(QTest::qWaitFor([&] { return frames > 30; }, 8000), qPrintable(receiver.stateLabel()));
+        avio_closep(&phone);
+        receiver.stop();
     }
 };
 

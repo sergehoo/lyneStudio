@@ -55,6 +55,9 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
   @override
   @override
   Widget buildPreview() => _WebRtcPreview(_preview);
+
+  @override
+  Stream<String> get diagnostics => const Stream.empty();
   @override
   Stream<Telemetry> get telemetry => _telemetry.stream;
   @override

@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        CrashLog.install(applicationContext)
         // Diffusion SRT native (caméra, codeur matériel, envoi chiffré vers la régie) : voir SrtCamera.
         srt = SrtCamera(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry)
         // État thermique du système, lu par l'écran de diffusion (Android 10 et plus ; sinon « inconnu »).

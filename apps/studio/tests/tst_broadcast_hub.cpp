@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QUrlQuery>
 #include <QWebSocket>
+#include <QSignalSpy>
 #include <QtTest>
 
 using namespace lyne;
@@ -216,6 +217,29 @@ private slots:
         for (const BroadcastHub::Phone &phone : again.pairedPhones())
             kept = kept || (phone.transport == "srt" && phone.srtPort == 9100 && phone.srtPassphrase == ingest.value("passphrase").toString());
         QVERIFY(kept);
+    }
+
+    // Le diagnostic d'un téléphone appairé arrive au journal de la régie : sur une ligne, 300 caractères, 30 par minute.
+    void aPhonesDiagnosticsReachTheJournalWithinLimits()
+    {
+        BroadcastHub hub(&m_library);
+        QVERIFY2(hub.start(0, true), qPrintable(hub.errorText()));
+        const QString token = QUrlQuery(QUrl(hub.createInvite(QStringLiteral("Diag")).value("link").toString()).query()).queryItemValue("t");
+        Phone phone;
+        QVERIFY(phone.open(hub.port()));
+        phone.send(pairMessage(token));
+        QVERIFY(!phone.next("paired").isEmpty());
+        QSignalSpy logged(&hub, &BroadcastHub::phoneLogged);
+        phone.send({ { "type", "log" }, { "message", QString("aperçu impossible :\nsurface absente ") + QString(400, QChar('x')) } });
+        QTRY_COMPARE(logged.size(), 1);
+        QCOMPARE(logged.first().at(0).toString(), QString("Diag"));
+        const QString text = logged.first().at(1).toString();
+        QVERIFY(!text.contains('\n') && text.size() == 300 && text.startsWith("aperçu impossible : surface absente"));
+        for (int i = 0; i < 40; ++i)
+            phone.send({ { "type", "log" }, { "message", QString("étape %1").arg(i) } });
+        QTest::qWait(800);
+        QCOMPARE(logged.size(), 30);   // le reste de la minute est ignoré
+        hub.stop();
     }
 };
 
