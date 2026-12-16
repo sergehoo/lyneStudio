@@ -8,6 +8,7 @@ import '../data/regie_link.dart';
 import '../data/thermal.dart';
 import '../domain/broadcast_state.dart';
 import '../domain/lyne_config.dart';
+import 'srt_stream_engine.dart';
 import 'stream_engine.dart';
 import 'webrtc_stream_engine.dart';
 
@@ -21,7 +22,9 @@ class StreamEngineService extends ChangeNotifier {
         _thermal = thermal ?? ThermalProbe();
 
   /// Un seul moteur aujourd'hui : WebRTC publié en WHIP (réseau local et Internet). Un moteur SRT natif s'ajoutera ici.
-  static StreamEngine engineFor(LyneConfig config) => WebRtcStreamEngine(config);
+  /// SRT natif quand la régie le donne (Android, mode local) ; WebRTC/WHIP sinon.
+  static StreamEngine engineFor(LyneConfig config) =>
+      config.ingest is SrtIngest ? SrtStreamEngine(config) : WebRtcStreamEngine(config);
 
   final LyneConfig config;
   final StreamEngine engine;
@@ -64,7 +67,7 @@ class StreamEngineService extends ChangeNotifier {
       ..add(_regie.access.listen((welcome) {
         try {
           final refreshed = config.withAccess(welcome);
-          engine.updateAccess(refreshed.whipUrl, refreshed.grant.ingestAuth);
+          engine.updateAccess(refreshed);
         } on Object {
           // accès illisibles : on garde les précédents
         }

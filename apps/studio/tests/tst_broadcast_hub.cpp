@@ -181,6 +181,42 @@ private slots:
         removed.send({ { "type", "hello" }, { "phone_id", phoneId }, { "control_token", controlToken } });
         QVERIFY(removed.next("refused").value("reason").toString().contains("n'est plus appairé"));
     }
+
+    // Un téléphone qui sait envoyer en SRT (Lyne Broadcast sur Android) reçoit une adresse SRT directe, son port et son
+    // mot de passe (jamais en clair) ; le suivant un autre port ; tout est gardé d'une ouverture à l'autre.
+    void aSrtPhoneGetsItsOwnPortAndPassphrase()
+    {
+        BroadcastHub hub(&m_library);
+        QVERIFY2(hub.start(0, true), qPrintable(hub.errorText()));
+        const auto pairSrt = [&](const QString &label) {
+            const QString link = hub.createInvite(label).value("link").toString();
+            const QString token = QUrlQuery(QUrl(link).query()).queryItemValue("t");
+            auto *phone = new Phone;
+            phone->setParent(this);
+            if (!phone->open(hub.port()))
+                return QJsonObject {};
+            QJsonObject message = pairMessage(token);
+            message.insert("capabilities", QJsonObject { { "protocols", QJsonArray { "srt", "whip" } } });
+            phone->send(message);
+            return phone->next("paired");
+        };
+        const QJsonObject first = pairSrt(QStringLiteral("Samsung"));
+        const QJsonObject ingest = first.value("ingest").toObject();
+        QCOMPARE(ingest.value("protocol").toString(), QString("srt"));
+        QVERIFY2(ingest.value("srt_url").toString().endsWith(":9100"), qPrintable(ingest.value("srt_url").toString()));
+        QVERIFY(ingest.value("passphrase").toString().size() >= 10 && ingest.value("passphrase").toString().size() <= 79);
+        QCOMPARE(ingest.value("latency_ms").toInt(), BroadcastHub::kSrtLatencyMs);
+        QVERIFY(!first.contains("ingest_auth"));   // pas d'accès à la passerelle : il n'y passe pas
+        const QJsonObject second = pairSrt(QStringLiteral("Samsung 2"));
+        QVERIFY(second.value("ingest").toObject().value("srt_url").toString().endsWith(":9101"));
+        QVERIFY(second.value("ingest").toObject().value("passphrase") != ingest.value("passphrase"));
+        hub.stop();
+        BroadcastHub again(&m_library);
+        bool kept = false;
+        for (const BroadcastHub::Phone &phone : again.pairedPhones())
+            kept = kept || (phone.transport == "srt" && phone.srtPort == 9100 && phone.srtPassphrase == ingest.value("passphrase").toString());
+        QVERIFY(kept);
+    }
 };
 
 QTEST_GUILESS_MAIN(BroadcastHubTest)

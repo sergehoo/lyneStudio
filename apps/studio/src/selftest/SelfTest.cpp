@@ -46,6 +46,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QPointer>
 #include <QFile>
 #include <QFileInfo>
 #include <QUdpSocket>
@@ -1764,7 +1765,9 @@ void SelfTest::stepTicker()
     m_ctx.live->setTickerMessages(QStringLiteral("Bienvenue à toutes et à tous\nRepas partagé dimanche à midi dans la grande salle"));
     m_ctx.live->setTickerOption(QStringLiteral("speed"), 240);
     const bool shown = m_ctx.live->setTickerShown(true);
-    QQuickItem *layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("tickerLayer"));
+    // Pointeur gardé : la couche se charge à la demande et peut être recréée pendant l'essai (sinon, pointeur sur un
+    // objet détruit : plantage constaté le 16 décembre 2026) ; on la cherche de nouveau quand elle a disparu.
+    QPointer<QQuickItem> layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("tickerLayer"));
     pump(600);
 
     FrameClock clock;
@@ -1779,6 +1782,8 @@ void SelfTest::stepTicker()
     while (timer.elapsed() < 3200) {
         pump(40);
         const qint64 now = SceneClock::nowMs();
+        if (!layer)
+            layer = output->contentItem()->findChild<QQuickItem *>(QStringLiteral("tickerLayer"));
         for (const QVariant &piece : layer ? layer->property("pieces").toList() : QVariantList())
             samples.append({ now, piece.toMap().value(QStringLiteral("seq")).toInt(), piece.toMap().value(QStringLiteral("x")).toDouble() });
         if (timer.elapsed() > (changes + 1) * 800 && changes < 3) {

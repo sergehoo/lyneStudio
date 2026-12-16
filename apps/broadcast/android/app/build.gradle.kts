@@ -42,3 +42,11 @@ android {
 flutter {
     source = "../.."
 }
+
+// Diffusion SRT (mode local, comme Larix) : StreamPack 3.1.1 (Apache-2.0), compatible avec Kotlin 2.2 ; srtdroid embarque
+// libsrt (MPL-2.0).
+dependencies {
+    implementation("io.github.thibaultbee.streampack:streampack-core:3.1.1")
+    implementation("io.github.thibaultbee.streampack:streampack-ui:3.1.1")
+    implementation("io.github.thibaultbee.streampack:streampack-srt:3.1.1")
+}

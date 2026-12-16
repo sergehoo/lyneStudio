@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../data/config_store.dart';
 import '../domain/broadcast_state.dart';
 import '../domain/lyne_config.dart';
+import '../streaming/stream_engine.dart';
 import '../streaming/stream_engine_service.dart';
 import 'scan_screen.dart';
 import 'widgets/hud.dart';
@@ -24,14 +24,12 @@ class BroadcastScreen extends StatefulWidget {
 
 class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingObserver {
   late final StreamEngineService _service = StreamEngineService(widget.config);
-  final _renderer = RTCVideoRenderer();
-  bool _rendererReady = false;
   bool _locked = false;
   bool _torch = false;
   bool _torchAvailable = false;
   double _zoom = 1;
   double _zoomAtPinch = 1;
-  List<MediaDeviceInfo> _lenses = const [];
+  List<CameraLens> _lenses = const [];
   String? _openError;
 
   @override
@@ -41,13 +39,10 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
     SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _service.addListener(_refresh);
-    _service.engine.preview.addListener(_bindPreview);
     unawaited(_open());
   }
 
   Future<void> _open() async {
-    await _renderer.initialize();
-    _rendererReady = true;
     try {
       await _service.open();
       _lenses = await _service.engine.camera.lenses();
@@ -55,12 +50,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
     } on Object {
       _openError = _service.message ?? "Impossible d'ouvrir la caméra.";
     }
-    _bindPreview();
     _refresh();
-  }
-
-  void _bindPreview() {
-    if (_rendererReady) _renderer.srcObject = _service.engine.preview.value;
   }
 
   void _refresh() {
@@ -76,10 +66,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _service.engine.preview.removeListener(_bindPreview);
     _service.removeListener(_refresh);
-    _renderer.srcObject = null;
-    _renderer.dispose();
     unawaited(_service.dispose());
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -96,9 +83,9 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
 
   Future<void> _nextLens() async {
     if (_lenses.length < 2) return;
-    final current = _lenses.indexWhere((l) => l.deviceId == _service.engine.camera.currentLens);
+    final current = _lenses.indexWhere((l) => l.id == _service.engine.camera.currentLens);
     final next = _lenses[(current + 1) % _lenses.length];
-    await _service.engine.camera.selectLens(next.deviceId);
+    await _service.engine.camera.selectLens(next.id);
     _torchAvailable = await _service.engine.camera.hasTorch();
     _torch = false;
     _zoom = 1;
@@ -145,7 +132,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> with WidgetsBindingOb
                   _zoom = (_zoomAtPinch * d.scale).clamp(1.0, 10.0);
                   camera.setZoom(_zoom);
                 },
-                child: RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                child: _service.engine.buildPreview(),
               ),
             ),
             SafeArea(

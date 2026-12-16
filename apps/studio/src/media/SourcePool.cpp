@@ -1,5 +1,8 @@
 #include "media/SourcePool.h"
 
+#include "control/BroadcastGateway.h"
+#include "control/BroadcastHub.h"
+
 #include "data/Library.h"
 #include "media/SrtReceiver.h"
 
@@ -381,9 +384,15 @@ SourcePool::Source *SourcePool::open(const QString &key, const QUrl &url)
             const QUrl read(phone->readUrl);
             SrtReceiver::Settings settings;
             settings.port = read.port(8890);
-            settings.latencyMs = 120;
-            settings.host = read.host();
-            settings.streamId = QUrlQuery(read).queryItemValue(QStringLiteral("streamid"));
+            if (read.host() == QLatin1String("0.0.0.0")) {
+                // SRT direct : Lyne écoute, le téléphone appelle, sur le Wi-Fi (marge de retransmission comme Larix).
+                settings.latencyMs = BroadcastHub::kSrtLatencyMs;
+                settings.passphrase = phone->passphrase;
+            } else {
+                settings.latencyMs = BroadcastGateway::kReadLatencyMs;   // passerelle sur ce poste : pas de perte à rattraper
+                settings.host = read.host();
+                settings.streamId = QUrlQuery(read).queryItemValue(QStringLiteral("streamid"));
+            }
             source->receiver = new SrtReceiver(settings, source->master, this);
             connect(source->receiver, &SrtReceiver::stateChanged, this, [this] {
                 ++m_revision;

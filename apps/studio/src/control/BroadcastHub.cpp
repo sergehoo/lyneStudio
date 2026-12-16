@@ -317,6 +317,13 @@ void BroadcastHub::refreshTally()
 
 QJsonObject BroadcastHub::accessFor(const Phone &phone) const
 {
+    // SRT direct : la régie écoute ce téléphone sur son port, avec son mot de passe (image chiffrée, AES).
+    if (phone.transport == QLatin1String("srt") && phone.srtPort > 0) {
+        return { { QStringLiteral("ingest"), QJsonObject { { QStringLiteral("protocol"), QStringLiteral("srt") },
+                                                           { QStringLiteral("srt_url"), QStringLiteral("srt://%1:%2").arg(lanAddress()).arg(phone.srtPort) },
+                                                           { QStringLiteral("passphrase"), phone.srtPassphrase },
+                                                           { QStringLiteral("latency_ms"), kSrtLatencyMs } } } };
+    }
     QJsonObject ingest = m_ingest ? m_ingest(phone.id) : QJsonObject {};
     if (ingest.isEmpty())
         ingest = { { QStringLiteral("protocol"), QStringLiteral("whip") }, { QStringLiteral("whip_url"), QString() }, { QStringLiteral("ice_servers"), QJsonArray {} } };
@@ -404,6 +411,18 @@ void BroadcastHub::pair(QWebSocket *socket, const QJsonObject &message)
     phone.name = label;
     phone.publishUser = phone.id;
     phone.publishPass = randomToken(24);
+    // Un téléphone qui sait envoyer en SRT (Lyne Broadcast sur Android) : SRT direct, à débit fixe ; sinon WHIP.
+    if (message.value(QStringLiteral("capabilities")).toObject().value(QStringLiteral("protocols")).toArray().contains(QStringLiteral("srt"))) {
+        int port = kSrtFirstPort;
+        const auto taken = [this](int candidate) {
+            return std::any_of(m_phones.cbegin(), m_phones.cend(), [candidate](const Phone &other) { return other.srtPort == candidate; });
+        };
+        while (taken(port) && port < kSrtFirstPort + 99)
+            ++port;
+        phone.transport = QStringLiteral("srt");
+        phone.srtPort = port;
+        phone.srtPassphrase = randomToken(18);   // 24 caractères : dans les 10 à 79 que SRT accepte
+    }
     phone.device = message.value(QStringLiteral("device")).toObject();
     phone.pairedAt = now();
     const QString controlToken = randomToken(32);
@@ -459,6 +478,9 @@ void BroadcastHub::load()
         phone.tokenHash = json.value(QStringLiteral("tokenHash")).toString();
         phone.publishUser = json.value(QStringLiteral("publishUser")).toString();
         phone.publishPass = json.value(QStringLiteral("publishPass")).toString();
+        phone.transport = json.value(QStringLiteral("transport")).toString(QStringLiteral("whip"));
+        phone.srtPort = json.value(QStringLiteral("srtPort")).toInt();
+        phone.srtPassphrase = json.value(QStringLiteral("srtPassphrase")).toString();
         phone.device = json.value(QStringLiteral("device")).toObject();
         phone.pairedAt = QDateTime::fromString(json.value(QStringLiteral("pairedAt")).toString(), Qt::ISODate);
         if (!phone.id.isEmpty() && !phone.tokenHash.isEmpty())
@@ -475,6 +497,8 @@ void BroadcastHub::save() const
         list.append(QJsonObject { { QStringLiteral("id"), phone.id }, { QStringLiteral("name"), phone.name },
                                   { QStringLiteral("tokenHash"), phone.tokenHash }, { QStringLiteral("publishUser"), phone.publishUser },
                                   { QStringLiteral("publishPass"), phone.publishPass }, { QStringLiteral("device"), phone.device },
+                                  { QStringLiteral("transport"), phone.transport }, { QStringLiteral("srtPort"), phone.srtPort },
+                                  { QStringLiteral("srtPassphrase"), phone.srtPassphrase },
                                   { QStringLiteral("pairedAt"), phone.pairedAt.toString(Qt::ISODate) } });
     }
     m_library->setSettingObject(kPhonesKey, { { QStringLiteral("phones"), list } });

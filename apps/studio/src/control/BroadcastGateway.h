@@ -21,6 +21,9 @@ class BroadcastGateway : public QObject
     Q_PROPERTY(QString errorText READ errorText NOTIFY stateChanged)
 
 public:
+    // Marge SRT de la relecture par Lyne (même poste) ; voir theRegieDelayIsMeasured.
+    static constexpr int kReadLatencyMs = 40;
+
     struct Ports {
         int webrtc = 8889;
         int iceUdp = 8189;

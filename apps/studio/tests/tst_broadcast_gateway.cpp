@@ -6,11 +6,15 @@
 #include "media/SrtReceiver.h"
 
 #include <QProcess>
+#include <algorithm>
+#include <QImage>
+#include <QDateTime>
 #include <csignal>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QUdpSocket>
+#include <QVideoFrame>
 #include <QVideoSink>
 #include <QtTest>
 
@@ -52,7 +56,7 @@ private slots:
         const QByteArray yaml = gateway.configuration({ phone("ph_a1", "secret-a"), phone("ph_b2", "secret-b") });
         for (const char *off : { "rtsp: false", "rtmp: false", "hls: false", "moq: false", "api: false", "metrics: false", "pprof: false", "playback: false" })
             QVERIFY2(yaml.contains(off), off);
-        QVERIFY(yaml.contains("srtAddress: 127.0.0.1:8890"));                 // relecture en boucle locale seulement
+        QVERIFY(yaml.contains("srtAddress: 127.0.0.1:8890\nsrtMinLatency: 40ms"));                 // relecture en boucle locale seulement
         QVERIFY(yaml.contains("webrtcAddress: :8889"));
         QVERIFY(yaml.contains("webrtcEncryption: true\nwebrtcServerKey: \"/lib/key.pem\"\nwebrtcServerCert: \"/lib/cert.pem\""));
         QVERIFY(yaml.contains("- user: \"ph_a1\"\n    pass: \"secret-a\""));   // un accès par téléphone…
@@ -199,6 +203,83 @@ private slots:
         next.stop();
 
         QVERIFY(!real.isRunning());
+    }
+
+    // Retard mesuré de la partie régie : l'envoyeur écrit son heure (en millisecondes, 16 bits) dans chaque image, en
+    // 16 bandes noires ou blanches ; Lyne la relit sur chaque image reçue et la compare à la sienne. Comprend le codeur
+    // de l'envoyeur, WebRTC, la passerelle, SRT, le décodage et la file d'affichage ; pas la caméra ni le Wi-Fi du
+    // téléphone.
+    void theRegieDelayIsMeasured()
+    {
+        const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"), { QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin") });
+        BroadcastGateway probe { QString() };
+        if (!probe.isAvailable() || !SrtReceiver::available() || ffmpeg.isEmpty())
+            QSKIP("MediaMTX, la réception SRT ou la commande ffmpeg manquent.");
+        QTemporaryDir work;
+        const QString certificate = work.filePath(QStringLiteral("cert.pem"));
+        const QString privateKey = work.filePath(QStringLiteral("key.pem"));
+        QProcess openssl;
+        openssl.start(QStandardPaths::findExecutable(QStringLiteral("openssl"), { QStringLiteral("/usr/bin") }),
+                      { "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Lyne essai", "-keyout", privateKey, "-out", certificate });
+        QVERIFY(openssl.waitForFinished(30000) && openssl.exitCode() == 0);
+        BroadcastGateway gateway(work.path());
+        BroadcastGateway::Ports ports;
+        ports.webrtc = freeTcpPort();
+        ports.iceUdp = freeUdpPort();
+        ports.srt = freeUdpPort();
+        gateway.setPorts(ports);
+        gateway.setTls(certificate, privateKey);
+        QVERIFY(gateway.apply({ phone("ph_mesure", "acces-de-mesure-55aa") }));
+        QTest::qWait(800);
+
+        SrtReceiver::Settings settings;
+        settings.port = ports.srt;
+        settings.latencyMs = BroadcastGateway::kReadLatencyMs;   // comme la régie pour un téléphone Lyne Broadcast
+        settings.host = QStringLiteral("127.0.0.1");
+        settings.streamId = QStringLiteral("read:ph_mesure");
+        QVideoSink sink;
+        QList<qint64> delays;
+        connect(&sink, &QVideoSink::videoFrameChanged, this, [&](const QVideoFrame &frame) {
+            const QImage image = frame.toImage();
+            if (image.isNull())
+                return;
+            qint64 stamp = 0;
+            for (int bit = 0; bit < 16; ++bit) {
+                const int x = int((bit + 0.5) * image.width() / 16.0);
+                if (qGray(image.pixel(x, image.height() / 2)) > 128)
+                    stamp |= qint64(1) << bit;
+            }
+            const qint64 now = QDateTime::currentMSecsSinceEpoch() % 65536;
+            delays << (now - stamp + 65536) % 65536;
+        });
+        SrtReceiver receiver(settings, &sink);
+        receiver.start();
+
+        QStringList bars;
+        for (int bit = 0; bit < 16; ++bit)
+            bars << QStringLiteral("drawbox=x=%1:y=0:w=40:h=360:color=white:t=fill:enable='gte(mod(floor(t*1000),%2),%3)'")
+                        .arg(bit * 40).arg(qint64(2) << bit).arg(qint64(1) << bit);
+        const QString filter = QStringLiteral("setpts=RTCTIME/(TB*1000000),") + bars.join(QLatin1Char(',')) + QStringLiteral(",setpts=PTS-STARTPTS");
+        QProcess publisher;
+        publisher.start(ffmpeg, { "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30",
+                                  "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline",
+                                  "-bf", "0", "-g", "30", "-b:v", "1500k", "-pix_fmt", "yuv420p", "-f", "whip", "-authorization",
+                                  "ph_mesure:acces-de-mesure-55aa", QStringLiteral("https://127.0.0.1:%1/ph_mesure/whip").arg(ports.webrtc) });
+        QVERIFY2(QTest::qWaitFor([&] { return delays.size() > 30; }, 20000),
+                 qPrintable(receiver.stateLabel() + " | " + QString::fromUtf8(publisher.readAllStandardError()).right(300)));
+        delays.clear();
+        QTest::qWait(6000);   // régime établi
+        QList<qint64> measured = delays;
+        publisher.kill();
+        publisher.waitForFinished(3000);
+        receiver.stop();
+        gateway.stop();
+        QVERIFY(measured.size() > 100);
+        std::sort(measured.begin(), measured.end());
+        const qint64 median = measured.at(measured.size() / 2);
+        const qint64 high = measured.at(measured.size() * 95 / 100);
+        qInfo().noquote() << "retard de la partie régie :" << median << "ms (médiane)," << high << "ms (95 %) sur" << measured.size() << "images";
+        QVERIFY2(median < 1000, qPrintable(QString::number(median)));
     }
 };
 

@@ -74,7 +74,13 @@ class DeviceProbe {
       'device': await _device(),
       'battery': {'level': power.level, 'charging': power.charging},
       'network': await _network(),
-      'capabilities': {'cameras': await cameras(), 'max_resolution': '1080p', 'codecs': ['H264']},
+      // SRT natif sur Android seulement (StreamPack) ; WHIP partout.
+      'capabilities': {
+        'cameras': await cameras(),
+        'max_resolution': '1080p',
+        'codecs': ['H264'],
+        'protocols': [if (Platform.isAndroid) 'srt', 'whip'],
+      },
     };
   }
 }

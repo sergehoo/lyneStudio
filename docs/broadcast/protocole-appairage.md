@@ -18,7 +18,7 @@ n'est pas encore installée sur un vrai téléphone** : rien n'est annoncé comp
 | Réception côté régie | **MediaMTX** v1.22.1 (MIT, un seul exécutable, installé par `tools/fetch-mediamtx.sh`, empreinte officielle vérifiée), lancé et configuré par Lyne | Reçoit le WHIP en **https** (port 8889, médias en UDP 8189) et le redonne en **SRT** (port 8890, boucle locale seulement), que Lyne sait déjà lire |
 | Lecture dans Lyne | SRT en mode *caller* : `srt://127.0.0.1:8890?streamid=read:<chemin>` | Le récepteur SRT de Lyne (R7), qui va chercher le flux au lieu de l'attendre |
 | RTSP depuis le téléphone | **Non retenu** | Aucun paquet Flutter maintenu ne publie en RTSP, et la construction FFmpeg de Lyne ne lit pas le RTSP |
-| SRT direct téléphone → Lyne | Possible aujourd'hui avec Larix ou Moblin | Lyne Broadcast pourra l'ajouter par un module natif (interface `StreamEngine` prévue pour) |
+| **SRT direct téléphone → Lyne (Android, réseau local)** | **Retenu depuis l'essai réel** : StreamPack 3.1.1 (Apache-2.0, srtdroid/libsrt MPL-2.0), codeur H.264 High matériel, **débit fixe** fixé par la régie | Essai réel du 16 décembre 2026 (Samsung Galaxy S10+) : en WebRTC le débit tombait de 2 à 0,25 Mbit/s (WebRTC réduit son débit au moindre encombrement) ; un iPhone avec Larix en SRT restait net. La régie écoute le téléphone directement, comme Larix ; image chiffrée par le mot de passe SRT du téléphone |
 
 Vidéo **H.264** imposée (MediaMTX ne redonne pas VP8/VP9 en SRT) ; audio Opus.
 
@@ -62,6 +62,7 @@ Appairage et contrôle passent par la même connexion. Messages JSON :
 | régie → téléphone | `{"type":"tally","state":"program"}` (à l'antenne), `"preview"`, `"off"` : seulement quand il change |
 | régie → téléphone | `{"type":"command","action":"start"}` / `"stop"` |
 
+Téléphone qui annonce `"protocols": ["srt", …]` dans `pair` (Lyne Broadcast sur Android) : `"ingest": {"protocol": "srt", "srt_url": "srt://10.20.1.46:9100", "passphrase": "…", "latency_ms": 200}`, sans `ingest_auth` ; un port (9100 à 9199) et un mot de passe propres à ce téléphone, gardés avec la bibliothèque ; l'application refuse un mot de passe absent ou invalide. Les autres (iPhone) gardent le WHIP par la passerelle.
 `whip_url` vide : la passerelle n'est pas prête ; le téléphone le dit au lieu de diffuser. Le tally est l'état réel de la
 source dans les scènes LIVE et PREVIEW de la régie (base ou incrustation), jamais une supposition du téléphone. Une
 connexion qui ne se présente pas en 10 s est fermée ; au plus 16 téléphones.

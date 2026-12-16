@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../domain/broadcast_state.dart';
@@ -52,7 +53,8 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
   @override
   ValueListenable<String?> get message => _message;
   @override
-  ValueListenable<MediaStream?> get preview => _preview;
+  @override
+  Widget buildPreview() => _WebRtcPreview(_preview);
   @override
   Stream<Telemetry> get telemetry => _telemetry.stream;
   @override
@@ -70,8 +72,31 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
         },
       };
 
+  /// Débit et cadence du codeur : plancher (l'image ne tombe pas à 320×180 au moindre ralentissement), plafond du
+  /// profil, cadence du profil ; préférence équilibrée entre définition et cadence quand le réseau ne suit plus.
+  Future<void> _tuneSender() async {
+    final sender = _videoSender;
+    if (sender == null) return;
+    try {
+      final parameters = sender.parameters;
+      final encodings = parameters.encodings;
+      if (encodings != null && encodings.isNotEmpty) {
+        encodings.first
+          ..maxBitrate = _profile.bitrateKbps * 1000
+          ..minBitrate = (_profile.bitrateKbps * 0.4).round() * 1000
+          ..maxFramerate = _profile.fps;
+      }
+      parameters.degradationPreference = RTCDegradationPreference.BALANCED;
+      await sender.setParameters(parameters);
+    } on Object catch (error) {
+      debugPrint('Réglage du codeur refusé : $error');
+    }
+  }
+
   @override
-  void updateAccess(Uri? whipUrl, String authorization) {
+  void updateAccess(LyneConfig config) {
+    final whipUrl = config.whipUrl;
+    final authorization = config.grant.ingestAuth;
     final changed = whipUrl != _whipUrl || _whip?.authorization != authorization;
     _whipUrl = whipUrl;
     _whip = whipUrl == null ? null : WhipClient(whipUrl, authorization, fingerprint: _config.regieFingerprint);
@@ -148,7 +173,9 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
       final published = await _whip!.publish(local!.sdp!);
       if (generation != _generation) return;
       _resource = published.resource;
-      await pc.setRemoteDescription(RTCSessionDescription(SdpTools.capBitrate(published.answer, _profile.bitrateKbps), 'answer'));
+      final answer = SdpTools.bitrateHints(SdpTools.capBitrate(published.answer, _profile.bitrateKbps), _profile.codec, _profile.bitrateKbps);
+      await pc.setRemoteDescription(RTCSessionDescription(answer, 'answer'));
+      await _tuneSender();
     } on WhipException catch (error) {
       if (generation != _generation) return;
       error.fatal ? _fail(error.message) : _scheduleRetry(error.message);
@@ -274,8 +301,10 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
   }
 
   @override
-  Future<List<MediaDeviceInfo>> lenses() async =>
-      (await navigator.mediaDevices.enumerateDevices()).where((d) => d.kind == 'videoinput').toList();
+  Future<List<CameraLens>> lenses() async => (await navigator.mediaDevices.enumerateDevices())
+      .where((d) => d.kind == 'videoinput')
+      .map((d) => CameraLens(d.deviceId, d.label))
+      .toList();
 
   @override
   String? get currentLens => _lens;
@@ -358,4 +387,44 @@ class WebRtcStreamEngine implements StreamEngine, CameraControls {
     _preview.value = null;
     await _telemetry.close();
   }
+}
+
+/// L'aperçu WebRTC : le flux de la caméra dans un rendu natif, suivi quand l'objectif change.
+class _WebRtcPreview extends StatefulWidget {
+  const _WebRtcPreview(this.stream);
+  final ValueListenable<MediaStream?> stream;
+
+  @override
+  State<_WebRtcPreview> createState() => _WebRtcPreviewState();
+}
+
+class _WebRtcPreviewState extends State<_WebRtcPreview> {
+  final _renderer = RTCVideoRenderer();
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stream.addListener(_bind);
+    _renderer.initialize().then((_) {
+      _ready = true;
+      _bind();
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _bind() {
+    if (_ready) _renderer.srcObject = widget.stream.value;
+  }
+
+  @override
+  void dispose() {
+    widget.stream.removeListener(_bind);
+    _renderer.srcObject = null;
+    _renderer.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover);
 }

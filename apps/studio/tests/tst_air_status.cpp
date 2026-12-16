@@ -130,6 +130,8 @@ private slots:
         // Cadence hors des standards : dite à part.
         in.roomRate = 6.2;
         QCOMPARE(AirStatus::evaluate(in).programSignal, QString("SIGNAL ACTIF 1080p · 6 i/s"));
+        in.roomRate = 21;   // mesuré sur l'essai réel : jamais arrondi à 24
+        QCOMPARE(AirStatus::evaluate(in).programSignal, QString("SIGNAL ACTIF 1080p · 21 i/s"));
 
         // La caméra n'envoie plus rien : la sortie montre une image figée, qui n'est pas « image fixe ».
         in.live.delivering = 0;

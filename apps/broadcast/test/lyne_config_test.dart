@@ -116,4 +116,30 @@ void main() {
     policy.reset();
     expect(policy.next().inMilliseconds, 500);
   });
+  test('débits indiqués au codeur : seulement sur le codec choisi, sans doublon', () {
+    const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n'
+        'm=video 9 UDP/TLS/RTP/SAVPF 96 102\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:102 H264/90000\r\n'
+        'a=fmtp:96 x-google-start-bitrate=1\r\na=fmtp:102 profile-level-id=42e01f;packetization-mode=1;x-google-max-bitrate=9\r\n';
+    final tuned = SdpTools.bitrateHints(sdp, 'H264', 4500);
+    expect(tuned, contains('a=fmtp:102 profile-level-id=42e01f;packetization-mode=1;x-google-start-bitrate=3600;x-google-min-bitrate=1800;x-google-max-bitrate=4500'));
+    expect(tuned, contains('a=fmtp:96 x-google-start-bitrate=1'));   // VP8 : inchangé
+    expect(tuned, contains('a=fmtp:111 minptime=10'));               // audio : inchangé
+    expect('x-google-max-bitrate'.allMatches(tuned).length, 1);
+  });
+  test('SRT direct (mode local) : adresse, mot de passe exigé, gardé et relu', () {
+    final invite = PairingInvite.parse('lynebroadcast://pair?h=10.20.1.46:9443&t=abcdefghijklmnopqrstuv&f=${'A' * 43}');
+    Map<String, dynamic> srt({String url = 'srt://10.20.1.46:9100', Object? passphrase = 'motdepasse-srt-de-24-car', String mode = 'local'}) =>
+        {...paired(mode: mode), 'ingest': {'protocol': 'srt', 'srt_url': url, 'passphrase': passphrase, 'latency_ms': 200}}..remove('ingest_auth');
+    final config = LyneConfig.fromPaired(invite, srt());
+    expect(config.ingest, isA<SrtIngest>());
+    final ingest = config.ingest as SrtIngest;
+    expect([ingest.host, ingest.port, ingest.latencyMs], ['10.20.1.46', 9100, 200]);
+    expect(config.whipUrl, isNull);
+    final again = LyneConfig.fromJson(jsonDecode(jsonEncode(config.toJson())) as Map<String, dynamic>);
+    expect((again.ingest as SrtIngest).passphrase, 'motdepasse-srt-de-24-car');
+    expect(() => LyneConfig.fromPaired(invite, srt(passphrase: 'court')), throwsA(isA<ConfigException>()));    // jamais en clair
+    expect(() => LyneConfig.fromPaired(invite, srt(passphrase: null)), throwsA(isA<ConfigException>()));
+    expect(() => LyneConfig.fromPaired(invite, srt(url: 'http://10.20.1.46:9100')), throwsA(isA<ConfigException>()));
+    expect(() => LyneConfig.fromPaired(invite, srt(mode: 'web')), throwsA(isA<ConfigException>()));       // réseau local seulement
+  });
 }

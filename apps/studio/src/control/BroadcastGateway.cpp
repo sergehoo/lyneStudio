@@ -87,7 +87,8 @@ QByteArray BroadcastGateway::configuration(const QList<BroadcastHub::Phone> &pho
     yaml += "webrtcAddress: :" + QByteArray::number(m_ports.webrtc) + "\n";
     yaml += "webrtcLocalUDPAddress: :" + QByteArray::number(m_ports.iceUdp) + "\n";
     yaml += "webrtcLocalTCPAddress: \"\"\nwebrtcIPsFromInterfaces: true\nwebrtcICEServers2: []\n";
-    yaml += "srt: true\nsrtAddress: 127.0.0.1:" + QByteArray::number(m_ports.srt) + "\n";
+    // Relecture sur ce poste (127.0.0.1) : aucune perte possible, la marge de retransmission SRT n'a pas à être grande.
+    yaml += "srt: true\nsrtAddress: 127.0.0.1:" + QByteArray::number(m_ports.srt) + "\nsrtMinLatency: " + QByteArray::number(kReadLatencyMs) + "ms\n";
     yaml += "authMethod: internal\nauthInternalUsers:\n";
     for (const BroadcastHub::Phone &phone : phones) {
         // Chaque téléphone ne publie que sur son chemin.

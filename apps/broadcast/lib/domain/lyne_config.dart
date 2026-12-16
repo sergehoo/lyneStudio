@@ -107,6 +107,32 @@ class PairingGrant {
   Map<String, dynamic> toJson() => {'phone_id': phoneId, 'name': name, 'ingest_auth': ingestAuth, 'control_token': controlToken};
 }
 
+/// Où envoyer l'image : la passerelle WHIP de la régie, ou la régie elle-même en SRT (mode local, Android).
+sealed class Ingest {
+  const Ingest();
+  Map<String, dynamic> toJson();
+}
+
+class WhipIngest extends Ingest {
+  const WhipIngest(this.url, this.iceServers);
+  final Uri? url; // null : la passerelle vidéo de la régie n'est pas prête
+  final List<IceServer> iceServers;
+  @override
+  Map<String, dynamic> toJson() =>
+      {'protocol': 'whip', 'whip_url': url?.toString() ?? '', 'ice_servers': iceServers.map((s) => s.toJson()).toList()};
+}
+
+/// SRT chiffré (AES), à débit fixe, directement vers la régie : le chemin de Larix, qui garde la qualité en Wi-Fi.
+class SrtIngest extends Ingest {
+  const SrtIngest({required this.host, required this.port, required this.passphrase, required this.latencyMs});
+  final String host;
+  final int port;
+  final String passphrase;
+  final int latencyMs;
+  @override
+  Map<String, dynamic> toJson() => {'protocol': 'srt', 'srt_url': 'srt://$host:$port', 'passphrase': passphrase, 'latency_ms': latencyMs};
+}
+
 /// Le profil d'une caméra Lyne, gardé sur le téléphone après l'appairage.
 class LyneConfig {
   const LyneConfig({
@@ -114,8 +140,7 @@ class LyneConfig {
     required this.regieFingerprint,
     required this.slot,
     required this.mode,
-    required this.whipUrl,
-    required this.iceServers,
+    required this.ingest,
     required this.videoProfile,
     required this.audioEnabled,
     required this.grant,
@@ -127,8 +152,9 @@ class LyneConfig {
   final String regieFingerprint;
   final CameraSlot slot;
   final BroadcastMode mode;
-  final Uri? whipUrl; // null : la passerelle vidéo de la régie n'est pas prête
-  final List<IceServer> iceServers;
+  final Ingest ingest;
+  Uri? get whipUrl => switch (ingest) { WhipIngest(:final url) => url, _ => null };
+  List<IceServer> get iceServers => switch (ingest) { WhipIngest(:final iceServers) => iceServers, _ => const [] };
   final VideoProfile videoProfile;
   final bool audioEnabled;
   final PairingGrant grant;
@@ -143,9 +169,22 @@ class LyneConfig {
 
   /// Passerelle et accès (réponse « paired » ou « welcome ») : l'adresse WHIP peut être vide tant que la passerelle
   /// de la régie n'est pas prête.
-  static ({Uri? whip, List<IceServer> ice, String auth}) _access(Map<String, dynamic> json, BroadcastMode mode) {
+  static ({Ingest ingest, String auth}) _access(Map<String, dynamic> json, BroadcastMode mode) {
     final ingest = json['ingest'];
-    if (ingest is! Map<String, dynamic> || ingest['protocol'] != 'whip') throw ConfigException('Transmission non gérée : WHIP attendu.');
+    if (ingest is! Map<String, dynamic>) throw ConfigException('Réponse de la régie incomplète : « ingest » manque.');
+    if (ingest['protocol'] == 'srt') {
+      if (mode != BroadcastMode.local) throw ConfigException('SRT direct : réseau local seulement.');
+      final url = Uri.tryParse(ingest['srt_url'] as String? ?? '');
+      if (url == null || url.scheme != 'srt' || url.host.isEmpty || !url.hasPort) throw ConfigException('Adresse SRT de la régie invalide.');
+      final passphrase = ingest['passphrase'];
+      // Jamais d'image en clair : un mot de passe SRT valable (10 à 79 caractères) est exigé.
+      if (passphrase is! String || passphrase.length < 10 || passphrase.length > 79) {
+        throw ConfigException('Liaison SRT sans chiffrement valable : refusée.');
+      }
+      final latency = ((ingest['latency_ms'] as num?) ?? 200).toInt().clamp(80, 2000);
+      return (ingest: SrtIngest(host: url.host, port: url.port, passphrase: passphrase, latencyMs: latency), auth: json['ingest_auth'] as String? ?? '');
+    }
+    if (ingest['protocol'] != 'whip') throw ConfigException('Transmission non gérée : SRT ou WHIP attendu.');
     final raw = ingest['whip_url'] as String? ?? '';
     Uri? whip;
     if (raw.isNotEmpty) {
@@ -159,7 +198,7 @@ class LyneConfig {
     if (mode == BroadcastMode.web && !ice.any((s) => s.urls.any((u) => u.startsWith('turn')))) {
       throw ConfigException('Mode Internet sans serveur TURN : la liaison échouerait derrière beaucoup de réseaux.');
     }
-    return (whip: whip, ice: ice, auth: _text(json, 'ingest_auth'));
+    return (ingest: WhipIngest(whip, ice), auth: _text(json, 'ingest_auth'));
   }
 
   /// La réponse « paired » de la régie à l'appairage (§4).
@@ -178,8 +217,7 @@ class LyneConfig {
       regieFingerprint: invite.fingerprint,
       slot: CameraSlot(id: slot['id'] as String, label: slot['label'] as String? ?? slot['id'] as String),
       mode: mode,
-      whipUrl: access.whip,
-      iceServers: access.ice,
+      ingest: access.ingest,
       videoProfile: VideoProfile.fromJson((json['video_profile'] as Map<String, dynamic>?) ?? const {}),
       audioEnabled: (json['audio'] as Map<String, dynamic>?)?['enabled'] as bool? ?? true,
       grant: PairingGrant(
@@ -199,8 +237,7 @@ class LyneConfig {
       regieFingerprint: regieFingerprint,
       slot: slot,
       mode: mode,
-      whipUrl: access.whip,
-      iceServers: access.ice,
+      ingest: access.ingest,
       videoProfile: videoProfile,
       audioEnabled: audioEnabled,
       grant: PairingGrant(phoneId: grant.phoneId, name: welcome['name'] as String? ?? grant.name, ingestAuth: access.auth, controlToken: grant.controlToken),
@@ -223,7 +260,7 @@ class LyneConfig {
         'regie_fingerprint': regieFingerprint,
         'slot': slot.toJson(),
         'mode': mode.name,
-        'ingest': {'protocol': 'whip', 'whip_url': whipUrl?.toString() ?? '', 'ice_servers': iceServers.map((s) => s.toJson()).toList()},
+        'ingest': ingest.toJson(),
         'video_profile': videoProfile.toJson(),
         'audio': {'enabled': audioEnabled},
         'grant': grant.toJson(),

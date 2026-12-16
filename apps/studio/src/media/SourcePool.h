@@ -81,7 +81,8 @@ public:
     struct BroadcastSource {
         QString id;
         QString name;
-        QString readUrl;   // srt://127.0.0.1:<port>?streamid=read:<chemin>
+        QString readUrl;   // srt://127.0.0.1:<port>?streamid=read:<chemin> (passerelle) ; srt://0.0.0.0:<port> (écoute directe)
+        QString passphrase;   // écoute directe : le mot de passe SRT du téléphone
         bool operator==(const BroadcastSource &other) const = default;
     };
     void setBroadcastSources(const QList<BroadcastSource> &sources);

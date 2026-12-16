@@ -74,12 +74,19 @@ public:
     // Horloge (essais).
     void setClock(std::function<QDateTime()> clock) { m_clock = std::move(clock); }
 
+    static constexpr int kSrtFirstPort = 9100;   // ports SRT des téléphones Lyne Broadcast : 9100 à 9199
+    static constexpr int kSrtLatencyMs = 200;    // marge de retransmission sur le Wi-Fi (comme un téléphone Larix)
+
     struct Phone {
         QString id;
         QString name;
         QString tokenHash;      // SHA-256 du jeton de contrôle (le jeton lui-même n'est gardé nulle part)
         QString publishUser;    // accès à la passerelle, propres à ce téléphone
         QString publishPass;
+        // SRT direct (le téléphone le sait : Android) : port et mot de passe propres, la régie écoute comme pour Larix.
+        QString transport = QStringLiteral("whip");   // srt | whip
+        int srtPort = 0;
+        QString srtPassphrase;
         QJsonObject device;
         QJsonObject telemetry;
         QDateTime pairedAt;

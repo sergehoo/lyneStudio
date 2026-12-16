@@ -13,6 +13,8 @@
 #include <QSslConfiguration>
 #include <QUrlQuery>
 #include <QWebSocket>
+#include <QStandardPaths>
+#include <QProcess>
 
 #include <QUdpSocket>
 
@@ -2040,6 +2042,52 @@ void SelfTest::stepInterface()
                 details.insert(QStringLiteral("passerelleLyneBroadcastNonEssayee"), QStringLiteral("MediaMTX absent sur ce poste (tools/fetch-mediamtx.sh)"));
             }
             capture(window, QStringLiteral("i54-lyne-broadcast-appaire.png"), &scratch);
+            // Le téléphone simulé envoie une vraie image (ffmpeg du système, WHIP en https avec ses propres accès) :
+            // sa carte de la Piste 1 la reçoit ; « Aperçu » la met dans PREVIEW avec son signal ; « Direct » la met à
+            // l'antenne, et l'antenne le dit (au programme, pas « en attente »). Ce que l'essai réel avait montré.
+            const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"), { QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin") });
+            QProcess publisher;
+            if (gateway && !ffmpeg.isEmpty() && !m_ctx.broadcast->pairedPhones().isEmpty()) {
+                const BroadcastHub::Phone simulated = m_ctx.broadcast->pairedPhones().constFirst();
+                const QString whip = paired.value(QStringLiteral("ingest")).toObject().value(QStringLiteral("whip_url")).toString();
+                publisher.start(ffmpeg, { "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30",
+                                          "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline", "-bf", "0",
+                                          "-g", "30", "-pix_fmt", "yuv420p", "-f", "whip", "-authorization",
+                                          simulated.publishUser + QLatin1Char(':') + simulated.publishPass, whip });
+                const QUrl source(QStringLiteral("srtc:") + phoneSource);
+                const bool received = waitFor([&] { return m_ctx.sources->deliveringOf(source) == 1; }, 20000);
+                details.insert(QStringLiteral("telephoneSimuleRecu"), received);
+                int card = -1;
+                const QList<CameraDirectory::Camera> cameras = m_ctx.sources->availableCameras();
+                for (int i = 0; i < cameras.size(); ++i)
+                    if (cameras.at(i).id == phoneSource)
+                        card = i;
+                uiClick(uiItem(QStringLiteral("lyneClose")));
+                settle(300);
+                check(QStringLiteral("le téléphone envoie : sa carte « Aperçu » le met dans PREVIEW, signal actif"),
+                      received && card >= 0 && uiClick(uiItem(QStringLiteral("regieCameraPreview-%1").arg(card)))
+                          && waitFor([&] { return m_ctx.air->previewSignal() == QStringLiteral("SIGNAL ACTIF"); }, 4000)
+                          && m_ctx.air->previewSummary().startsWith(QStringLiteral("Caméra")));
+                const int liveItemBefore = live->liveItem();
+                const int liveSlideBefore = live->liveSlide();
+                check(QStringLiteral("« Direct » : le téléphone à l'antenne, et l'antenne le dit (pas « en attente »)"),
+                      card >= 0 && uiClick(uiItem(QStringLiteral("regieCameraLive-%1").arg(card)))
+                          && waitFor([&] { return m_ctx.air->program() != QLatin1String("none"); }, 3000)
+                          && m_ctx.air->programSummary().startsWith(QStringLiteral("Caméra"))
+                          && shownText(QStringLiteral("liveMonitor"), "zone") != QStringLiteral("EN ATTENTE"));
+                details.insert(QStringLiteral("telephoneAntenne"), m_ctx.air->antennaText());
+                capture(window, QStringLiteral("i57-telephone-a-l-antenne.png"), &scratch);
+                // La régie revient où elle était ; le téléphone cesse d'envoyer.
+                if (liveItemBefore >= 0)
+                    live->goTo(liveItemBefore, qMax(0, liveSlideBefore));
+                live->clearPreview();
+                publisher.kill();
+                publisher.waitForFinished(3000);
+                uiClick(uiItem(QStringLiteral("addLynePhone")));
+                settle(400);
+            } else {
+                details.insert(QStringLiteral("telephoneSimuleNonEssaye"), QStringLiteral("passerelle ou ffmpeg absents"));
+            }
             check(QStringLiteral("« Retirer » demande confirmation, puis le téléphone n'est plus appairé ni proposé"),
                   uiClick(uiItem(QStringLiteral("lynePhoneRemove-0"))) && (settle(200), m_ctx.broadcast->phones().size() == 1)
                       && uiItem(QStringLiteral("lynePhoneRemove-0"))->property("text").toString().contains(QStringLiteral("Confirmer"))

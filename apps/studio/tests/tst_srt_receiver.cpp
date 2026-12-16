@@ -2,6 +2,7 @@
 // outil externe, mire encodée en H.264, SRT chiffré) appelle Lyne, qui écoute. Images reçues, coupure franche
 // (image figée puis perdue, écoute rouverte), reprise, mauvais mot de passe, port déjà pris.
 
+#include "media/SourcePool.h"
 #include "media/SrtReceiver.h"
 
 #include <QElapsedTimer>
@@ -219,6 +220,38 @@ private slots:
         receiver.start();
         QVERIFY2(QTest::qWaitFor([&] { return receiver.stateLabel().contains(QLatin1String("port")); }, 6000), qPrintable(receiver.stateLabel()));
         receiver.stop();
+    }
+
+    // Un téléphone Lyne Broadcast en SRT direct, par le pool des sources (comme la régie) : avec son mot de passe, ses
+    // images arrivent ; avec un autre, rien ne passe.
+    void aLyneBroadcastPhoneThroughThePool()
+    {
+        const int port = freePort();
+        SourcePool pool;
+        pool.setBroadcastSources({ { QStringLiteral("lb-ph_essai"), QStringLiteral("Samsung"), QStringLiteral("srt://0.0.0.0:%1").arg(port), kPassphrase } });
+        const QUrl source(QStringLiteral("srtc:lb-ph_essai"));
+        QCOMPARE(pool.sourceFor(QStringLiteral("lb-ph_essai")), source.toString());
+        QVideoSink sink;
+        int frames = 0;
+        connect(&sink, &QVideoSink::videoFrameChanged, this, [&] { ++frames; });
+        pool.attach(source, &sink);
+        QTRY_COMPARE_WITH_TIMEOUT(pool.stateOf(source).value(QStringLiteral("state")).toString(), QString("waiting"), 3000);
+
+        QProcess intruder;
+        startPhone(intruder, port, QStringLiteral("pas-le-bon-mot-de-passe"));
+        QTest::qWait(3000);
+        QCOMPARE(frames, 0);
+        intruder.kill();
+        intruder.waitForFinished(3000);
+
+        QProcess phone;
+        startPhone(phone, port, kPassphrase);
+        QVERIFY2(QTest::qWaitFor([&] { return frames > 30; }, 15000), qPrintable(pool.stateOf(source).value(QStringLiteral("label")).toString()));
+        QCOMPARE(pool.deliveringOf(source), 1);
+        phone.kill();
+        phone.waitForFinished(3000);
+        pool.detach(source, &sink);
+        pool.setBroadcastSources({});
     }
 };
 

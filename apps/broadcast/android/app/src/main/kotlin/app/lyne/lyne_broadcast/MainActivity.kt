@@ -7,8 +7,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var srt: SrtCamera? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Diffusion SRT native (caméra, codeur matériel, envoi chiffré vers la régie) : voir SrtCamera.
+        srt = SrtCamera(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry)
         // État thermique du système, lu par l'écran de diffusion (Android 10 et plus ; sinon « inconnu »).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.lyne.broadcast/thermal").setMethodCallHandler { call, result ->
             if (call.method != "state") {
@@ -29,5 +33,16 @@ class MainActivity : FlutterActivity() {
                 }
             )
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        srt?.onPermissionResult(requestCode)
+    }
+
+    override fun onDestroy() {
+        srt?.dispose()
+        srt = null
+        super.onDestroy()
     }
 }

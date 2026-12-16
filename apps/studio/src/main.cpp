@@ -61,6 +61,8 @@
 #include <QTextStream>
 #include <QThread>
 #include <QTimer>
+#include <QUdpSocket>
+#include <QTcpServer>
 
 #include <memory>
 
@@ -340,6 +342,13 @@ int main(int argc, char *argv[])
                                                           : live.liveItemTitle() + QStringLiteral(" — ") + live.liveSlideLabel();
         if (live.isAnnouncementsOn())
             in.programTitle = QCoreApplication::translate("main", "Annonces — %1").arg(live.announcementLabel());
+        // Une caméra (ou un média) en base est au programme comme une diapositive : la salle la voit. Sans cela, l'antenne
+        // disait « EN ATTENTE » et « rien au programme » pendant qu'une caméra passait (essai réel du 16 décembre 2026).
+        if (in.live.kind == QLatin1String("camera") || in.live.kind == QLatin1String("image")
+            || (in.live.kind == QLatin1String("video") && !live.isOnAir())) {
+            in.programLoaded = true;
+            in.programTitle = in.live.base;
+        }
         in.room = audienceOutput.stateKey();
         in.roomScreen = audienceOutput.targetScreenName();
         in.roomDetail = audienceOutput.statusText();
@@ -448,20 +457,41 @@ int main(int argc, char *argv[])
     QObject::connect(&live, &LiveSession::changed, &broadcastHub, &BroadcastHub::refreshTally);
     // Passerelle vidéo (MediaMTX) : un accès par téléphone appairé ; Lyne relit chacun en SRT, comme une caméra.
     BroadcastGateway broadcastGateway(dataDir + QStringLiteral("/broadcast-gateway"));
+    if (selfTesting) {
+        // Essais : des ports libres, pour ne jamais gêner une Lyne ouverte sur ce poste (elle tient 8889, 8189, 8890).
+        BroadcastGateway::Ports ports;
+        QTcpServer tcp;
+        tcp.listen(QHostAddress::Any, 0);
+        ports.webrtc = tcp.serverPort();
+        QUdpSocket ice;
+        ice.bind(QHostAddress::Any, 0);
+        ports.iceUdp = ice.localPort();
+        QUdpSocket srt;
+        srt.bind(QHostAddress::LocalHost, 0);
+        ports.srt = srt.localPort();
+        broadcastGateway.setPorts(ports);
+    }
     broadcastHub.setIngestProvider([&broadcastGateway](const QString &phoneId) {
         return broadcastGateway.isRunning() ? broadcastGateway.ingestFor(phoneId, BroadcastHub::lanAddress()) : QJsonObject {};
     });
     const auto syncGateway = [&broadcastHub, &broadcastGateway, &sourcePool] {
         const QList<BroadcastHub::Phone> phones = broadcastHub.pairedPhones();
+        // La passerelle WebRTC ne sert qu'aux téléphones qui ne savent pas envoyer en SRT (iPhone pour l'instant).
+        QList<BroadcastHub::Phone> viaGateway;
+        for (const BroadcastHub::Phone &phone : phones)
+            if (phone.transport != QLatin1String("srt"))
+                viaGateway.append(phone);
         QString certificate;
         QString privateKey;
-        if (!phones.isEmpty() && broadcastHub.tlsFiles(&certificate, &privateKey))
+        if (!viaGateway.isEmpty() && broadcastHub.tlsFiles(&certificate, &privateKey))
             broadcastGateway.setTls(certificate, privateKey);
-        broadcastGateway.apply(phones);
+        broadcastGateway.apply(viaGateway);
         QList<SourcePool::BroadcastSource> sources;
-        if (broadcastGateway.isRunning()) {
-            for (const BroadcastHub::Phone &phone : phones)
-                sources.append({ BroadcastHub::sourceIdOf(phone.id), phone.name, broadcastGateway.readUrl(phone.id) });
+        for (const BroadcastHub::Phone &phone : phones) {
+            if (phone.transport == QLatin1String("srt"))
+                sources.append({ BroadcastHub::sourceIdOf(phone.id), phone.name, QStringLiteral("srt://0.0.0.0:%1").arg(phone.srtPort), phone.srtPassphrase });
+            else if (broadcastGateway.isRunning())
+                sources.append({ BroadcastHub::sourceIdOf(phone.id), phone.name, broadcastGateway.readUrl(phone.id), QString() });
         }
         sourcePool.setBroadcastSources(sources);
     };

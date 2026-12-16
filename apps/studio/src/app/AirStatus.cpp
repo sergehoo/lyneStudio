@@ -23,7 +23,8 @@ QString cadence(qreal rate)
             if (qAbs(rate - standard) < qAbs(rate - best))
                 best = standard;
         }
-        if (qAbs(rate - best) <= 3)
+        // À 1,5 près seulement : 21 i/s mesurés ne s'écrivent pas « 24 » (essai réel : badge 1080p24, légende 21 i/s).
+        if (qAbs(rate - best) <= 1.5)
             return QString::number(best);
     }
     return QString::number(qRound(rate));
